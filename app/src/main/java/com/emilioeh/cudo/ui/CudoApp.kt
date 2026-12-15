@@ -1,0 +1,134 @@
+package com.emilioeh.cudo.ui
+
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.emilioeh.cudo.data.BoardStore
+import com.emilioeh.cudo.model.Board
+import com.emilioeh.cudo.model.Camera
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** The app's screens and the boards they show. File work happens off the main thread. */
+@Stable
+class AppState(
+    private val store: BoardStore,
+    private val scope: CoroutineScope,
+    private val clock: () -> Long,
+) {
+    var boards by mutableStateOf<List<Board>?>(null)
+        private set
+    var open by mutableStateOf<Board?>(null)
+        private set
+    var now by mutableLongStateOf(clock())
+        private set
+    val snackbar = SnackbarHostState()
+
+    private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
+
+    fun start() = scope.launch {
+        io { store.emptyTrash() }
+        refresh()
+    }
+
+    suspend fun refresh() {
+        boards = io { store.list() }
+        now = clock()
+    }
+
+    /** Loads a board for the board screen. Returns false if it no longer exists. */
+    suspend fun load(id: String): Boolean {
+        open = io { store.load(id) }
+        return open != null
+    }
+
+    fun close() {
+        open = null
+        scope.launch { refresh() }
+    }
+
+    fun create(then: (Board) -> Unit) = scope.launch {
+        val board = io { store.create() }
+        refresh()
+        then(board)
+    }
+
+    fun rename(board: Board, name: String) = scope.launch {
+        val renamed = io { store.rename(board.id, name) }
+        if (renamed != null && open?.id == renamed.id) open = renamed
+        refresh()
+    }
+
+    fun duplicate(board: Board) = scope.launch {
+        io { store.duplicate(board.id) }
+        refresh()
+    }
+
+    fun delete(board: Board) = scope.launch {
+        if (!io { store.trash(board.id) }) return@launch
+        refresh()
+        snackbar.currentSnackbarData?.dismiss()
+        val result = snackbar.showSnackbar(
+            message = "Deleted ${board.name}",
+            actionLabel = "Undo",
+            duration = SnackbarDuration.Long,
+        )
+        if (result == SnackbarResult.ActionPerformed) io { store.restore(board.id) } else io { store.purge(board.id) }
+        refresh()
+    }
+
+    /** Saves where a board is being looked at. Works after the board has closed too. */
+    fun saveCamera(id: String, camera: Camera) {
+        open?.let { if (it.id == id) open = it.copy(camera = camera) }
+        scope.launch { io { store.updateCamera(id, camera) } }
+    }
+}
+
+@Composable
+fun CudoApp(store: BoardStore, clock: () -> Long = System::currentTimeMillis) {
+    val scope = rememberCoroutineScope()
+    val state = remember(store) { AppState(store, scope, clock) }
+    var openId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(state) { state.start() }
+    LaunchedEffect(openId) {
+        val id = openId
+        if (id != null && state.open?.id != id && !state.load(id)) openId = null
+    }
+
+    val board = state.open
+    if (openId != null && board != null && board.id == openId) {
+        BoardScreen(
+            board = board,
+            onSaveCamera = { camera -> state.saveCamera(board.id, camera) },
+            onRename = { name -> state.rename(board, name) },
+            onBack = {
+                openId = null
+                state.close()
+            },
+        )
+    } else if (openId == null) {
+        BoardsScreen(
+            boards = state.boards.orEmpty(),
+            now = state.now,
+            snackbar = state.snackbar,
+            onOpen = { openId = it.id },
+            onCreate = { state.create { openId = it.id } },
+            onRename = state::rename,
+            onDuplicate = state::duplicate,
+            onDelete = state::delete,
+        )
+    }
+}

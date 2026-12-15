@@ -1,0 +1,275 @@
+package com.emilioeh.cudo.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PointMode
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.emilioeh.cudo.model.Board
+import com.emilioeh.cudo.model.editedText
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun BoardsScreen(
+    boards: List<Board>,
+    now: Long,
+    snackbar: SnackbarHostState,
+    onOpen: (Board) -> Unit,
+    onCreate: () -> Unit,
+    onRename: (Board, String) -> Unit,
+    onDuplicate: (Board) -> Unit,
+    onDelete: (Board) -> Unit,
+) {
+    var renaming by remember { mutableStateOf<Board?>(null) }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbar) },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = onCreate,
+                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                text = { Text("New board") },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            )
+        },
+    ) { padding ->
+        val dir = LocalLayoutDirection.current
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 168.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = padding.calculateStartPadding(dir) + 16.dp,
+                end = padding.calculateEndPadding(dir) + 16.dp,
+                top = padding.calculateTopPadding() + 8.dp,
+                bottom = padding.calculateBottomPadding() + 96.dp,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(Modifier.padding(top = 16.dp, bottom = 8.dp, start = 4.dp)) {
+                    Text("Cudo", style = MaterialTheme.typography.displaySmall)
+                    Text(
+                        when (boards.size) {
+                            0 -> "Your boards live here, on your phone."
+                            1 -> "1 board"
+                            else -> "${boards.size} boards"
+                        },
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (boards.isEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) { EmptyBoards() }
+            }
+            items(boards, key = { it.id }) { board ->
+                BoardCard(
+                    board = board,
+                    now = now,
+                    onOpen = { onOpen(board) },
+                    onRename = { renaming = board },
+                    onDuplicate = { onDuplicate(board) },
+                    onDelete = { onDelete(board) },
+                    modifier = Modifier.animateItem(),
+                )
+            }
+        }
+    }
+
+    renaming?.let { board ->
+        RenameDialog(
+            current = board.name,
+            onDismiss = { renaming = null },
+            onRename = { name ->
+                renaming = null
+                onRename(board, name)
+            },
+        )
+    }
+}
+
+@Composable
+private fun EmptyBoards() {
+    Column(
+        Modifier.fillMaxWidth().padding(top = 48.dp, start = 24.dp, end = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        BoardPreview(
+            colorIndex = 0,
+            modifier = Modifier.size(width = 180.dp, height = 135.dp).clip(RoundedCornerShape(20.dp)),
+        )
+        Spacer(Modifier.height(20.dp))
+        Text("No boards yet", style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Tap New board to start one.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BoardCard(
+    board: Board,
+    now: Long,
+    onOpen: () -> Unit,
+    onRename: () -> Unit,
+    onDuplicate: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Column(
+        modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .combinedClickable(
+                onClickLabel = "Open",
+                onLongClickLabel = "Board options",
+                onClick = onOpen,
+                onLongClick = { menu = true },
+            )
+            .semantics { contentDescription = board.name },
+    ) {
+        BoardPreview(board.colorIndex, Modifier.fillMaxWidth().aspectRatio(4f / 3f))
+        Row(
+            Modifier.padding(start = 14.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    board.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    editedText(board.updatedAt, now),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+            Box {
+                IconButton(onClick = { menu = true }) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = "Options for ${board.name}")
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Rename") },
+                        leadingIcon = { Icon(Icons.Filled.Edit, null) },
+                        onClick = { menu = false; onRename() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Duplicate") },
+                        leadingIcon = { Icon(ToolIcons.Copy, null) },
+                        onClick = { menu = false; onDuplicate() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete") },
+                        leadingIcon = { Icon(Icons.Filled.Delete, null) },
+                        onClick = { menu = false; onDelete() },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The picture at the top of a board card. Boards have nothing on them until the drawing tools
+ * arrive, so for now this is the board's dot paper with a sticky note in the board's color.
+ */
+@Composable
+fun BoardPreview(colorIndex: Int, modifier: Modifier = Modifier) {
+    val canvas = LocalCanvasColors.current
+    val accent = Brand.boardColor(colorIndex)
+    Box(modifier.background(canvas.background)) {
+        Canvas(Modifier.fillMaxSize()) {
+            val gap = 14.dp.toPx()
+            val points = ArrayList<Offset>()
+            var y = gap / 2
+            while (y < size.height) {
+                var x = gap / 2
+                while (x < size.width) {
+                    points += Offset(x, y)
+                    x += gap
+                }
+                y += gap
+            }
+            drawPoints(points, PointMode.Points, canvas.dot, strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
+        }
+        Canvas(
+            Modifier
+                .align(Alignment.Center)
+                .size(56.dp)
+                .rotate(-6f),
+        ) {
+            drawRoundRect(
+                color = Color.Black.copy(alpha = 0.10f),
+                topLeft = Offset(2.dp.toPx(), 4.dp.toPx()),
+                size = size,
+                cornerRadius = CornerRadius(4.dp.toPx()),
+            )
+            drawRoundRect(color = accent, size = Size(size.width, size.height), cornerRadius = CornerRadius(4.dp.toPx()))
+        }
+    }
+}
