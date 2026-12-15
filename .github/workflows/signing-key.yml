@@ -1,0 +1,53 @@
+name: Signing key
+
+# Keeps the one signing key that every Cudo build uses, so updates install over the app
+# already on the phone. The key lives in this repo's private Actions cache, never in the code.
+#
+# - Run by hand on main with "create" ticked, once, to make the key.
+# - Runs on its own every few days to read the key, because GitHub drops cache entries
+#   that go unused for 7 days.
+# - It never makes a new key on its own: a missing key is reported as a failed run instead.
+on:
+  schedule:
+    - cron: "41 10 */3 * *"
+  workflow_dispatch:
+    inputs:
+      create:
+        description: "Make the key if it doesn't exist yet (first time only)"
+        type: boolean
+        default: false
+
+jobs:
+  key:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read signing key
+        id: key
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cudo-signing
+          key: cudo-signing-v1
+
+      - name: Report a missing key
+        if: steps.key.outputs.cache-hit != 'true' && !(inputs.create && github.ref == 'refs/heads/main')
+        run: |
+          echo "::error::The Cudo signing key is missing from the Actions cache."
+          exit 1
+
+      - name: Make signing key (first time only)
+        if: steps.key.outputs.cache-hit != 'true' && inputs.create && github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p ~/.cudo-signing
+          pw=$(openssl rand -base64 30 | tr -d '/+=' | head -c 32)
+          printf '%s' "$pw" > ~/.cudo-signing/password
+          keytool -genkeypair -keystore ~/.cudo-signing/release.jks -storetype PKCS12 \
+            -alias cudo -keyalg RSA -keysize 4096 -validity 10000 \
+            -storepass "$pw" -keypass "$pw" -dname "CN=Cudo"
+
+      - name: Save signing key
+        if: steps.key.outputs.cache-hit != 'true' && inputs.create && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cudo-signing
+          key: cudo-signing-v1
