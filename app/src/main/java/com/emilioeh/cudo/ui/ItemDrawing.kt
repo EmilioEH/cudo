@@ -59,6 +59,9 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
     /** The color to draw lines and letters of [argb] in. */
     fun ink(argb: Long): Color = if (dark && argb == InkBlack) Color(0xFFECEAF4) else Color(argb)
 
+    /** Letters on a filled note keep their own color; only letters on the bare board are lightened. */
+    fun textInk(item: Item): Color = if (item.hasFill) Color(item.inkColor) else ink(item.inkColor)
+
     private val unit = Density(1f, 1f)
     private val fitCache = object : LinkedHashMap<StickyKey, Float>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<StickyKey, Float>?) = size > 200
@@ -160,7 +163,7 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
                     fillAndBorder(item, left, top, 4f)
                     if (showText && item.text.isNotEmpty()) {
                         val pad = Defaults.STICKY_PADDING
-                        val l = layout(item, item.text, stickyFont(item), item.w - 2 * pad, ink(item.inkColor))
+                        val l = layout(item, item.text, stickyFont(item), item.w - 2 * pad, textInk(item))
                         clipRect(left, top, left + item.w, top + item.h) {
                             drawText(l, topLeft = Offset(left + pad, item.y - l.size.height / 2f))
                         }
@@ -170,7 +173,7 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
                 ItemKind.Text -> {
                     fillAndBorder(item, left, top, 3f)
                     if (showText && item.text.isNotEmpty()) {
-                        val l = layout(item, item.text, item.fontSize, item.w, ink(item.inkColor))
+                        val l = layout(item, item.text, item.fontSize, item.w, textInk(item))
                         drawText(l, topLeft = Offset(left, top))
                     }
                 }

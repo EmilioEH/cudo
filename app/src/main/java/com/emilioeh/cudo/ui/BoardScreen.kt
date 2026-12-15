@@ -339,7 +339,7 @@ private fun EditOverlay(editor: BoardEditor, painter: ItemPainter) {
     val focus = remember(item.id) { FocusRequester() }
     LaunchedEffect(item.id) { focus.requestFocus() }
     val font = if (sticky) painter.stickyFont(item) else item.fontSize
-    val color = painter.ink(item.inkColor)
+    val color = painter.textInk(item)
 
     CompositionLocalProvider(LocalDensity provides Density(d, 1f)) {
         Box(
