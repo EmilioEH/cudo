@@ -45,6 +45,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import com.emilioeh.cudo.model.Camera
+import com.emilioeh.cudo.model.itemsBounds
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -75,6 +78,7 @@ fun BoardsScreen(
     onDelete: (Board) -> Unit,
 ) {
     var renaming by remember { mutableStateOf<Board?>(null) }
+    val painter = rememberItemPainter()
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -123,6 +127,7 @@ fun BoardsScreen(
             items(boards, key = { it.id }) { board ->
                 BoardCard(
                     board = board,
+                    painter = painter,
                     now = now,
                     onOpen = { onOpen(board) },
                     onRename = { renaming = board },
@@ -171,6 +176,7 @@ private fun EmptyBoards() {
 @Composable
 private fun BoardCard(
     board: Board,
+    painter: ItemPainter,
     now: Long,
     onOpen: () -> Unit,
     onRename: () -> Unit,
@@ -191,7 +197,7 @@ private fun BoardCard(
             )
             .semantics { contentDescription = board.name },
     ) {
-        BoardPreview(board.colorIndex, Modifier.fillMaxWidth().aspectRatio(4f / 3f))
+        BoardThumbnail(board, painter, Modifier.fillMaxWidth().aspectRatio(4f / 3f))
         Row(
             Modifier.padding(start = 14.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -236,10 +242,23 @@ private fun BoardCard(
     }
 }
 
-/**
- * The picture at the top of a board card. Boards have nothing on them until the drawing tools
- * arrive, so for now this is the board's dot paper with a sticky note in the board's color.
- */
+/** A small picture of everything on the board, or the board's color sticky when it's empty. */
+@Composable
+fun BoardThumbnail(board: Board, painter: ItemPainter, modifier: Modifier = Modifier) {
+    val bounds = itemsBounds(board.items)
+    if (bounds == null) {
+        BoardPreview(board.colorIndex, modifier)
+        return
+    }
+    val canvas = LocalCanvasColors.current
+    val accent = Brand.boardColor(board.colorIndex)
+    Canvas(modifier.background(canvas.background).background(accent.copy(alpha = 0.08f)).clipToBounds()) {
+        val cam = Camera().fitting(bounds, size.width, size.height, density, margin = 0.08f)
+        with(painter) { drawBoard(board.items, cam, density) }
+    }
+}
+
+/** The picture for a board with nothing on it yet: dot paper and a sticky note in the board's color. */
 @Composable
 fun BoardPreview(colorIndex: Int, modifier: Modifier = Modifier) {
     val canvas = LocalCanvasColors.current

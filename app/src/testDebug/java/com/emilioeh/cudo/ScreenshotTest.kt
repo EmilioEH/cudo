@@ -5,6 +5,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import com.emilioeh.cudo.model.Board
 import com.emilioeh.cudo.model.Camera
+import com.emilioeh.cudo.model.Item
+import com.emilioeh.cudo.model.ItemKind
+import com.emilioeh.cudo.model.Palette
 import com.emilioeh.cudo.ui.BoardScreen
 import com.emilioeh.cudo.ui.BoardsScreen
 import com.emilioeh.cudo.ui.CudoTheme
@@ -38,25 +41,49 @@ class ScreenshotTest {
         Board("e", "Board 5", now - 20_000, now - 20_000, colorIndex = 4),
     )
 
+    private val notes = listOf(
+        Item("t", ItemKind.Text, 40f, -170f, 420f, 46f, fontSize = 36f, text = "Listening screen"),
+        Item("shot", ItemKind.Box, -60f, 40f, 200f, 300f, filled = true, color = Palette.BLACK),
+        Item("hl", ItemKind.Box, -60f, 120f, 220f, 70f, color = Palette.RED),
+        Item("s1", ItemKind.Sticky, 170f, 0f, 160f, 160f, rotation = 2f, text = "Waveform feels too busy. Try one line?"),
+        Item("s2", ItemKind.Sticky, 170f, 180f, 160f, 160f, color = Palette.BLUE, text = "Record button moves to the thumb zone"),
+        Item("n", ItemKind.Text, -60f, 220f, 240f, 30f, fontSize = 20f, color = Palette.RED, text = "Too small to tap"),
+    )
+
     private fun list(items: List<Board>, dark: Boolean = false) = compose.setContent {
         CudoTheme(dark = dark) {
             BoardsScreen(items, now, SnackbarHostState(), {}, {}, { _, _ -> }, {}, {})
         }
     }
 
-    private fun board(dark: Boolean = false) = compose.setContent {
-        CudoTheme(dark = dark) {
-            BoardScreen(boards[0].copy(camera = Camera(zoom = 1f)), {}, {}, {})
+    private fun board(dark: Boolean = false, items: List<Item> = emptyList(), selected: String? = null) =
+        compose.setContent {
+            CudoTheme(dark = dark) {
+                BoardScreen(
+                    boards[0].copy(camera = Camera(30f, 20f, 1f), items = items),
+                    onSaveCamera = {},
+                    onSaveItems = {},
+                    onRename = {},
+                    onBack = {},
+                    startSelected = selected,
+                )
+            }
         }
-    }
 
     private fun shot(name: String) = compose.onRoot().captureRoboImage("$OUT/$name.png")
 
-    @Config(qualifiers = COVER) @Test fun boardsCover() { list(boards); shot("1-boards-cover") }
+    @Config(qualifiers = COVER) @Test fun boardsCover() {
+        list(boards.mapIndexed { i, b -> if (i == 0) b.copy(items = notes) else b })
+        shot("1-boards-cover")
+    }
     @Config(qualifiers = INNER) @Test fun boardsInner() { list(boards); shot("2-boards-inner") }
     @Config(qualifiers = COVER) @Test fun boardsEmptyCover() { list(emptyList()); shot("3-boards-empty-cover") }
     @Config(qualifiers = COVER) @Test fun boardCover() { board(); shot("4-board-cover") }
     @Config(qualifiers = INNER) @Test fun boardInner() { board(); shot("5-board-inner") }
     @Config(qualifiers = COVER) @Test fun boardsCoverDark() { list(boards, dark = true); shot("6-boards-cover-dark") }
     @Config(qualifiers = INNER) @Test fun boardInnerDark() { board(dark = true); shot("7-board-inner-dark") }
+    @Config(qualifiers = COVER) @Test fun notesCover() { board(items = notes); shot("8-notes-cover") }
+    @Config(qualifiers = COVER) @Test fun notesSelectedCover() { board(items = notes, selected = "s1"); shot("9-sticky-selected-cover") }
+    @Config(qualifiers = INNER) @Test fun notesSelectedInner() { board(items = notes, selected = "hl"); shot("10-box-selected-inner") }
+    @Config(qualifiers = INNER) @Test fun notesInnerDark() { board(dark = true, items = notes); shot("11-notes-inner-dark") }
 }

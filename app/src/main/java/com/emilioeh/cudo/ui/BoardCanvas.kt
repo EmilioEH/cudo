@@ -1,9 +1,13 @@
 package com.emilioeh.cudo.ui
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -11,67 +15,154 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import com.emilioeh.cudo.edit.BoardEditor
 import com.emilioeh.cudo.model.Camera
 import kotlin.math.floor
 
-/** Board grid spacing in board units at 100% zoom. */
+/** Board grid spacing in board units (dp at 100% zoom). */
 const val GRID_STEP = 24f
 
+private enum class Start { Tap, Drag, Multi, LongPress }
+
 /**
- * The board itself: dot paper you can move around with a finger and zoom with two.
- * Items will be drawn here in the next phase.
+ * The board: dot paper with its items. One finger uses the tool in hand (or moves the board when
+ * it starts on empty paper), two fingers move and zoom, and a long press picks up any item,
+ * locked ones too.
  */
 @Composable
-fun BoardCanvas(camera: MutableState<Camera>, modifier: Modifier = Modifier) {
+fun BoardCanvas(editor: BoardEditor, painter: ItemPainter, modifier: Modifier = Modifier) {
     val colors = LocalCanvasColors.current
+    val density = LocalDensity.current.density
     Canvas(
         modifier
             .clipToBounds()
-            .pointerInput(camera) {
-                detectTransformGestures { centroid, pan, zoom, _ ->
-                    val w = size.width.toFloat()
-                    val h = size.height.toFloat()
-                    // Move first, so the board point under the fingers follows them,
-                    // then zoom around where the fingers are now.
-                    camera.value = camera.value
-                        .panBy(pan.x, pan.y)
-                        .zoomAround(zoom, centroid.x, centroid.y, w, h)
+            .onSizeChanged { editor.viewport(it.width.toFloat(), it.height.toFloat(), density) }
+            .pointerInput(editor) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val slop = viewConfiguration.touchSlop
+                    val start = down.position
+                    var last = start
+                    val how = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            if (ev.changes.count { it.pressed } >= 2) return@withTimeoutOrNull Start.Multi
+                            val c = ev.changes.firstOrNull { it.id == down.id }
+                            if (c == null || !c.pressed) {
+                                c?.consume()
+                                return@withTimeoutOrNull Start.Tap
+                            }
+                            if ((c.position - start).getDistance() > slop) return@withTimeoutOrNull Start.Drag
+                        }
+                        @Suppress("UNREACHABLE_CODE")
+                        Start.Tap
+                    } ?: Start.LongPress
+
+                    when (how) {
+                        Start.Tap -> editor.tap(start.x, start.y)
+                        Start.LongPress -> {
+                            editor.longPress(start.x, start.y)
+                            waitForAllUp()
+                        }
+                        Start.Multi -> transformLoop(editor)
+                        Start.Drag -> {
+                            editor.dragStart(start.x, start.y)
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                if (ev.changes.count { it.pressed } >= 2) {
+                                    editor.dragEnd()
+                                    transformLoop(editor)
+                                    break
+                                }
+                                val c = ev.changes.firstOrNull { it.id == down.id }
+                                if (c == null || !c.pressed) {
+                                    editor.dragEnd()
+                                    break
+                                }
+                                val delta = c.position - last
+                                last = c.position
+                                c.consume()
+                                editor.dragTo(c.position.x, c.position.y, delta.x, delta.y)
+                            }
+                        }
+                    }
                 }
             }
             .semantics { contentDescription = "Board" },
     ) {
+        val cam = editor.camera.value
         drawRect(colors.background)
-        drawDots(camera.value, colors.dot)
+        drawDots(cam, colors.dot, density)
+        with(painter) { drawBoard(editor.items, cam, density, hideTextOf = editor.editingId) }
+        editor.selected?.let { item ->
+            val corners = item.corners().map { (x, y) -> editor.screenX(x) to editor.screenY(y) }
+            drawSelection(item, corners, editor.handles())
+        }
     }
 }
 
-private fun DrawScope.drawDots(cam: Camera, color: Color) {
+private suspend fun AwaitPointerEventScope.waitForAllUp() {
+    while (true) {
+        val ev = awaitPointerEvent()
+        ev.changes.forEach { it.consume() }
+        if (ev.changes.none { it.pressed }) return
+    }
+}
+
+private suspend fun AwaitPointerEventScope.transformLoop(editor: BoardEditor) {
+    while (true) {
+        val ev: PointerEvent = awaitPointerEvent()
+        if (ev.changes.none { it.pressed }) return
+        val zoom = ev.calculateZoom()
+        val pan = ev.calculatePan()
+        val centroid = ev.calculateCentroid(useCurrent = true)
+        if (centroid != Offset.Unspecified && (zoom != 1f || pan != Offset.Zero)) {
+            editor.transform(centroid.x, centroid.y, pan.x, pan.y, zoom)
+        }
+        ev.changes.forEach { if (it.positionChange() != Offset.Zero) it.consume() }
+    }
+}
+
+/** A painter that lives as long as the screen, sharing its text cache. */
+@Composable
+fun rememberItemPainter(): ItemPainter {
+    val measurer = rememberTextMeasurer(cacheSize = 64)
+    return remember(measurer) { ItemPainter(measurer) }
+}
+
+private fun DrawScope.drawDots(cam: Camera, color: Color, density: Float) {
     val w = size.width
     val h = size.height
     if (w <= 0f || h <= 0f) return
     // Skip every other dot when zoomed out, so the paper never turns into a gray haze.
     val minGap = 16.dp.toPx()
     var step = GRID_STEP
-    while (step * cam.zoom < minGap) step *= 2f
+    while (step * cam.zoom * density < minGap) step *= 2f
 
-    val left = cam.toWorldX(0f, w)
-    val right = cam.toWorldX(w, w)
-    val top = cam.toWorldY(0f, h)
-    val bottom = cam.toWorldY(h, h)
+    val left = cam.toWorldX(0f, w, density)
+    val right = cam.toWorldX(w, w, density)
+    val top = cam.toWorldY(0f, h, density)
+    val bottom = cam.toWorldY(h, h, density)
     val startX = floor(left / step) * step
     val startY = floor(top / step) * step
 
     val points = ArrayList<Offset>(((right - left) / step + 2).toInt() * ((bottom - top) / step + 2).toInt())
     var wx = startX
     while (wx <= right) {
-        val sx = cam.toScreenX(wx, w)
+        val sx = cam.toScreenX(wx, w, density)
         var wy = startY
         while (wy <= bottom) {
-            points += Offset(sx, cam.toScreenY(wy, h))
+            points += Offset(sx, cam.toScreenY(wy, h, density))
             wy += step
         }
         wx += step

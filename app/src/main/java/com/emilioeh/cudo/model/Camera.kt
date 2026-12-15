@@ -14,29 +14,45 @@ data class Camera(
     val centerY: Float = 0f,
     val zoom: Float = 1f,
 ) {
-    fun toScreenX(worldX: Float, width: Float) = (worldX - centerX) * zoom + width / 2f
-    fun toScreenY(worldY: Float, height: Float) = (worldY - centerY) * zoom + height / 2f
-    fun toWorldX(screenX: Float, width: Float) = (screenX - width / 2f) / zoom + centerX
-    fun toWorldY(screenY: Float, height: Float) = (screenY - height / 2f) / zoom + centerY
+    // Board units are dp, so [density] (screen pixels per dp) turns them into pixels.
+    fun toScreenX(worldX: Float, width: Float, density: Float = 1f) = (worldX - centerX) * zoom * density + width / 2f
+    fun toScreenY(worldY: Float, height: Float, density: Float = 1f) = (worldY - centerY) * zoom * density + height / 2f
+    fun toWorldX(screenX: Float, width: Float, density: Float = 1f) = (screenX - width / 2f) / (zoom * density) + centerX
+    fun toWorldY(screenY: Float, height: Float, density: Float = 1f) = (screenY - height / 2f) / (zoom * density) + centerY
 
     /** Moves the view along with a finger that dragged by dx, dy screen pixels. */
-    fun panBy(dx: Float, dy: Float): Camera {
+    fun panBy(dx: Float, dy: Float, density: Float = 1f): Camera {
         if (!dx.isFinite() || !dy.isFinite()) return this
-        return copy(centerX = centerX - dx / zoom, centerY = centerY - dy / zoom)
+        return copy(centerX = centerX - dx / (zoom * density), centerY = centerY - dy / (zoom * density))
     }
 
     /** Zooms by [factor], keeping the board point under ([focusX], [focusY]) where it is on screen. */
-    fun zoomAround(factor: Float, focusX: Float, focusY: Float, width: Float, height: Float): Camera {
+    fun zoomAround(
+        factor: Float,
+        focusX: Float,
+        focusY: Float,
+        width: Float,
+        height: Float,
+        density: Float = 1f,
+    ): Camera {
         if (!factor.isFinite() || factor <= 0f) return this
         val newZoom = clampZoom(zoom * factor)
         if (newZoom == zoom) return this
-        val worldX = toWorldX(focusX, width)
-        val worldY = toWorldY(focusY, height)
+        val worldX = toWorldX(focusX, width, density)
+        val worldY = toWorldY(focusY, height, density)
         return Camera(
-            centerX = worldX - (focusX - width / 2f) / newZoom,
-            centerY = worldY - (focusY - height / 2f) / newZoom,
+            centerX = worldX - (focusX - width / 2f) / (newZoom * density),
+            centerY = worldY - (focusY - height / 2f) / (newZoom * density),
             zoom = newZoom,
         )
+    }
+
+    /** A view that shows the board rectangle (left, top, right, bottom) in a [width] by [height] pixel area. */
+    fun fitting(bounds: FloatArray, width: Float, height: Float, density: Float, margin: Float = 0.1f): Camera {
+        val bw = (bounds[2] - bounds[0]).coerceAtLeast(1f)
+        val bh = (bounds[3] - bounds[1]).coerceAtLeast(1f)
+        val z = minOf(width / (bw * density), height / (bh * density)) * (1f - 2 * margin)
+        return Camera((bounds[0] + bounds[2]) / 2f, (bounds[1] + bounds[3]) / 2f, z.coerceIn(0.001f, MAX_ZOOM))
     }
 
     /** Sets the zoom to [newZoom], keeping the middle of the screen where it is. */

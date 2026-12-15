@@ -3,8 +3,7 @@ package com.emilioeh.cudo.model
 import kotlinx.serialization.Serializable
 
 /**
- * One saved board. Items (frames, stickies, photos and the rest) arrive in the next phase;
- * older files without them still open because unknown fields are ignored and new ones have defaults.
+ * One saved board. Older files still open: unknown fields are ignored and new ones have defaults.
  */
 @Serializable
 data class Board(
@@ -16,6 +15,8 @@ data class Board(
     val colorIndex: Int = 0,
     val camera: Camera = Camera(),
     val format: Int = 1,
+    /** What's on the board, back to front. */
+    val items: List<Item> = emptyList(),
 )
 
 object BoardColors {

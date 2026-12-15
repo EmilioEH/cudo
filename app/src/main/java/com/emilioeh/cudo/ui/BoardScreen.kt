@@ -2,7 +2,9 @@ package com.emilioeh.cudo.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -24,11 +28,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -53,39 +63,61 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.emilioeh.cudo.edit.BoardEditor
 import com.emilioeh.cudo.model.Board
 import com.emilioeh.cudo.model.Camera
+import com.emilioeh.cudo.model.Defaults
+import com.emilioeh.cudo.model.Item
+import com.emilioeh.cudo.model.ItemKind
+import com.emilioeh.cudo.model.Palette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /** Width where the inner screen layout (side panel, tools down the side) takes over. */
 val WIDE_LAYOUT = 600.dp
 
-enum class Tool(val label: String, val icon: ImageVector, val coming: String) {
-    Select("Select", ToolIcons.Select, ""),
-    Frame("Frame", ToolIcons.Frame, "Frames come in the next test build."),
-    Sticky("Sticky note", ToolIcons.Sticky, "Sticky notes come in the next test build."),
-    Text("Text", ToolIcons.Text, "Text comes in the next test build."),
-    Box("Box", ToolIcons.Box, "Highlight and hide boxes come in the next test build."),
-    Arrow("Arrow", ToolIcons.Arrow, "Arrows come in the next test build."),
-    Photo("Photo", ToolIcons.Photo, "Photos come in the next test build."),
-    More("More", ToolIcons.More, "Stitching and collages come in a later test build."),
+enum class Tool(val label: String, val icon: ImageVector, val kind: ItemKind?, val coming: String = "") {
+    Select("Select", ToolIcons.Select, null),
+    Frame("Frame", ToolIcons.Frame, null, "Frames come in a later test build."),
+    Sticky("Sticky note", ToolIcons.Sticky, ItemKind.Sticky),
+    Text("Text", ToolIcons.Text, ItemKind.Text),
+    Box("Box", ToolIcons.Box, ItemKind.Box),
+    Arrow("Arrow", ToolIcons.Arrow, null, "Arrows come in a later test build."),
+    Photo("Photo", ToolIcons.Photo, null, "Photos come in the next test build."),
+    More("More", ToolIcons.More, null, "Stitching and collages come in a later test build."),
+    ;
+
+    val ready get() = coming.isEmpty()
 }
 
-/** Remembers the last view that was saved, so moving around saves only when something changed. */
-private class CameraSaver(var last: Camera) {
-    fun flush(current: Camera, save: (Camera) -> Unit) {
+/** Saves a value only when it changed since the last save. */
+private class Saver<T>(var last: T) {
+    fun flush(current: T, save: (T) -> Unit) {
         if (current != last) {
             last = current
             save(current)
@@ -97,60 +129,89 @@ private class CameraSaver(var last: Camera) {
 fun BoardScreen(
     board: Board,
     onSaveCamera: (Camera) -> Unit,
+    onSaveItems: (List<Item>) -> Unit,
     onRename: (String) -> Unit,
     onBack: () -> Unit,
+    startSelected: String? = null,
 ) {
     val camera = remember(board.id) { mutableStateOf(board.camera) }
-    val saver = remember(board.id) { CameraSaver(board.camera) }
-    val save by rememberUpdatedState(onSaveCamera)
+    val painter = rememberItemPainter()
+    val editor = remember(board.id) { BoardEditor(board.items, camera, painter).apply { select(startSelected) } }
+    val cameraSaver = remember(board.id) { Saver(board.camera) }
+    val itemsSaver = remember(board.id) { Saver(board.items) }
+    val saveCamera by rememberUpdatedState(onSaveCamera)
+    val saveItems by rememberUpdatedState(onSaveItems)
     var renaming by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    // Autosave the view shortly after it stops moving, when the app goes to the background,
+    fun flushAll() {
+        cameraSaver.flush(camera.value, saveCamera)
+        itemsSaver.flush(editor.items, saveItems)
+    }
+
+    // Autosave shortly after things stop changing, when the app goes to the background,
     // and when the board closes.
     LaunchedEffect(board.id) {
         snapshotFlow { camera.value }.collectLatest {
             delay(700)
-            saver.flush(it, save)
+            cameraSaver.flush(it, saveCamera)
+        }
+    }
+    LaunchedEffect(board.id) {
+        snapshotFlow { editor.items }.collectLatest {
+            delay(400)
+            itemsSaver.flush(it, saveItems)
         }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, board.id) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) saver.flush(camera.value, save)
+            if (event == Lifecycle.Event.ON_STOP) flushAll()
         }
         lifecycle.addObserver(observer)
         onDispose {
             lifecycle.removeObserver(observer)
-            saver.flush(camera.value, save)
+            flushAll()
         }
     }
 
-    BackHandler(onBack = onBack)
+    val leave = {
+        editor.finishEditing()
+        flushAll()
+        onBack()
+    }
+    BackHandler { if (!editor.back()) leave() }
 
     val onTool: (Tool) -> Unit = { tool ->
-        if (tool != Tool.Select) {
-            scope.launch {
+        when {
+            !tool.ready -> scope.launch {
                 snackbar.currentSnackbarData?.dismiss()
                 snackbar.showSnackbar(tool.coming)
             }
+            tool.kind == ItemKind.Sticky || tool.kind == ItemKind.Text -> {
+                editor.finishEditing()
+                editor.placeInView(tool.kind)
+            }
+            else -> {
+                editor.finishEditing()
+                editor.select(null)
+                editor.placing = tool.kind
+            }
         }
     }
-    val onUndoRedo: () -> Unit = {
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            snackbar.showSnackbar("Undo and redo come with the drawing tools.")
-        }
-    }
+    val current = if (editor.placing == ItemKind.Box) Tool.Box else Tool.Select
 
     BoxWithConstraints(Modifier.fillMaxSize().background(LocalCanvasColors.current.background)) {
         val wide = maxWidth >= WIDE_LAYOUT
+        val selected = editor.selected
+        val showHint = editor.items.isEmpty() && editor.editingId == null && editor.placing == null
         if (wide) {
             Row(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
-                    BoardCanvas(camera, Modifier.fillMaxSize())
-                    EmptyHint(Modifier.align(Alignment.Center))
+                    BoardCanvas(editor, painter, Modifier.fillMaxSize())
+                    EditOverlay(editor, painter)
+                    if (showHint) EmptyHint(Modifier.align(Alignment.Center).padding(horizontal = 96.dp))
                     Box(
                         Modifier
                             .fillMaxSize()
@@ -162,47 +223,62 @@ fun BoardScreen(
                     ) {
                         TopBar(
                             name = board.name,
-                            camera = camera,
-                            onBack = onBack,
+                            editor = editor,
+                            onBack = leave,
                             onRename = { renaming = true },
-                            onUndoRedo = onUndoRedo,
                             modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().padding(12.dp),
                         )
+                        if (editor.placing == ItemKind.Box) BoxHint(Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
                         ToolBar(
                             vertical = true,
+                            current = current,
                             onTool = onTool,
                             modifier = Modifier.align(Alignment.CenterStart).padding(12.dp),
                         )
                         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
                     }
+                    DoneTyping(editor, Modifier.align(Alignment.BottomCenter))
                 }
                 SidePanel(
                     name = board.name,
                     camera = camera,
+                    editor = editor,
                     onRename = { renaming = true },
                     modifier = Modifier.width(300.dp).fillMaxHeight(),
                 )
             }
         } else {
             Box(Modifier.fillMaxSize()) {
-                BoardCanvas(camera, Modifier.fillMaxSize())
-                EmptyHint(Modifier.align(Alignment.Center).padding(horizontal = 32.dp))
+                BoardCanvas(editor, painter, Modifier.fillMaxSize())
+                EditOverlay(editor, painter)
+                if (showHint) EmptyHint(Modifier.align(Alignment.Center).padding(horizontal = 32.dp))
                 Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                     TopBar(
                         name = board.name,
-                        camera = camera,
-                        onBack = onBack,
+                        editor = editor,
+                        onBack = leave,
                         onRename = { renaming = true },
-                        onUndoRedo = onUndoRedo,
                         modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().padding(12.dp),
                     )
-                    ToolBar(
-                        vertical = false,
-                        onTool = onTool,
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
-                    )
+                    if (editor.placing == ItemKind.Box) BoxHint(Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
+                    if (selected != null && editor.editingId == null) {
+                        Chrome(
+                            Modifier.align(Alignment.BottomCenter).padding(12.dp),
+                            shape = RoundedCornerShape(22.dp),
+                        ) {
+                            SelectionControls(editor, selected, Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
+                        }
+                    } else if (editor.editingId == null) {
+                        ToolBar(
+                            vertical = false,
+                            current = current,
+                            onTool = onTool,
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
+                        )
+                    }
                     SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 80.dp))
                 }
+                DoneTyping(editor, Modifier.align(Alignment.BottomCenter))
             }
         }
     }
@@ -219,10 +295,76 @@ fun BoardScreen(
     }
 }
 
+/** The text box shown over a sticky or text item while you type in it. */
+@Composable
+private fun EditOverlay(editor: BoardEditor, painter: ItemPainter) {
+    val item = editor.editing ?: return
+    val d = LocalDensity.current.density
+    val z = editor.camera.value.zoom
+    val sx = editor.screenX(item.x)
+    val sy = editor.screenY(item.y)
+    val wPx = item.w * z * d
+    val hPx = item.h * z * d
+    val sticky = item.kind == ItemKind.Sticky
+    var value by remember(item.id) { mutableStateOf(TextFieldValue(item.text, TextRange(item.text.length))) }
+    val focus = remember(item.id) { FocusRequester() }
+    LaunchedEffect(item.id) { focus.requestFocus() }
+    val font = if (sticky) painter.stickyFont(item) else item.fontSize
+    val color = if (sticky) inkOn(item.color) else paletteColor(item.color)
+
+    CompositionLocalProvider(LocalDensity provides Density(d, 1f)) {
+        Box(
+            Modifier
+                .offset { IntOffset((sx - wPx / 2).roundToInt(), (sy - hPx / 2).roundToInt()) }
+                .size(with(LocalDensity.current) { wPx.toDp() }, with(LocalDensity.current) { hPx.toDp() })
+                .graphicsLayer { rotationZ = item.rotation }
+                .pointerInput(item.id) { detectTapGestures { focus.requestFocus() } }
+                .padding(if (sticky) (Defaults.STICKY_PADDING * z).dp else 0.dp),
+            contentAlignment = if (sticky) Alignment.Center else Alignment.TopStart,
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = {
+                    value = it
+                    editor.setText(it.text)
+                },
+                textStyle = painter.textStyle(item.kind, font * z, color),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focus)
+                    .testTag("typing"),
+            )
+        }
+    }
+}
+
+/** A Done button just above the keyboard while typing. */
+@Composable
+private fun DoneTyping(editor: BoardEditor, modifier: Modifier = Modifier) {
+    if (editor.editingId == null) return
+    Box(modifier.imePadding().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
+        Chrome(Modifier.padding(12.dp)) {
+            Row(
+                Modifier
+                    .clickable(role = Role.Button) {
+                        editor.finishEditing()
+                    }
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(20.dp))
+                Text("Done", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}
+
 @Composable
 private fun EmptyHint(modifier: Modifier = Modifier) {
     Text(
-        "Drag to move around, pinch to zoom.\nThe drawing tools come in the next test build.",
+        "Tap Sticky or Text to add one, or Box to draw a highlight.\nDrag to move around, pinch to zoom.",
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
@@ -234,14 +376,25 @@ private fun EmptyHint(modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun BoxHint(modifier: Modifier = Modifier) {
+    Chrome(modifier) {
+        Text(
+            "Drag over what you want to box",
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        )
+    }
+}
+
+@Composable
 private fun TopBar(
     name: String,
-    camera: MutableState<Camera>,
+    editor: BoardEditor,
     onBack: () -> Unit,
     onRename: () -> Unit,
-    onUndoRedo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val camera = editor.camera
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Chrome {
             IconButton(onClick = onBack) {
@@ -262,10 +415,18 @@ private fun TopBar(
         Spacer(Modifier.weight(0.001f))
         Chrome {
             Row {
-                IconButton(onClick = onUndoRedo, modifier = Modifier.alpha(0.4f)) {
+                IconButton(
+                    onClick = editor::undo,
+                    enabled = editor.canUndo,
+                    modifier = Modifier.alpha(if (editor.canUndo) 1f else 0.35f),
+                ) {
                     Icon(ToolIcons.Undo, contentDescription = "Undo")
                 }
-                IconButton(onClick = onUndoRedo, modifier = Modifier.alpha(0.4f)) {
+                IconButton(
+                    onClick = editor::redo,
+                    enabled = editor.canRedo,
+                    modifier = Modifier.alpha(if (editor.canRedo) 1f else 0.35f),
+                ) {
                     Icon(ToolIcons.Redo, contentDescription = "Redo")
                 }
             }
@@ -289,21 +450,21 @@ private fun TopBar(
 }
 
 @Composable
-private fun ToolBar(vertical: Boolean, onTool: (Tool) -> Unit, modifier: Modifier = Modifier) {
+private fun ToolBar(vertical: Boolean, current: Tool, onTool: (Tool) -> Unit, modifier: Modifier = Modifier) {
     Chrome(modifier, shape = RoundedCornerShape(22.dp)) {
         if (vertical) {
             Column(
                 Modifier.verticalScroll(rememberScrollState()).padding(5.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Tool.entries.forEach { ToolButton(it, it == Tool.Select) { onTool(it) } }
+                Tool.entries.forEach { ToolButton(it, it == current) { onTool(it) } }
             }
         } else {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(5.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Tool.entries.forEach { ToolButton(it, it == Tool.Select) { onTool(it) } }
+                Tool.entries.forEach { ToolButton(it, it == current) { onTool(it) } }
             }
         }
     }
@@ -311,22 +472,130 @@ private fun ToolBar(vertical: Boolean, onTool: (Tool) -> Unit, modifier: Modifie
 
 @Composable
 private fun ToolButton(tool: Tool, selected: Boolean, onClick: () -> Unit) {
-    val ready = tool == Tool.Select
     Box(
         Modifier
             .size(44.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface.copy(alpha = 0f))
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = tool.label },
+            .semantics {
+                contentDescription = tool.label
+                this.selected = selected
+            },
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             tool.icon,
             contentDescription = null,
-            modifier = Modifier.size(22.dp).alpha(if (ready) 1f else 0.4f),
+            modifier = Modifier.size(22.dp).alpha(if (tool.ready) 1f else 0.4f),
             tint = if (selected) MaterialTheme.colorScheme.primary else LocalCanvasColors.current.chromeContent,
         )
+    }
+}
+
+/** Colors and actions for the selected item: on the bottom bar of the cover screen, in the side panel inside. */
+@Composable
+private fun SelectionControls(editor: BoardEditor, item: Item, modifier: Modifier = Modifier, wrap: Boolean = false) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (!item.locked) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                for (i in 0 until Palette.count) {
+                    Swatch(i, selected = item.color == i) { editor.setColor(i) }
+                }
+                if (item.kind == ItemKind.Box) {
+                    Spacer(Modifier.width(6.dp))
+                    VerticalDivider(Modifier.height(28.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    Spacer(Modifier.width(4.dp))
+                    Toggle(ToolIcons.Outline, "Outline box", !item.filled) { editor.setFilled(false) }
+                    Toggle(ToolIcons.Filled, "Filled box", item.filled) { editor.setFilled(true) }
+                }
+            }
+        }
+        Row(
+            if (wrap) Modifier else Modifier.horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (!item.locked) {
+                if (item.kind != ItemKind.Box) {
+                    Action(Icons.Filled.Edit, "Edit text") { editor.startEditing(item.id) }
+                }
+                Action(ToolIcons.Front, "Bring to front", editor::bringToFront)
+                Action(ToolIcons.Back, "Send to back", editor::sendToBack)
+                Action(ToolIcons.Copy, "Duplicate", editor::duplicate)
+                Action(Icons.Filled.Lock, "Lock", editor::toggleLock)
+                Action(Icons.Filled.Delete, "Delete", editor::delete)
+            } else {
+                Action(ToolIcons.Unlock, "Unlock", editor::toggleLock)
+                Text(
+                    "Locked. Unlock to move or change it.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(end = 12.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Swatch(index: Int, selected: Boolean, onClick: () -> Unit) {
+    val outline = MaterialTheme.colorScheme.outline
+    Box(
+        Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics {
+                contentDescription = Palette.names[index]
+                this.selected = selected
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(if (selected) 30.dp else 26.dp)
+                .clip(CircleShape)
+                .background(paletteColor(index))
+                .border(
+                    width = if (selected) 2.5.dp else 1.dp,
+                    color = if (selected) MaterialTheme.colorScheme.primary else outline.copy(alpha = 0.35f),
+                    shape = CircleShape,
+                ),
+        )
+    }
+}
+
+@Composable
+private fun Toggle(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics {
+                contentDescription = label
+                selected = on
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            modifier = Modifier.size(22.dp),
+            tint = if (on) MaterialTheme.colorScheme.primary else LocalCanvasColors.current.chromeContent,
+        )
+    }
+}
+
+@Composable
+private fun Action(icon: ImageVector, label: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(icon, contentDescription = label, modifier = Modifier.size(22.dp))
     }
 }
 
@@ -334,6 +603,7 @@ private fun ToolButton(tool: Tool, selected: Boolean, onClick: () -> Unit) {
 private fun SidePanel(
     name: String,
     camera: MutableState<Camera>,
+    editor: BoardEditor,
     onRename: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -393,15 +663,27 @@ private fun SidePanel(
                 Spacer(Modifier.height(20.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Spacer(Modifier.height(20.dp))
-                PanelLabel("Selection")
-                Text(
-                    "Nothing selected. Colors, layers and other settings for the item you pick will show here.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                val selected = editor.selected
+                PanelLabel(if (selected == null) "Selection" else kindName(selected.kind))
+                if (selected == null) {
+                    Text(
+                        "Nothing selected. Tap an item to change its color, order or lock. " +
+                            "Long press picks up a locked item.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    SelectionControls(editor, selected)
+                }
             }
         }
     }
+}
+
+private fun kindName(kind: ItemKind) = when (kind) {
+    ItemKind.Sticky -> "Sticky note"
+    ItemKind.Box -> "Box"
+    ItemKind.Text -> "Text"
 }
 
 @Composable
