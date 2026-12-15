@@ -15,6 +15,7 @@ import com.emilioeh.cudo.ui.BoardScreen
 import com.emilioeh.cudo.ui.BoardsScreen
 import com.emilioeh.cudo.ui.CudoTheme
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -109,9 +110,11 @@ class ScreenshotTest {
     }
     @Config(qualifiers = COVER) @Test fun colorPickerCover() {
         board(items = styled, selected = "frame")
-        compose.onAllNodesWithContentDescription("More colors")[0].performClick()
         compose.waitForIdle()
-        shot("15-color-picker-cover")
+        compose.mainClock.autoAdvance = false
+        compose.onAllNodesWithContentDescription("More colors")[0].performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        captureScreenRoboImage("$OUT/15-color-picker-cover.png")
     }
     @Config(qualifiers = INNER) @Test fun styledInnerDark() { board(dark = true, items = styled); shot("16-styled-inner-dark") }
 }
