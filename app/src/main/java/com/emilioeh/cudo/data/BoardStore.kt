@@ -3,6 +3,7 @@ package com.emilioeh.cudo.data
 import com.emilioeh.cudo.model.Board
 import com.emilioeh.cudo.model.BoardColors
 import com.emilioeh.cudo.model.Camera
+import com.emilioeh.cudo.model.Item
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.nio.file.Files
@@ -79,6 +80,16 @@ class BoardStore(
     fun updateCamera(id: String, camera: Camera) {
         val board = load(id) ?: return
         if (board.camera != camera) write(board.copy(camera = camera))
+    }
+
+    /** Saves what's on the board, leaving its name and view as they are on disk. */
+    @Synchronized
+    fun updateItems(id: String, items: List<Item>): Board? {
+        val board = load(id) ?: return null
+        if (board.items == items) return board
+        val saved = board.copy(items = items, updatedAt = clock())
+        write(saved)
+        return saved
     }
 
     @Synchronized

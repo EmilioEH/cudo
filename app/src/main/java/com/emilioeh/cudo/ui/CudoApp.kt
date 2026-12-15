@@ -16,8 +16,10 @@ import androidx.compose.runtime.setValue
 import com.emilioeh.cudo.data.BoardStore
 import com.emilioeh.cudo.model.Board
 import com.emilioeh.cudo.model.Camera
+import com.emilioeh.cudo.model.Item
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -36,7 +38,11 @@ class AppState(
         private set
     val snackbar = SnackbarHostState()
 
-    private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
+    // One file job at a time, in the order asked, so a save always lands before the list re-reads.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val files = Dispatchers.IO.limitedParallelism(1)
+
+    private suspend fun <T> io(block: () -> T): T = withContext(files) { block() }
 
     fun start() = scope.launch {
         io { store.emptyTrash() }
@@ -89,6 +95,12 @@ class AppState(
         refresh()
     }
 
+    /** Saves what's on a board. Works after the board has closed too. */
+    fun saveItems(id: String, items: List<Item>) {
+        open?.let { if (it.id == id) open = it.copy(items = items) }
+        scope.launch { io { store.updateItems(id, items) } }
+    }
+
     /** Saves where a board is being looked at. Works after the board has closed too. */
     fun saveCamera(id: String, camera: Camera) {
         open?.let { if (it.id == id) open = it.copy(camera = camera) }
@@ -113,6 +125,7 @@ fun CudoApp(store: BoardStore, clock: () -> Long = System::currentTimeMillis) {
         BoardScreen(
             board = board,
             onSaveCamera = { camera -> state.saveCamera(board.id, camera) },
+            onSaveItems = { items -> state.saveItems(board.id, items) },
             onRename = { name -> state.rename(board, name) },
             onBack = {
                 openId = null

@@ -3,7 +3,10 @@ package com.emilioeh.cudo
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -49,6 +52,27 @@ class AppFlowTest {
 
         compose.waitUntilAtLeastOneExists(hasText("1 board"), 5_000)
         assertEquals(listOf("Board 1"), store.list().map { it.name })
+    }
+
+    @Test fun addAStickyTypeAndItIsSaved() {
+        val store = BoardStore(File(tmp.root, "boards"))
+        store.create()
+        compose.setContent { CudoTheme { CudoApp(store) } }
+        compose.waitUntilAtLeastOneExists(hasText("Board 1"), 5_000)
+        compose.onNodeWithText("Board 1").performClick()
+
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Sticky note"), 5_000)
+        compose.onNodeWithContentDescription("Sticky note").performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("typing"), 5_000)
+        compose.onNodeWithTag("typing").performTextInput("Hello")
+        compose.onNodeWithText("Done").performClick()
+
+        // The sticky is selected now, with its colors and actions at the bottom.
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Duplicate"), 5_000)
+        compose.onNodeWithContentDescription("Undo").assertIsEnabled()
+        compose.onNodeWithContentDescription("Back to boards").performClick()
+
+        compose.waitUntil(5_000) { store.list().singleOrNull()?.items?.singleOrNull()?.text == "Hello" }
     }
 
     @Test fun boardsMadeEarlierShowWhenTheAppOpens() {

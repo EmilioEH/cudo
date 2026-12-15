@@ -2,6 +2,8 @@ package com.emilioeh.cudo
 
 import com.emilioeh.cudo.data.BoardStore
 import com.emilioeh.cudo.model.Camera
+import com.emilioeh.cudo.model.Item
+import com.emilioeh.cudo.model.ItemKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -133,5 +135,18 @@ class BoardStoreTest {
         val b = store().load("old")
         assertEquals("Old one", b?.name)
         assertEquals(Camera(), b?.camera)
+    }
+
+    @Test fun itemsAreSavedAndMarkTheBoardEdited() {
+        val root = File(tmp.root, "boards")
+        val b = store(root).create()
+        time = 5_000L
+        val items = listOf(Item("i1", ItemKind.Sticky, 1f, 2f, 180f, 180f, text = "Hi"))
+        store(root).updateItems(b.id, items)
+        val again = store(root).load(b.id)!!
+        assertEquals(items, again.items)
+        assertEquals(5_000L, again.updatedAt)
+        store(root).updateCamera(b.id, Camera(1f, 1f, 2f))
+        assertEquals(items, store(root).load(b.id)!!.items)
     }
 }

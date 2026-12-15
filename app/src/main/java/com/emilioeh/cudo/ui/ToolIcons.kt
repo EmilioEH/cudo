@@ -130,4 +130,30 @@ object ToolIcons {
             moveTo(15.5f, 8.5f); lineTo(15.5f, 4.5f); lineTo(4.5f, 4.5f); lineTo(4.5f, 15.5f); lineTo(8.5f, 15.5f)
         }
     }
+
+    val Front = icon("Front") {
+        line { moveTo(4f, 9f); lineTo(4f, 20f); lineTo(15f, 20f) }
+        solid { moveTo(8f, 4f); lineTo(20f, 4f); lineTo(20f, 16f); lineTo(8f, 16f); close() }
+    }
+
+    val Back = icon("Back") {
+        line { moveTo(8.5f, 4f); lineTo(20f, 4f); lineTo(20f, 15.5f); lineTo(8.5f, 15.5f); close() }
+        solid { moveTo(4f, 9f); lineTo(14f, 9f); lineTo(14f, 20f); lineTo(4f, 20f); close() }
+    }
+
+    val Unlock = icon("Unlock") {
+        line {
+            moveTo(5f, 11f); lineTo(19f, 11f); lineTo(19f, 20f); lineTo(5f, 20f); close()
+            moveTo(8f, 11f); lineTo(8f, 7.5f)
+            arcTo(4f, 4f, 0f, isMoreThanHalf = false, isPositiveArc = true, x1 = 15.6f, y1 = 5.8f)
+        }
+    }
+
+    val Outline = icon("Outline") {
+        line(width = 2.4f) { moveTo(4.5f, 6f); lineTo(19.5f, 6f); lineTo(19.5f, 18f); lineTo(4.5f, 18f); close() }
+    }
+
+    val Filled = icon("Filled") {
+        solid { moveTo(4f, 5.5f); lineTo(20f, 5.5f); lineTo(20f, 18.5f); lineTo(4f, 18.5f); close() }
+    }
 }
