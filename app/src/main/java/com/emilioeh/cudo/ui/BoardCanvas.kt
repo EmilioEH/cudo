@@ -1,5 +1,7 @@
 package com.emilioeh.cudo.ui
 
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -137,7 +139,8 @@ private suspend fun AwaitPointerEventScope.transformLoop(editor: BoardEditor) {
 @Composable
 fun rememberItemPainter(): ItemPainter {
     val measurer = rememberTextMeasurer(cacheSize = 64)
-    return remember(measurer) { ItemPainter(measurer) }
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    return remember(measurer) { ItemPainter(measurer) }.also { it.dark = dark }
 }
 
 private fun DrawScope.drawDots(cam: Camera, color: Color, density: Float) {

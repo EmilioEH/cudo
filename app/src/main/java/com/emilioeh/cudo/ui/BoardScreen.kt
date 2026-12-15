@@ -312,7 +312,7 @@ private fun EditOverlay(editor: BoardEditor, painter: ItemPainter) {
     val focus = remember(item.id) { FocusRequester() }
     LaunchedEffect(item.id) { focus.requestFocus() }
     val font = if (sticky) painter.stickyFont(item) else item.fontSize
-    val color = if (sticky) inkOn(item.color) else paletteColor(item.color)
+    val color = if (sticky) inkOn(item.color) else painter.ink(item.color)
 
     CompositionLocalProvider(LocalDensity provides Density(d, 1f)) {
         Box(
@@ -677,7 +677,7 @@ private fun SidePanel(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    SelectionControls(editor, selected)
+                    SelectionControls(editor, selected, wrap = true)
                 }
             }
         }

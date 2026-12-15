@@ -41,6 +41,24 @@ fun inkOn(i: Int) = if (Palette.darkFill(i)) Color.White else Color(0xFF1C1B29)
  * and then scaled with the board, so it wraps the same way at every zoom.
  */
 class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
+    /** On a dark board, black ink is drawn light so text and outlines stay visible. */
+    var dark: Boolean = false
+
+    fun ink(i: Int): Color =
+        if (dark && Palette.index(i) == Palette.BLACK) Color(0xFFECEAF4) else paletteColor(i)
+
+    /** A faint edge so a black fill doesn't vanish into a dark board. */
+    private fun DrawScope.darkEdge(item: Item, left: Float, top: Float, radius: Float) {
+        if (dark && Palette.index(item.color) == Palette.BLACK) {
+            drawRoundRect(
+                Color(0x33FFFFFF),
+                topLeft = Offset(left, top),
+                size = Size(item.w, item.h),
+                cornerRadius = CornerRadius(radius),
+                style = Stroke(1.5f),
+            )
+        }
+    }
     private val unit = Density(1f, 1f)
     private val fitCache = object : LinkedHashMap<StickyKey, Float>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<StickyKey, Float>?) = size > 200
@@ -103,6 +121,7 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
                         size = Size(item.w, item.h),
                         cornerRadius = CornerRadius(4f),
                     )
+                    darkEdge(item, left, top, 4f)
                     if (item.color == Palette.WHITE) {
                         drawRoundRect(
                             Color(0x221C1B29),
@@ -129,10 +148,11 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
                             size = Size(item.w, item.h),
                             cornerRadius = CornerRadius(3f),
                         )
+                        darkEdge(item, left, top, 3f)
                     } else {
                         val s = Defaults.BOX_STROKE
                         drawRoundRect(
-                            paletteColor(item.color),
+                            ink(item.color),
                             topLeft = Offset(left + s / 2, top + s / 2),
                             size = Size(max(0f, item.w - s), max(0f, item.h - s)),
                             cornerRadius = CornerRadius(5f),
@@ -141,7 +161,7 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
                     }
                 }
                 ItemKind.Text -> if (showText && item.text.isNotEmpty()) {
-                    val l = layout(item.text, ItemKind.Text, item.fontSize, item.w, paletteColor(item.color))
+                    val l = layout(item.text, ItemKind.Text, item.fontSize, item.w, ink(item.color))
                     drawText(l, topLeft = Offset(left, top))
                 }
             }
