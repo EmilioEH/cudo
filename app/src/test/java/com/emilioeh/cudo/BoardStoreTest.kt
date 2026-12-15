@@ -81,7 +81,7 @@ class BoardStoreTest {
         assertEquals(9_000L, copy.createdAt)
         assertTrue(File(tmp.root, "boards/${copy.id}/photo.png").exists())
         assertEquals("Board 1 copy 2", s.duplicate(b.id)?.name)
-        assertEquals(2, s.list().size)
+        assertEquals(3, s.list().size)
     }
 
     @Test fun deleteCanBeUndone() {
