@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -494,6 +496,7 @@ private fun ToolButton(tool: Tool, selected: Boolean, onClick: () -> Unit) {
 }
 
 /** Colors and actions for the selected item: on the bottom bar of the cover screen, in the side panel inside. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SelectionControls(editor: BoardEditor, item: Item, modifier: Modifier = Modifier, wrap: Boolean = false) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -506,21 +509,14 @@ private fun SelectionControls(editor: BoardEditor, item: Item, modifier: Modifie
                 for (i in 0 until Palette.count) {
                     Swatch(i, selected = item.color == i) { editor.setColor(i) }
                 }
-                if (item.kind == ItemKind.Box) {
-                    Spacer(Modifier.width(6.dp))
-                    VerticalDivider(Modifier.height(28.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                    Spacer(Modifier.width(4.dp))
-                    Toggle(ToolIcons.Outline, "Outline box", !item.filled) { editor.setFilled(false) }
-                    Toggle(ToolIcons.Filled, "Filled box", item.filled) { editor.setFilled(true) }
-                }
             }
         }
-        Row(
-            if (wrap) Modifier else Modifier.horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        val actions: @Composable () -> Unit = {
             if (!item.locked) {
-                if (item.kind != ItemKind.Box) {
+                if (item.kind == ItemKind.Box) {
+                    Toggle(ToolIcons.Outline, "Outline box", !item.filled) { editor.setFilled(false) }
+                    Toggle(ToolIcons.Filled, "Filled box", item.filled) { editor.setFilled(true) }
+                } else {
                     Action(Icons.Filled.Edit, "Edit text") { editor.startEditing(item.id) }
                 }
                 Action(ToolIcons.Front, "Bring to front", editor::bringToFront)
@@ -537,6 +533,14 @@ private fun SelectionControls(editor: BoardEditor, item: Item, modifier: Modifie
                     modifier = Modifier.padding(end = 12.dp),
                 )
             }
+        }
+        if (wrap) {
+            FlowRow(verticalArrangement = Arrangement.Center) { actions() }
+        } else {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+            ) { actions() }
         }
     }
 }
