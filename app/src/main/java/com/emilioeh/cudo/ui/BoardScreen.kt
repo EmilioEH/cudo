@@ -223,7 +223,10 @@ fun BoardScreen(
 private fun EmptyHint(modifier: Modifier = Modifier) {
     Text(
         "Drag to move around, pinch to zoom.\nThe drawing tools come in the next test build.",
-        modifier = modifier.alpha(0.55f),
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
@@ -378,7 +381,7 @@ private fun SidePanel(
                     }
                     Spacer(Modifier.weight(1f))
                     Text(
-                        "100%",
+                        "Reset",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier

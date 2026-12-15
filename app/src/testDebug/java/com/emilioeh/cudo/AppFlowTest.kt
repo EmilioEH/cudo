@@ -6,7 +6,10 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
 import com.emilioeh.cudo.data.BoardStore
 import com.emilioeh.cudo.ui.CudoApp
@@ -33,7 +36,11 @@ class AppFlowTest {
         compose.setContent { CudoTheme { CudoApp(store) } }
 
         compose.waitUntilAtLeastOneExists(hasText("No boards yet"), 5_000)
-        compose.onNodeWithText("New board").performClick()
+        try {
+            compose.onNodeWithTag("new-board").performClick()
+        } catch (e: AssertionError) {
+            throw AssertionError("Tapping New board failed: ${e.message}\n" + compose.onRoot().printToString(), e)
+        }
 
         // The new board opens straight away.
         compose.waitUntilAtLeastOneExists(hasContentDescription("Back to boards"), 5_000)

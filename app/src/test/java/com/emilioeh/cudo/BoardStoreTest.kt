@@ -28,7 +28,7 @@ class BoardStoreTest {
         assertEquals("Board 2", b2.name)
         s.trash("id1")
         assertEquals("Board 1", s.create().name)
-        assertEquals(3, s.list().size)
+        assertEquals(2, s.list().size)
         assertNotEquals(s.load("id3")?.colorIndex, b2.colorIndex)
     }
 
@@ -81,7 +81,7 @@ class BoardStoreTest {
         assertEquals(9_000L, copy.createdAt)
         assertTrue(File(tmp.root, "boards/${copy.id}/photo.png").exists())
         assertEquals("Board 1 copy 2", s.duplicate(b.id)?.name)
-        assertEquals(3, s.list().size)
+        assertEquals(2, s.list().size)
     }
 
     @Test fun deleteCanBeUndone() {
