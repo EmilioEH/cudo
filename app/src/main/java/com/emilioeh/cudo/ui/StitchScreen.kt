@@ -30,6 +30,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -127,7 +129,7 @@ fun StitchScreen(
                     FilterChip(
                         selected = !across,
                         onClick = { if (across) onAcross(false) },
-                        label = { Text("Down") },
+                        label = { Text("Stacked") },
                         leadingIcon = { Icon(ToolIcons.StitchDown, contentDescription = null, modifier = Modifier.size(18.dp)) },
                         enabled = !working,
                     )
@@ -350,8 +352,13 @@ private fun TrimPart(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp),
             )
-            SmallAction(Icons.Filled.KeyboardArrowUp, "Up", "Move screenshot ${index + 1} up", enabled = index > 0) { onMove(-1) }
-            SmallAction(Icons.Filled.KeyboardArrowDown, "Down", "Move screenshot ${index + 1} down", enabled = index < count - 1) { onMove(1) }
+            if (across) {
+                SmallAction(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Left", "Move screenshot ${index + 1} left", enabled = index > 0) { onMove(-1) }
+                SmallAction(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Right", "Move screenshot ${index + 1} right", enabled = index < count - 1) { onMove(1) }
+            } else {
+                SmallAction(Icons.Filled.KeyboardArrowUp, "Up", "Move screenshot ${index + 1} up", enabled = index > 0) { onMove(-1) }
+                SmallAction(Icons.Filled.KeyboardArrowDown, "Down", "Move screenshot ${index + 1} down", enabled = index < count - 1) { onMove(1) }
+            }
             SmallAction(Icons.Filled.Close, "Remove", "Remove screenshot ${index + 1}", enabled = true, onClick = onRemove)
         }
     }
