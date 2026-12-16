@@ -466,7 +466,7 @@ data class Item(
 
     /**
      * Drags the corner with signs ([sx], [sy]) (each -1 or 1) to the board point ([px], [py]),
-     * keeping the opposite corner where it is. Text keeps its shape and grows its letters.
+     * keeping the opposite corner where it is. Text only gets wider or narrower and wraps.
      */
     fun resizeCorner(sx: Int, sy: Int, px: Float, py: Float): Item {
         val (ox, oy) = toWorld(-sx * w / 2, -sy * h / 2)
@@ -476,19 +476,18 @@ data class Item(
         val vy = (px - ox) * s + (py - oy) * c
         var nw = max(Defaults.MIN_SIZE, sx * vx)
         var nh = max(Defaults.MIN_SIZE, sy * vy)
-        var font = fontSize
         if (kind == ItemKind.Text) {
-            val scale = max(nw / w, nh / h).coerceIn(Defaults.MIN_TEXT / fontSize, Defaults.MAX_TEXT / fontSize)
-            nw = w * scale
-            nh = h * scale
-            font = fontSize * scale
+            // Text changes only its width and wraps inside it; its size lives in Style.
+            // The height follows the wrapped text, so the editor fits it afterwards.
+            nw = max(nw, max(Defaults.MIN_SIZE, fontSize))
+            nh = h
         } else if (kind == ItemKind.Photo && w > 0f && h > 0f) {
             // Photos keep their shape, so they never look stretched.
             val scale = max(max(nw / w, nh / h), Defaults.MIN_SIZE / minOf(w, h))
             nw = w * scale
             nh = h * scale
         }
-        val moved = copy(w = nw, h = nh, fontSize = font, x = ox, y = oy)
+        val moved = copy(w = nw, h = nh, x = ox, y = oy)
         val (cx, cy) = moved.toWorld(sx * nw / 2, sy * nh / 2)
         return moved.copy(x = cx, y = cy)
     }

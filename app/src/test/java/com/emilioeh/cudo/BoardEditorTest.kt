@@ -347,6 +347,30 @@ class BoardEditorTest {
         assertEquals(150f, b.h, 0.01f)
     }
 
+    @Test fun textHandlesResizeTheBoxAndTheTextWraps() {
+        // About half a letter's size per letter, wrapped at the box's width.
+        val wrapping = TextHeight {
+            val perLine = maxOf(1, (it.w / (it.fontSize * 0.5f)).toInt())
+            kotlin.math.ceil(it.text.length / perLine.toFloat()) * it.fontSize * 1.25f
+        }
+        val t = Item("t", ItemKind.Text, 0f, 0f, 400f, 30f, fontSize = 24f, text = "a".repeat(30))
+        val e = BoardEditor(listOf(t), mutableStateOf(Camera()), wrapping, newId = { "n${++ids}" }).apply {
+            viewport(1000f, 2000f, 2f)
+            panMode = false
+        }
+        e.select("t")
+        val top = e.items.single().bounds()[1]
+        e.dragStart(e.sx(200f), e.sy(15f))
+        e.dragTo(e.sx(0f), e.sy(15f), 0f, 0f)
+        e.dragEnd()
+        val r = e.items.single()
+        assertEquals(24f, r.fontSize, 0.01f)
+        assertEquals(200f, r.w, 0.01f)
+        // Half as wide makes two lines, and the top edge stays put.
+        assertEquals(60f, r.h, 0.01f)
+        assertEquals(top, r.bounds()[1], 0.01f)
+    }
+
     @Test fun orderDuplicateDeleteAndBack() {
         val a = Item("a", ItemKind.Sticky, 0f, 0f, 100f, 100f)
         val b = Item("b", ItemKind.Sticky, 300f, 0f, 100f, 100f)
