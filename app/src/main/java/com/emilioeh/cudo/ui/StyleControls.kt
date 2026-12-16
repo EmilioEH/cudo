@@ -385,8 +385,10 @@ fun StyleControls(editor: BoardEditor, item: Item, painter: ItemPainter, modifie
     val recent = editor.colorsInUse()
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (item.kind != ItemKind.Text) {
-            StyleLabel("Inside")
-            ColorChoices(item.fillColor, recent, allowNone = true, onPick = { c -> editor.restyle { it.copy(fillArgb = c) } })
+            if (item.kind != ItemKind.Photo) {
+                StyleLabel("Inside")
+                ColorChoices(item.fillColor, recent, allowNone = true, onPick = { c -> editor.restyle { it.copy(fillArgb = c) } })
+            }
             StyleLabel("Border")
             ColorChoices(
                 item.strokeColor,
@@ -396,7 +398,7 @@ fun StyleControls(editor: BoardEditor, item: Item, painter: ItemPainter, modifie
                     editor.restyle {
                         val w = when {
                             it.borderWidth > 0f -> it.borderWidth
-                            it.kind == ItemKind.Box -> Defaults.BOX_STROKE
+                            it.kind == ItemKind.Box || it.kind == ItemKind.Photo -> Defaults.BOX_STROKE
                             else -> Defaults.STICKY_BORDER
                         }
                         it.copy(strokeArgb = c, strokeWidth = w)
@@ -413,7 +415,7 @@ fun StyleControls(editor: BoardEditor, item: Item, painter: ItemPainter, modifie
                 )
             }
         }
-        if (item.kind != ItemKind.Box) {
+        if (item.kind.hasText) {
             val sticky = item.kind == ItemKind.Sticky
             StyleLabel("Text color")
             ColorChoices(

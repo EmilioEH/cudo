@@ -56,9 +56,14 @@ class AppState(
 
     /** Loads a board for the board screen. Returns false if it no longer exists. */
     suspend fun load(id: String): Boolean {
-        open = io { store.load(id) }
+        open = io {
+            store.cleanPhotos(id)
+            store.load(id)
+        }
         return open != null
     }
+
+    fun photosDir(id: String) = store.photosDir(id)
 
     fun close() {
         open = null
@@ -127,6 +132,7 @@ fun CudoApp(store: BoardStore, clock: () -> Long = System::currentTimeMillis) {
             onSaveCamera = { camera -> state.saveCamera(board.id, camera) },
             onSaveItems = { items -> state.saveItems(board.id, items) },
             onRename = { name -> state.rename(board, name) },
+            photosDir = remember(board.id) { state.photosDir(board.id) },
             onBack = {
                 openId = null
                 state.close()

@@ -10,6 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import com.emilioeh.cudo.model.Crop
 import org.junit.Test
 
 class ItemTest {
@@ -109,5 +110,49 @@ class ItemTest {
         assertEquals(0xFF12AB34, Look.parseHex("12AB34"))
         assertNull(Look.parseHex("12AB3"))
         assertEquals("#12AB34", Look.hex(0xFF12AB34))
+    }
+
+    private val photo = Item("p", ItemKind.Photo, x = 0f, y = 0f, w = 400f, h = 200f, src = "p.jpg")
+
+    @Test fun photosKeepTheirShapeWhenResized() {
+        val r = photo.resizeCorner(1, 1, 400f, 400f)
+        assertEquals(2f, r.w / r.h, 0.001f)
+        // The top-left corner stays put.
+        assertEquals(-200f, r.x - r.w / 2, 0.01f)
+        assertEquals(-100f, r.y - r.h / 2, 0.01f)
+        assertEquals(1000f, r.w, 0.01f)
+    }
+
+    @Test fun croppingKeepsTheKeptPartWhereItWas() {
+        val left = photo.withCrop(Crop(0f, 0f, 0.5f, 1f))
+        assertEquals(200f, left.w, 0.01f)
+        assertEquals(200f, left.h, 0.01f)
+        assertEquals(-100f, left.x, 0.01f)
+        assertEquals(0f, left.y, 0.01f)
+        // Cropping again works on the whole picture, not on what's left.
+        val back = left.withCrop(Crop.FULL)
+        assertEquals(400f, back.w, 0.01f)
+        assertEquals(0f, back.x, 0.01f)
+        val bottomRight = left.withCrop(Crop(0.5f, 0.5f, 1f, 1f))
+        assertEquals(100f, bottomRight.x, 0.01f)
+        assertEquals(50f, bottomRight.y, 0.01f)
+        assertEquals(100f, bottomRight.h, 0.01f)
+    }
+
+    @Test fun croppingATurnedPhotoFollowsTheTurn() {
+        val turned = photo.copy(rotation = 90f)
+        val left = turned.withCrop(Crop(0f, 0f, 0.5f, 1f))
+        // The picture's left half is now above the middle on the board.
+        assertEquals(0f, left.x, 0.01f)
+        assertEquals(-100f, left.y, 0.01f)
+    }
+
+    @Test fun photosAreTouchableAllOverAndTheirColorIsTheBorder() {
+        assertTrue(photo.contains(0f, 0f))
+        val red = photo.withMainColor(Palette.argb[Palette.RED])
+        assertEquals(Palette.argb[Palette.RED], red.strokeColor)
+        assertEquals(Defaults.BOX_STROKE, red.borderWidth, 0.01f)
+        assertEquals(Look.NONE, photo.fillColor)
+        assertEquals(0f, photo.borderWidth, 0.01f)
     }
 }

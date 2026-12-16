@@ -14,7 +14,7 @@ import java.util.UUID
  * Keeps boards as small files in the app's own storage, one folder per board:
  *
  *     boards/<id>/board.json   the board itself
- *     boards/<id>/...          photos and the preview picture, in later phases
+ *     boards/<id>/photos/      its photos: <name>.jpg to draw, and the untouched original next to it
  *
  * Deleted boards move to a trash folder first, so a delete can be undone.
  * Every write goes to a temporary file that then replaces the old one, so a crash mid-save
@@ -48,6 +48,24 @@ class BoardStore(
 
     @Synchronized
     fun load(id: String): Board? = read(file(id))
+
+    /** Where a board keeps its photos. */
+    fun photosDir(id: String) = File(dir(id), PHOTOS)
+
+    /**
+     * Removes photo files that nothing on the saved board uses any more. Each photo's files start
+     * with its name, so the original goes with the copy that's drawn. Call it when a board opens,
+     * before any undo could bring a deleted photo back.
+     */
+    @Synchronized
+    fun cleanPhotos(id: String) {
+        val board = load(id) ?: return
+        val used = board.items.mapNotNull { item -> item.src.takeIf { it.isNotEmpty() }?.substringBefore('.') }.toSet()
+        photosDir(id).listFiles()?.forEach { f ->
+            val stem = f.name.substringBefore('.').substringBefore(ORIGINAL_MARK)
+            if (stem !in used) f.delete()
+        }
+    }
 
     /** Makes a new empty board named "Board N", using the lowest free number. */
     @Synchronized
@@ -173,6 +191,9 @@ class BoardStore(
 
     companion object {
         const val BOARD_FILE = "board.json"
+        const val PHOTOS = "photos"
+        /** An original sits next to its photo as <name>-original.<ext>. */
+        const val ORIGINAL_MARK = "-original"
         const val MAX_NAME = 60
 
         fun cleanName(name: String): String? =

@@ -1,5 +1,13 @@
 package com.emilioeh.cudo.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import com.emilioeh.cudo.data.PhotoImporter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import com.emilioeh.cudo.model.Look
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -116,7 +124,7 @@ enum class Tool(val label: String, val icon: ImageVector, val kind: ItemKind?, v
     Text("Text", ToolIcons.Text, ItemKind.Text),
     Box("Box", ToolIcons.Box, ItemKind.Box),
     Arrow("Arrow", ToolIcons.Arrow, null, "Arrows come in a later test build."),
-    Photo("Photo", ToolIcons.Photo, null, "Photos come in the next test build."),
+    Photo("Photo", ToolIcons.Photo, null),
     More("More", ToolIcons.More, null, "Stitching and collages come in a later test build."),
     ;
 
@@ -142,9 +150,14 @@ fun BoardScreen(
     onRename: (String) -> Unit,
     onBack: () -> Unit,
     startSelected: String? = null,
+    photosDir: File? = null,
+    photoSource: PhotoSource? = null,
 ) {
     val camera = remember(board.id) { mutableStateOf(board.camera) }
     val painter = rememberItemPainter()
+    val photoScope = rememberCoroutineScope()
+    val library = remember(board.id, photosDir) { photosDir?.let { PhotoLibrary(it, photoScope) } }
+    painter.photos = photoSource ?: library
     val editor = remember(board.id) { BoardEditor(board.items, camera, painter).apply { select(startSelected) } }
     val cameraSaver = remember(board.id) { Saver(board.camera) }
     val itemsSaver = remember(board.id) { Saver(board.items) }
@@ -155,6 +168,33 @@ fun BoardScreen(
     LaunchedEffect(editor.selectedId) { styling = false }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    fun tell(message: String) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(message)
+        }
+    }
+
+    val context = LocalContext.current
+    val importer = remember(context) { PhotoImporter(context.contentResolver) }
+    var importing by remember { mutableStateOf(0) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS)) { uris ->
+        val dir = photosDir
+        if (dir != null && uris.isNotEmpty()) {
+            importing = uris.size
+            scope.launch {
+                val added = withContext(Dispatchers.IO) { uris.mapNotNull { importer.import(it, dir) } }
+                importing = 0
+                editor.addPhotos(added)
+                when (val failed = uris.size - added.size) {
+                    0 -> Unit
+                    1 -> tell(if (uris.size == 1) "That photo couldn't be added." else "One photo couldn't be added.")
+                    else -> tell("$failed photos couldn't be added.")
+                }
+            }
+        }
+    }
 
     fun flushAll() {
         cameraSaver.flush(camera.value, saveCamera)
@@ -196,9 +236,15 @@ fun BoardScreen(
 
     val onTool: (Tool) -> Unit = { tool ->
         when {
-            !tool.ready -> scope.launch {
-                snackbar.currentSnackbarData?.dismiss()
-                snackbar.showSnackbar(tool.coming)
+            !tool.ready -> tell(tool.coming)
+            tool == Tool.Photo -> {
+                editor.finishEditing()
+                editor.placing = null
+                if (photosDir == null) {
+                    tell("Photos can't be added here.")
+                } else {
+                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
             }
             tool.kind == ItemKind.Sticky || tool.kind == ItemKind.Text -> {
                 editor.finishEditing()
@@ -216,7 +262,8 @@ fun BoardScreen(
     BoxWithConstraints(Modifier.fillMaxSize().background(LocalCanvasColors.current.background)) {
         val wide = maxWidth >= WIDE_LAYOUT
         val selected = editor.selected
-        val showHint = editor.items.isEmpty() && editor.editingId == null && editor.placing == null
+        val showHint = editor.items.isEmpty() && editor.editingId == null && editor.placing == null && importing == 0
+        val cropping = editor.croppingId != null
         if (wide) {
             Row(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -240,13 +287,18 @@ fun BoardScreen(
                             modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().padding(12.dp),
                         )
                         if (editor.placing == ItemKind.Box) BoxHint(Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
-                        ToolBar(
-                            vertical = true,
-                            current = current,
-                            onTool = onTool,
-                            modifier = Modifier.align(Alignment.CenterStart).padding(12.dp),
-                        )
-                        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+                        TopNotes(editor, importing, Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
+                        if (!cropping) {
+                            ToolBar(
+                                vertical = true,
+                                current = current,
+                                onTool = onTool,
+                                modifier = Modifier.align(Alignment.CenterStart).padding(12.dp),
+                            )
+                        } else {
+                            CropBar(editor, Modifier.align(Alignment.BottomCenter).padding(12.dp))
+                        }
+                        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = if (cropping) 84.dp else 16.dp))
                     }
                     DoneTyping(editor, Modifier.align(Alignment.BottomCenter))
                 }
@@ -273,7 +325,10 @@ fun BoardScreen(
                         modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().padding(12.dp),
                     )
                     if (editor.placing == ItemKind.Box) BoxHint(Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
-                    if (selected != null && editor.editingId == null) {
+                    TopNotes(editor, importing, Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
+                    if (cropping) {
+                        CropBar(editor, Modifier.align(Alignment.BottomCenter).padding(12.dp))
+                    } else if (selected != null && editor.editingId == null) {
                         Chrome(
                             Modifier.align(Alignment.BottomCenter).padding(12.dp),
                             shape = RoundedCornerShape(22.dp),
@@ -301,7 +356,7 @@ fun BoardScreen(
     }
 
     val styled = editor.selected
-    if (styling && styled != null && !styled.locked && editor.editingId == null) {
+    if (styling && styled != null && !styled.locked && editor.editingId == null && editor.croppingId == null) {
         ModalBottomSheet(onDismissRequest = { styling = false }) {
             Column(
                 Modifier
@@ -395,7 +450,7 @@ private fun DoneTyping(editor: BoardEditor, modifier: Modifier = Modifier) {
 @Composable
 private fun EmptyHint(modifier: Modifier = Modifier) {
     Text(
-        "Tap Note or Text to add one, or Box to draw a highlight.\nDrag to move around, pinch to zoom.",
+        "Tap Note or Text to add one, Box to draw a highlight, or Photo to add pictures.\nDrag to move around, pinch to zoom.",
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
@@ -404,6 +459,50 @@ private fun EmptyHint(modifier: Modifier = Modifier) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
     )
+}
+
+/** Short notes at the top of the board: photos being added, or how cropping works. */
+@Composable
+private fun TopNotes(editor: BoardEditor, importing: Int, modifier: Modifier = Modifier) {
+    val text = when {
+        importing > 0 -> if (importing == 1) "Adding your photo…" else "Adding $importing photos…"
+        editor.croppingId != null -> "Drag a corner or edge to crop. Drag inside to move it."
+        else -> return
+    }
+    Chrome(modifier.padding(horizontal = 16.dp)) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        )
+    }
+}
+
+/** Cancel, Reset and Done while cropping a photo. */
+@Composable
+private fun CropBar(editor: BoardEditor, modifier: Modifier = Modifier) {
+    Chrome(modifier, shape = RoundedCornerShape(22.dp)) {
+        Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            LabeledButton(ToolIcons.Undo, "Cancel", editor::cancelCrop, description = "Cancel crop")
+            LabeledButton(ToolIcons.Photo, "Reset", editor::resetCrop, description = "Show the whole photo")
+            Spacer(Modifier.width(8.dp))
+            Row(
+                Modifier
+                    .height(46.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.primary)
+                    .clickable(role = Role.Button, onClick = editor::finishCrop)
+                    .semantics(mergeDescendants = true) { contentDescription = "Done cropping" }
+                    .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                Text("Done", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimary)
+            }
+        }
+    }
 }
 
 @Composable
@@ -556,7 +655,7 @@ private fun SelectionControls(
     onStyle: (() -> Unit)? = null,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (!item.locked) {
+        if (!item.locked && item.kind != ItemKind.Photo) {
             var picking by remember { mutableStateOf(false) }
             val dots: @Composable () -> Unit = {
                 for (c in Palette.argb) ColorDot(c, selected = item.mainColor == c, onClick = { editor.setMainColor(c) })
@@ -589,6 +688,8 @@ private fun SelectionControls(
                 if (item.kind == ItemKind.Box) {
                     LabeledButton(ToolIcons.Outline, "Outline", { editor.setFilled(false) }, on = !item.hasFill, description = "Outline box", toggle = true)
                     LabeledButton(ToolIcons.Filled, "Filled", { editor.setFilled(true) }, on = item.hasFill, description = "Filled box", toggle = true)
+                } else if (item.kind == ItemKind.Photo) {
+                    LabeledButton(ToolIcons.Crop, "Crop", editor::startCrop, description = "Crop photo")
                 } else {
                     LabeledButton(Icons.Filled.Edit, "Edit", { editor.startEditing(item.id) }, description = "Edit text")
                 }
@@ -716,7 +817,13 @@ private fun SidePanel(
                 Spacer(Modifier.height(20.dp))
                 val selected = editor.selected
                 PanelLabel(if (selected == null) "Selection" else kindName(selected.kind))
-                if (selected == null) {
+                if (editor.croppingId != null) {
+                    Text(
+                        "Cropping. Tap Done when it looks right, or Cancel to leave it as it was.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else if (selected == null) {
                     Text(
                         "Nothing selected. Tap an item to change its color, order or lock. " +
                             "Long press picks up a locked item.",
@@ -739,7 +846,11 @@ private fun kindName(kind: ItemKind) = when (kind) {
     ItemKind.Sticky -> "Sticky note"
     ItemKind.Box -> "Box"
     ItemKind.Text -> "Text"
+    ItemKind.Photo -> "Photo"
 }
+
+/** The most photos one pick can add. */
+private const val MAX_PHOTOS = 20
 
 @Composable
 private fun PanelLabel(text: String) {
