@@ -177,4 +177,11 @@ object ToolIcons {
     val AlignRight = icon("AlignRight") {
         line { moveTo(4f, 6f); lineTo(20f, 6f); moveTo(10f, 10f); lineTo(20f, 10f); moveTo(4f, 14f); lineTo(20f, 14f); moveTo(10f, 18f); lineTo(20f, 18f) }
     }
+
+    val Crop = icon("Crop") {
+        line {
+            moveTo(6.5f, 2.5f); lineTo(6.5f, 17.5f); lineTo(21.5f, 17.5f)
+            moveTo(2.5f, 6.5f); lineTo(17.5f, 6.5f); lineTo(17.5f, 21.5f)
+        }
+    }
 }

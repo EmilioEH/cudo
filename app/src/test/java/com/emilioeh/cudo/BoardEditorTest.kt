@@ -13,6 +13,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import com.emilioeh.cudo.edit.NewPhoto
+import com.emilioeh.cudo.model.Crop
 import org.junit.Test
 
 class BoardEditorTest {
@@ -181,5 +183,104 @@ class BoardEditorTest {
         e.select("b")
         e.restyle { it.copy(strokeArgb = 0xFF00FF00) }
         assertEquals(listOf(0xFF00FF00, 0xFF12AB34), e.colorsInUse())
+    }
+
+    @Test fun addedPhotosSitSideBySideAsOneStep() {
+        val e = editor(listOf(Item("old", ItemKind.Sticky, 500f, 500f, 100f, 100f)))
+        val added = e.addPhotos(listOf(NewPhoto("a.jpg", 1080, 2400), NewPhoto("b.jpg", 2000, 1000)))
+        assertEquals(2, added.size)
+        val (a, b) = added
+        assertEquals(Defaults.PHOTO_SIZE, a.h, 0.01f)
+        assertEquals(1080f / 2400f, a.w / a.h, 0.001f)
+        assertEquals(Defaults.PHOTO_SIZE, b.w, 0.01f)
+        assertTrue(a.x < b.x)
+        assertEquals(b.id, e.selectedId)
+        // The pair is centered where you're looking.
+        val l = a.x - a.w / 2
+        val r = b.x + b.w / 2
+        assertEquals(0f, (l + r) / 2, 0.01f)
+        e.undo()
+        assertEquals(listOf("old"), e.items.map { it.id })
+    }
+
+    @Test fun manyPhotosMakeAGrid() {
+        val e = editor()
+        val added = e.addPhotos((1..9).map { NewPhoto("$it.jpg", 100, 100) })
+        assertEquals(3, added.map { it.y }.distinct().size)
+        assertEquals(3, added.map { it.x }.distinct().size)
+    }
+
+    @Test fun tappingAPhotoAgainDoesNotStartTyping() {
+        val e = editor()
+        val p = e.addPhotos(listOf(NewPhoto("a.jpg", 100, 100))).single()
+        e.tap(e.sx(p.x), e.sy(p.y))
+        e.tap(e.sx(p.x), e.sy(p.y))
+        assertNull(e.editingId)
+        assertEquals(p.id, e.selectedId)
+    }
+
+    @Test fun cropKeepsOnlyOnDoneAsOneStep() {
+        val e = editor()
+        val p = e.addPhotos(listOf(NewPhoto("a.jpg", 200, 100))).single()
+        e.startCrop()
+        assertEquals(p.id, e.croppingId)
+        assertNull(e.handles())
+        // Drag the right edge to the middle.
+        val right = e.cropHandles().first { it.second == (1 to 0) }.first
+        e.dragStart(right.first, right.second)
+        e.dragTo(e.sx(p.x), e.sy(p.y), 0f, 0f)
+        e.dragEnd()
+        assertEquals(0.5f, e.cropDraft.r, 0.01f)
+        assertEquals(p, e.items.single()) // nothing changes yet
+        e.finishCrop()
+        val cropped = e.items.single()
+        assertEquals(Crop(0f, 0f, 0.5f, 1f), cropped.crop)
+        assertEquals(p.w / 2, cropped.w, 0.01f)
+        assertEquals(p.x - p.w / 4, cropped.x, 0.01f)
+        e.undo()
+        assertEquals(p, e.items.single())
+    }
+
+    @Test fun cancelAndBackLeaveThePhotoAlone() {
+        val e = editor()
+        val p = e.addPhotos(listOf(NewPhoto("a.jpg", 200, 100))).single()
+        e.startCrop()
+        e.resetCrop()
+        val corner = e.cropHandles().first { it.second == (-1 to -1) }.first
+        e.dragStart(corner.first, corner.second)
+        e.dragTo(e.sx(p.x), e.sy(p.y), 0f, 0f)
+        e.dragEnd()
+        assertTrue(e.back())
+        assertNull(e.croppingId)
+        assertEquals(p, e.items.single())
+        assertEquals(p.id, e.selectedId)
+    }
+
+    @Test fun draggingInsideTheCropMovesItButNotPastTheEdge() {
+        val e = editor()
+        val p = e.addPhotos(listOf(NewPhoto("a.jpg", 200, 100))).single()
+        e.startCrop()
+        val right = e.cropHandles().first { it.second == (1 to 0) }.first
+        e.dragStart(right.first, right.second)
+        e.dragTo(e.sx(p.x), e.sy(p.y), 0f, 0f)
+        e.dragEnd()
+        // Slide the kept left half far to the right: it stops at the picture's edge.
+        val startX = e.sx(p.x - p.w / 4)
+        e.dragStart(startX, e.sy(p.y))
+        e.dragTo(startX + 5000f, e.sy(p.y), 5000f, 0f)
+        e.dragEnd()
+        assertEquals(0.5f, e.cropDraft.l, 0.01f)
+        assertEquals(1f, e.cropDraft.r, 0.01f)
+        e.cancelCrop()
+    }
+
+    @Test fun croppingAPhotoOffScreenBringsItIntoView() {
+        val far = Item("p", ItemKind.Photo, 3000f, 3000f, 400f, 300f, src = "a.jpg")
+        val e = editor(listOf(far))
+        e.select("p")
+        e.startCrop()
+        assertEquals(3000f, e.camera.value.centerX, 0.01f)
+        assertTrue(e.sy(far.y - 150f) > 0f && e.sy(far.y + 150f) < 2000f)
+        assertEquals(1f, e.camera.value.zoom, 0.001f)
     }
 }

@@ -8,9 +8,28 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/** The kinds of things that sit on a board. Frames, arrows and photos join in later test builds. */
+/** The kinds of things that sit on a board. Frames and arrows join in later test builds. */
 @Serializable
-enum class ItemKind { Sticky, Box, Text }
+enum class ItemKind {
+    Sticky, Box, Text, Photo;
+
+    /** Whether you can type in it. */
+    val hasText get() = this == Sticky || this == Text
+}
+
+/** The part of a photo that shows, as fractions of the whole picture (0 to 1). */
+@Serializable
+data class Crop(val l: Float = 0f, val t: Float = 0f, val r: Float = 1f, val b: Float = 1f) {
+    val width get() = r - l
+    val height get() = b - t
+    val isFull get() = l <= 0f && t <= 0f && r >= 1f && b >= 1f
+
+    companion object {
+        val FULL = Crop()
+        /** The smallest part of a picture a crop keeps, on each side. */
+        const val MIN = 0.04f
+    }
+}
 
 /**
  * One thing on a board. Position and size are in board units (1 unit is 1 dp at 100% zoom).
@@ -52,6 +71,10 @@ data class Item(
     val align: Int = -1,
     /** Stickies: true shrinks the text to fit, false uses [fontSize]. */
     val autoFit: Boolean = true,
+    /** Photos: the picture's file name in the board's photos folder. */
+    val src: String = "",
+    /** Photos: the part of the picture that shows. */
+    val crop: Crop = Crop.FULL,
 ) {
     /** The inside color as ARGB, or [Look.NONE]. */
     val fillColor: Long
@@ -75,7 +98,7 @@ data class Item(
         get() = when {
             strokeColor == Look.NONE -> 0f
             strokeWidth >= 0f -> strokeWidth
-            kind == ItemKind.Box -> Defaults.BOX_STROKE
+            kind == ItemKind.Box || kind == ItemKind.Photo -> Defaults.BOX_STROKE
             else -> Defaults.STICKY_BORDER
         }
 
@@ -101,6 +124,7 @@ data class Item(
             ItemKind.Sticky -> fillColor
             ItemKind.Box -> if (hasFill) fillColor else strokeColor
             ItemKind.Text -> inkColor
+            ItemKind.Photo -> strokeColor
         }
 
     /** Sets [mainColor]. */
@@ -108,6 +132,7 @@ data class Item(
         ItemKind.Sticky -> copy(fillArgb = argb)
         ItemKind.Box -> if (hasFill) copy(fillArgb = argb) else copy(strokeArgb = argb, strokeWidth = borderWidthOr(Defaults.BOX_STROKE))
         ItemKind.Text -> copy(textArgb = argb)
+        ItemKind.Photo -> copy(strokeArgb = argb, strokeWidth = borderWidthOr(Defaults.BOX_STROKE))
     }
 
     private fun borderWidthOr(fallback: Float) = if (strokeWidth >= 0f && strokeWidth > 0f) strokeWidth else fallback
@@ -188,12 +213,36 @@ data class Item(
             nw = w * scale
             nh = h * scale
             font = fontSize * scale
+        } else if (kind == ItemKind.Photo && w > 0f && h > 0f) {
+            // Photos keep their shape, so they never look stretched.
+            val scale = max(max(nw / w, nh / h), Defaults.MIN_SIZE / minOf(w, h))
+            nw = w * scale
+            nh = h * scale
         }
         val moved = copy(w = nw, h = nh, fontSize = font, x = ox, y = oy)
         val (cx, cy) = moved.toWorld(sx * nw / 2, sy * nh / 2)
         return moved.copy(x = cx, y = cy)
     }
 
+    /**
+     * The whole picture behind a photo, in the photo's own coordinates: left, top, width, height.
+     * Only the [crop] part of it shows.
+     */
+    fun fullPicture(): FloatArray {
+        val fw = w / crop.width
+        val fh = h / crop.height
+        return floatArrayOf(-w / 2 - crop.l * fw, -h / 2 - crop.t * fh, fw, fh)
+    }
+
+    /** Shows another part of the picture. What stays visible stays where it is on the board. */
+    fun withCrop(next: Crop): Item {
+        if (next == crop) return this
+        val (fl, ft, fw, fh) = fullPicture().let { listOf(it[0], it[1], it[2], it[3]) }
+        val cx = fl + (next.l + next.r) / 2 * fw
+        val cy = ft + (next.t + next.b) / 2 * fh
+        val (nx, ny) = toWorld(cx, cy)
+        return copy(x = nx, y = ny, w = next.width * fw, h = next.height * fh, crop = next)
+    }
 
     /** Turns the item so its top points at the board point, snapping to straight angles nearby. */
     fun rotateToward(px: Float, py: Float): Item {
@@ -218,6 +267,9 @@ object Defaults {
     const val STICKY_TEXT = 22f
     const val STICKY_BORDER = 3f
     const val MAX_BORDER = 24f
+    /** New photos fit in a square this big. */
+    const val PHOTO_SIZE = 360f
+    const val PHOTO_GAP = 24f
 }
 
 /** Style values shared by items: color sentinels and the font list. */
@@ -274,6 +326,7 @@ object Palette {
         ItemKind.Sticky -> YELLOW
         ItemKind.Box -> RED
         ItemKind.Text -> BLACK
+        ItemKind.Photo -> WHITE
     }
 }
 

@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -22,6 +23,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.emilioeh.cudo.edit.Handles
@@ -55,6 +58,9 @@ private val InkBlack = Palette.argb[Palette.BLACK]
 class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
     /** On a dark board, black ink is drawn light so text and outlines stay visible. */
     var dark: Boolean = false
+
+    /** Where photos come from. Without one, photos show as gray placeholders. */
+    var photos: PhotoSource? = null
 
     /** The color to draw lines and letters of [argb] in. */
     fun ink(argb: Long): Color = if (dark && argb == InkBlack) Color(0xFFECEAF4) else Color(argb)
@@ -146,7 +152,34 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
         }
     }
 
-    fun DrawScope.drawItem(item: Item, showText: Boolean = true) {
+    private fun DrawScope.drawPhoto(item: Item, left: Float, top: Float, alpha: Float, border: Boolean) {
+        val image = photos?.bitmap(item.src)
+        if (image == null) {
+            drawRect(Color(0xFF8A879A).copy(alpha = 0.25f * alpha), topLeft = Offset(left, top), size = Size(item.w, item.h))
+        } else {
+            val c = item.crop
+            val sx = (c.l * image.width).toInt().coerceIn(0, image.width - 1)
+            val sy = (c.t * image.height).toInt().coerceIn(0, image.height - 1)
+            val sw = (c.width * image.width).toInt().coerceIn(1, image.width - sx)
+            val sh = (c.height * image.height).toInt().coerceIn(1, image.height - sy)
+            withTransform({
+                translate(left, top)
+                scale(item.w / sw, item.h / sh, pivot = Offset.Zero)
+            }) {
+                drawImage(
+                    image,
+                    srcOffset = IntOffset(sx, sy),
+                    srcSize = IntSize(sw, sh),
+                    dstSize = IntSize(sw, sh),
+                    alpha = alpha,
+                    filterQuality = FilterQuality.Medium,
+                )
+            }
+        }
+        if (border) fillAndBorder(item, left, top, 0f)
+    }
+
+    fun DrawScope.drawItem(item: Item, showText: Boolean = true, alpha: Float = 1f, border: Boolean = true) {
         val left = item.x - item.w / 2
         val top = item.y - item.h / 2
         rotate(item.rotation, pivot = Offset(item.x, item.y)) {
@@ -170,6 +203,7 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
                     }
                 }
                 ItemKind.Box -> fillAndBorder(item, left, top, 3f)
+                ItemKind.Photo -> drawPhoto(item, left, top, alpha, border)
                 ItemKind.Text -> {
                     fillAndBorder(item, left, top, 3f)
                     if (showText && item.text.isNotEmpty()) {
@@ -182,19 +216,47 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
     }
 
     /** Draws the items as seen through [camera] on a canvas with the given pixel [density]. */
-    fun DrawScope.drawBoard(items: List<Item>, camera: Camera, density: Float, hideTextOf: String? = null) {
+    fun DrawScope.drawBoard(
+        items: List<Item>,
+        camera: Camera,
+        density: Float,
+        hideTextOf: String? = null,
+        crop: Pair<Item, Item>? = null,
+        croppingId: String? = null,
+    ) {
         val s = camera.zoom * density
         withTransform({
             translate(size.width / 2f, size.height / 2f)
             scale(s, s, pivot = Offset.Zero)
             translate(-camera.centerX, -camera.centerY)
         }) {
-            for (item in items) drawItem(item, showText = item.id != hideTextOf)
+            for (item in items) if (item.id != croppingId) drawItem(item, showText = item.id != hideTextOf)
+            // While cropping, the whole picture shows faintly in front of everything, the kept part clearly.
+            if (crop != null) {
+                drawItem(crop.first, alpha = 0.35f, border = false)
+                drawItem(crop.second, border = false)
+            }
         }
     }
 }
 
 private val SelectionColor = Color(0xFF5B4BFF)
+
+/** The crop outline with its corner and edge handles, drawn in screen pixels. */
+fun DrawScope.drawCropFrame(corners: List<Pair<Float, Float>>, handles: List<Pair<Float, Float>>) {
+    val outline = Path().apply {
+        moveTo(corners[0].first, corners[0].second)
+        for (i in 1..3) lineTo(corners[i].first, corners[i].second)
+        close()
+    }
+    drawPath(outline, Color.Black.copy(alpha = 0.35f), style = Stroke(4.dp.toPx()))
+    drawPath(outline, Color.White, style = Stroke(2.dp.toPx()))
+    val r = 8.dp.toPx()
+    for ((x, y) in handles) {
+        drawCircle(Color.White, r, Offset(x, y))
+        drawCircle(SelectionColor, r, Offset(x, y), style = Stroke(2.5.dp.toPx()))
+    }
+}
 
 /** The outline and handles around the selected item, drawn in screen pixels. */
 fun DrawScope.drawSelection(item: Item, corners: List<Pair<Float, Float>>, handles: Handles?) {

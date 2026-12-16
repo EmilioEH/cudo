@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.emilioeh.cudo.model.Camera
+import com.emilioeh.cudo.model.Crop
 import com.emilioeh.cudo.model.Defaults
 import com.emilioeh.cudo.model.History
 import com.emilioeh.cudo.model.Item
@@ -14,8 +15,10 @@ import com.emilioeh.cudo.model.Look
 import com.emilioeh.cudo.model.Palette
 import java.util.UUID
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.sqrt
 
 /** How tall an item's wrapped text is, in board units, at its font, size and width. */
 fun interface TextHeight {
@@ -28,8 +31,15 @@ sealed interface Drag {
     data class Resize(val id: String, val sx: Int, val sy: Int) : Drag
     data class Rotate(val id: String) : Drag
     data class DrawBox(val id: String, val startX: Float, val startY: Float) : Drag
+    /** Moves a crop edge: [sx] and [sy] are -1 or 1 for the side that moves, 0 for neither. */
+    data class CropSide(val sx: Int, val sy: Int) : Drag
+    /** Slides the crop around the picture. */
+    data class CropMove(val lastU: Float, val lastV: Float) : Drag
     data object Pan : Drag
 }
+
+/** A picture that was just added to the board's photos folder, with its size in pixels. */
+data class NewPhoto(val src: String, val width: Int, val height: Int)
 
 /**
  * Everything that happens on an open board: its items, what's selected or being typed in,
@@ -49,6 +59,14 @@ class BoardEditor(
         private set
     var editingId by mutableStateOf<String?>(null)
         private set
+
+    /** The photo being cropped, if any. Its crop changes only when the crop is done. */
+    var croppingId by mutableStateOf<String?>(null)
+        private set
+    /** The crop as it's being dragged. */
+    var cropDraft by mutableStateOf(Crop.FULL)
+        private set
+    private var cropBase: Item? = null
 
     /** The kind of item the next tap places, or null for the select tool. */
     var placing by mutableStateOf<ItemKind?>(null)
@@ -103,6 +121,7 @@ class BoardEditor(
         canRedo = history.canRedo
         if (selectedId != null && items.none { it.id == selectedId }) selectedId = null
         if (editingId != null && items.none { it.id == editingId }) editingId = null
+        if (croppingId != null && items.none { it.id == croppingId }) cancelCrop()
     }
 
     private fun change(block: (List<Item>) -> List<Item>) {
@@ -136,7 +155,7 @@ class BoardEditor(
     /** Where the selected item's handles are on screen. */
     fun handles(): Handles? {
         val item = selected ?: return null
-        if (item.locked || editingId == item.id) return null
+        if (item.locked || editingId == item.id || croppingId != null) return null
         val corners = item.corners().map { (x, y) -> screenX(x) to screenY(y) }
         val (tx, ty) = item.toWorld(0f, -item.h / 2)
         val (ux, uy) = item.toWorld(0f, -item.h / 2 - 1f)
@@ -162,6 +181,7 @@ class BoardEditor(
     // ---- gestures (screen pixels)
 
     fun tap(sx: Float, sy: Float) {
+        if (croppingId != null) return
         if (editingId != null) {
             finishEditing()
             selectedId = null
@@ -175,12 +195,13 @@ class BoardEditor(
         val hit = itemAt(sx, sy)
         when {
             hit == null -> selectedId = null
-            hit.id == selectedId && hit.kind != ItemKind.Box -> startEditing(hit.id)
+            hit.id == selectedId && hit.kind.hasText -> startEditing(hit.id)
             else -> selectedId = hit.id
         }
     }
 
     fun longPress(sx: Float, sy: Float) {
+        if (croppingId != null) return
         if (editingId != null) finishEditing()
         val hit = itemAt(sx, sy, includeLocked = true) ?: return
         placing = null
@@ -192,6 +213,7 @@ class BoardEditor(
         val wx = worldX(sx)
         val wy = worldY(sy)
         drag = when {
+            croppingId != null -> cropDragAt(sx, sy, wx, wy)
             placing == ItemKind.Box -> {
                 val box = newItem(ItemKind.Box, wx, wy).copy(w = 1f, h = 1f)
                 live { it + box }
@@ -232,6 +254,25 @@ class BoardEditor(
                     }
                 }
             }
+            is Drag.CropSide -> {
+                val (u, v) = cropPoint(wx, wy) ?: return
+                val c = cropDraft
+                val m = Crop.MIN
+                cropDraft = Crop(
+                    l = if (d.sx < 0) u.coerceIn(0f, c.r - m) else c.l,
+                    t = if (d.sy < 0) v.coerceIn(0f, c.b - m) else c.t,
+                    r = if (d.sx > 0) u.coerceIn(c.l + m, 1f) else c.r,
+                    b = if (d.sy > 0) v.coerceIn(c.t + m, 1f) else c.b,
+                )
+            }
+            is Drag.CropMove -> {
+                val (u, v) = cropPoint(wx, wy) ?: return
+                val c = cropDraft
+                val du = (u - d.lastU).coerceIn(-c.l, 1f - c.r)
+                val dv = (v - d.lastV).coerceIn(-c.t, 1f - c.b)
+                cropDraft = Crop(c.l + du, c.t + dv, c.r + du, c.b + dv)
+                drag = d.copy(lastU = d.lastU + du, lastV = d.lastV + dv)
+            }
             Drag.Pan -> camera.value = cam.panBy(dx, dy, density)
             null -> Unit
         }
@@ -270,7 +311,54 @@ class BoardEditor(
             ItemKind.Sticky -> base.copy(w = Defaults.STICKY_SIZE, h = Defaults.STICKY_SIZE)
             ItemKind.Box -> base.copy(w = Defaults.BOX_W, h = Defaults.BOX_H)
             ItemKind.Text -> fitText(base.copy(w = Defaults.TEXT_W, h = Defaults.TEXT_SIZE))
+            ItemKind.Photo -> base.copy(w = Defaults.PHOTO_SIZE, h = Defaults.PHOTO_SIZE)
         }
+    }
+
+    /**
+     * Puts new photos in the middle of what's on screen, side by side in rows, and selects the
+     * last one. Adding them is one undo step.
+     */
+    fun addPhotos(photos: List<NewPhoto>): List<Item> {
+        if (photos.isEmpty()) return emptyList()
+        if (editingId != null) finishEditing()
+        if (croppingId != null) cancelCrop()
+        placing = null
+        val sizes = photos.map { p ->
+            val scale = Defaults.PHOTO_SIZE / max(1, max(p.width, p.height)).toFloat()
+            max(Defaults.MIN_SIZE, p.width * scale) to max(Defaults.MIN_SIZE, p.height * scale)
+        }
+        val n = photos.size
+        val cols = if (n <= 4) n else ceil(sqrt(n.toDouble())).toInt()
+        val rows = sizes.chunked(cols)
+        val gap = Defaults.PHOTO_GAP
+        val rowWidths = rows.map { r -> r.sumOf { it.first.toDouble() }.toFloat() + gap * (r.size - 1) }
+        val rowHeights = rows.map { r -> r.maxOf { it.second } }
+        val totalH = rowHeights.sum() + gap * (rows.size - 1)
+        val added = ArrayList<Item>(n)
+        var top = cam.centerY - totalH / 2
+        var i = 0
+        rows.forEachIndexed { ri, row ->
+            var left = cam.centerX - rowWidths[ri] / 2
+            for ((w, h) in row) {
+                val p = photos[i++]
+                added += Item(
+                    id = newId(),
+                    kind = ItemKind.Photo,
+                    x = left + w / 2,
+                    y = top + rowHeights[ri] / 2,
+                    w = w,
+                    h = h,
+                    color = Palette.defaultFor(ItemKind.Photo),
+                    src = p.src,
+                )
+                left += w + gap
+            }
+            top += rowHeights[ri] + gap
+        }
+        change { it + added }
+        selectedId = added.last().id
+        return added
     }
 
     /** Puts a new item with its middle at the board point, selects it, and opens typing for text. */
@@ -319,7 +407,8 @@ class BoardEditor(
 
     fun startEditing(id: String) {
         val item = items.firstOrNull { it.id == id } ?: return
-        if (item.kind == ItemKind.Box || item.locked) return
+        if (!item.kind.hasText || item.locked) return
+        if (croppingId != null) cancelCrop()
         if (editingId == id) return
         if (editingId != null) finishEditing()
         editBefore = items
@@ -350,6 +439,91 @@ class BoardEditor(
         val sy = screenY(top)
         val goal = height * 0.18f
         if (sy > height * 0.35f || sy < 0f) camera.value = cam.panBy(0f, goal - sy, density)
+    }
+
+    // ---- cropping
+
+    /** Starts cropping the selected photo. */
+    fun startCrop() {
+        val item = selected ?: return
+        if (item.kind != ItemKind.Photo || item.locked) return
+        if (editingId != null) finishEditing()
+        placing = null
+        cropBase = item
+        cropDraft = item.crop
+        croppingId = item.id
+        showWhilePicture(item.withCrop(Crop.FULL))
+    }
+
+    /** Moves the view so the whole picture sits clear of the bars at the top and bottom. */
+    private fun showWhilePicture(full: Item) {
+        val b = full.bounds()
+        val inView = screenX(b[0]) >= width * 0.04f && screenX(b[2]) <= width * 0.96f &&
+            screenY(b[1]) >= height * 0.16f && screenY(b[3]) <= height * 0.80f
+        if (inView) return
+        val fit = cam.fitting(b, width * 0.92f, height * 0.62f, density, margin = 0f)
+        camera.value = fit.copy(zoom = minOf(fit.zoom, cam.zoom), centerY = fit.centerY + height * 0.02f / (minOf(fit.zoom, cam.zoom) * density))
+    }
+
+    /** Keeps the crop as one undo step. */
+    fun finishCrop() {
+        val id = croppingId ?: return
+        val draft = cropDraft
+        croppingId = null
+        cropBase = null
+        updateItem(id) { it.withCrop(draft) }
+    }
+
+    fun cancelCrop() {
+        croppingId = null
+        cropBase = null
+        if (drag is Drag.CropSide || drag is Drag.CropMove) drag = null
+    }
+
+    /** Shows the whole picture again. Done keeps it. */
+    fun resetCrop() {
+        if (croppingId != null) cropDraft = Crop.FULL
+    }
+
+    /** While cropping: the whole picture, and the part that will show. */
+    fun cropView(): Pair<Item, Item>? {
+        val base = cropBase ?: return null
+        return base.withCrop(Crop.FULL) to base.withCrop(cropDraft)
+    }
+
+    /** While cropping: screen positions of the corner and edge handles, with the sides each one moves. */
+    fun cropHandles(): List<Pair<Pair<Float, Float>, Pair<Int, Int>>> {
+        val (_, part) = cropView() ?: return emptyList()
+        val out = ArrayList<Pair<Pair<Float, Float>, Pair<Int, Int>>>(8)
+        for (sy in -1..1) for (sx in -1..1) {
+            if (sx == 0 && sy == 0) continue
+            val (x, y) = part.toWorld(sx * part.w / 2, sy * part.h / 2)
+            out += (screenX(x) to screenY(y)) to (sx to sy)
+        }
+        return out
+    }
+
+    /** The board point as a spot on the whole picture being cropped (0 to 1 each way). */
+    private fun cropPoint(wx: Float, wy: Float): Pair<Float, Float>? {
+        val base = cropBase ?: return null
+        val full = base.withCrop(Crop.FULL)
+        val (lx, ly) = full.toLocal(wx, wy)
+        return ((lx + full.w / 2) / full.w).coerceIn(0f, 1f) to ((ly + full.h / 2) / full.h).coerceIn(0f, 1f)
+    }
+
+    private fun cropDragAt(sx: Float, sy: Float, wx: Float, wy: Float): Drag {
+        val touch = HANDLE_TOUCH_DP * density
+        val near = cropHandles()
+            .map { it to hypot(it.first.first - sx, it.first.second - sy) }
+            .filter { it.second <= touch }
+            .minByOrNull { it.second }
+        if (near != null) return Drag.CropSide(near.first.second.first, near.first.second.second)
+        val (_, part) = cropView() ?: return Drag.Pan
+        if (part.contains(wx, wy)) {
+            val (u, v) = cropPoint(wx, wy) ?: return Drag.Pan
+            return Drag.CropMove(u, v)
+        }
+        return Drag.Pan
     }
 
     /** Sets the color the one-tap colors change (see [Item.mainColor]). */
@@ -421,6 +595,7 @@ class BoardEditor(
 
     fun undo() {
         if (editingId != null) finishEditing()
+        if (croppingId != null) cancelCrop()
         if (liveBefore != null) return
         items = history.undo(items) ?: return
         flags()
@@ -428,6 +603,7 @@ class BoardEditor(
 
     fun redo() {
         if (editingId != null) finishEditing()
+        if (croppingId != null) cancelCrop()
         if (liveBefore != null) return
         items = history.redo(items) ?: return
         flags()
@@ -435,6 +611,10 @@ class BoardEditor(
 
     /** Back: stop typing, then let go of the selection, then leave the board. True if handled. */
     fun back(): Boolean = when {
+        croppingId != null -> {
+            cancelCrop()
+            true
+        }
         editingId != null -> {
             finishEditing()
             true

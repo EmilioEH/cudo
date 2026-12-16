@@ -149,4 +149,24 @@ class BoardStoreTest {
         store(root).updateCamera(b.id, Camera(1f, 1f, 2f))
         assertEquals(items, store(root).load(b.id)!!.items)
     }
+
+    @Test fun unusedPhotoFilesAreCleanedWhenABoardOpens() {
+        val s = store()
+        val b = s.create()
+        val dir = s.photosDir(b.id).apply { mkdirs() }
+        listOf("keep.jpg", "keep-original.heic", "gone.jpg", "gone-original.jpg", "half.png.tmp").forEach {
+            File(dir, it).writeText("x")
+        }
+        s.updateItems(b.id, listOf(Item("p", ItemKind.Photo, 0f, 0f, 10f, 10f, src = "keep.jpg")))
+        s.cleanPhotos(b.id)
+        assertEquals(setOf("keep.jpg", "keep-original.heic"), dir.list()!!.toSet())
+    }
+
+    @Test fun copiedBoardsBringTheirPhotos() {
+        val s = store()
+        val b = s.create()
+        File(s.photosDir(b.id).apply { mkdirs() }, "a.jpg").writeText("pic")
+        val copy = s.duplicate(b.id)!!
+        assertEquals("pic", File(s.photosDir(copy.id), "a.jpg").readText())
+    }
 }

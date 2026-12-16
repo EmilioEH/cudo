@@ -105,10 +105,19 @@ fun BoardCanvas(editor: BoardEditor, painter: ItemPainter, modifier: Modifier = 
         val cam = editor.camera.value
         drawRect(colors.background)
         drawDots(cam, colors.dot, density)
-        with(painter) { drawBoard(editor.items, cam, density, hideTextOf = editor.editingId) }
-        editor.selected?.let { item ->
-            val corners = item.corners().map { (x, y) -> editor.screenX(x) to editor.screenY(y) }
-            drawSelection(item, corners, editor.handles())
+        painter.photos?.version // draws again when a picture finishes loading
+        val crop = editor.cropView()
+        with(painter) {
+            drawBoard(editor.items, cam, density, hideTextOf = editor.editingId, crop = crop, croppingId = editor.croppingId)
+        }
+        if (crop != null) {
+            val corners = crop.second.corners().map { (x, y) -> editor.screenX(x) to editor.screenY(y) }
+            drawCropFrame(corners, editor.cropHandles().map { it.first })
+        } else {
+            editor.selected?.let { item ->
+                val corners = item.corners().map { (x, y) -> editor.screenX(x) to editor.screenY(y) }
+                drawSelection(item, corners, editor.handles())
+            }
         }
     }
 }

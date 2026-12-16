@@ -14,6 +14,10 @@ import com.emilioeh.cudo.model.Palette
 import com.emilioeh.cudo.ui.BoardScreen
 import com.emilioeh.cudo.ui.BoardsScreen
 import com.emilioeh.cudo.ui.CudoTheme
+import com.emilioeh.cudo.ui.PhotoSource
+import com.emilioeh.cudo.model.Crop
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.Rule
@@ -64,6 +68,53 @@ class ScreenshotTest {
         Item("n", ItemKind.Text, -60f, 220f, 240f, 30f, fontSize = 22f, text = "Total sits here", font = 3, textArgb = 0xFFD6336C),
     )
 
+    /** Pictures made up for the screenshots: a phone screenshot and a landscape photo. */
+    private val fakePhotos = object : PhotoSource {
+        override val version = 0
+        private val made = HashMap<String, ImageBitmap>()
+        override fun bitmap(src: String): ImageBitmap? = made.getOrPut(src) {
+            if (src == "screen.png") phoneScreen() else landscape()
+        }
+
+        private fun phoneScreen(): ImageBitmap {
+            val bmp = android.graphics.Bitmap.createBitmap(540, 1170, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(bmp)
+            val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            c.drawColor(0xFF101418.toInt())
+            p.color = 0xFF1E2A33.toInt(); c.drawRect(0f, 0f, 540f, 90f, p)
+            p.color = 0xFF7C5CFF.toInt(); c.drawCircle(270f, 420f, 150f, p)
+            p.color = 0xFFFFFFFF.toInt(); p.textSize = 42f; c.drawText("Now playing", 150f, 690f, p)
+            p.color = 0xFF8A99A6.toInt()
+            for (i in 0 until 40) c.drawRect(70f + i * 10f, 780f - (i * 37 % 60), 76f + i * 10f, 800f + (i * 37 % 60), p)
+            p.color = 0xFFF03E3E.toInt(); c.drawCircle(270f, 1010f, 60f, p)
+            return bmp.asImageBitmap()
+        }
+
+        private fun landscape(): ImageBitmap {
+            val bmp = android.graphics.Bitmap.createBitmap(800, 560, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(bmp)
+            val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            p.shader = android.graphics.LinearGradient(0f, 0f, 0f, 560f, 0xFF7EC8F2.toInt(), 0xFFFCE3B0.toInt(), android.graphics.Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, 800f, 560f, p)
+            p.shader = null
+            p.color = 0xFFFFD43B.toInt(); c.drawCircle(620f, 150f, 70f, p)
+            p.color = 0xFF2F7D4E.toInt()
+            val hill = android.graphics.Path().apply { moveTo(0f, 560f); lineTo(0f, 380f); quadTo(260f, 240f, 520f, 400f); quadTo(680f, 330f, 800f, 360f); lineTo(800f, 560f); close() }
+            c.drawPath(hill, p)
+            return bmp.asImageBitmap()
+        }
+    }
+
+    private val photos = listOf(
+        Item("screen", ItemKind.Photo, -90f, 20f, 180f, 390f, src = "screen.png"),
+        Item("hl", ItemKind.Box, -90f, 140f, 170f, 60f, color = Palette.RED),
+        Item("land", ItemKind.Photo, 160f, -60f, 240f, 168f, rotation = -3f, src = "land.jpg",
+            strokeArgb = 0xFFFFFFFF, strokeWidth = 8f),
+        Item("s1", ItemKind.Sticky, 170f, 130f, 150f, 150f, text = "Play button feels far from the thumb"),
+        Item("t", ItemKind.Text, -90f, -205f, 260f, 34f, fontSize = 26f, bold = true, text = "Player, before"),
+        Item("crop", ItemKind.Photo, 160f, 300f, 240f, 84f, src = "land.jpg", crop = Crop(0f, 0.3f, 1f, 0.65f)),
+    )
+
     private fun list(items: List<Board>, dark: Boolean = false) = compose.setContent {
         CudoTheme(dark = dark) {
             BoardsScreen(items, now, SnackbarHostState(), {}, {}, { _, _ -> }, {}, {})
@@ -80,6 +131,7 @@ class ScreenshotTest {
                     onRename = {},
                     onBack = {},
                     startSelected = selected,
+                    photoSource = fakePhotos,
                 )
             }
         }
@@ -117,4 +169,25 @@ class ScreenshotTest {
         captureScreenRoboImage("$OUT/15-color-picker-cover.png")
     }
     @Config(qualifiers = INNER) @Test fun styledInnerDark() { board(dark = true, items = styled); shot("16-styled-inner-dark") }
+    @Config(qualifiers = COVER) @Test fun photosCover() { board(items = photos, selected = "screen"); shot("17-photo-selected-cover") }
+    @Config(qualifiers = COVER) @Test fun photoCropCover() {
+        board(items = photos, selected = "crop")
+        compose.onNodeWithContentDescription("Crop photo").performClick()
+        compose.waitForIdle()
+        shot("18-photo-crop-cover")
+    }
+    @Config(qualifiers = INNER) @Test fun photosInner() { board(items = photos, selected = "land"); shot("19-photo-selected-inner") }
+    @Config(qualifiers = INNER) @Test fun photoCropInner() {
+        board(items = photos, selected = "crop")
+        compose.onNodeWithContentDescription("Crop photo").performClick()
+        compose.waitForIdle()
+        shot("20-photo-crop-inner")
+    }
+    @Config(qualifiers = COVER) @Test fun photoStyleCover() {
+        board(items = photos, selected = "land")
+        compose.onNodeWithContentDescription("Style").performClick()
+        compose.waitForIdle()
+        shot("21-photo-style-cover")
+    }
+    @Config(qualifiers = INNER) @Test fun photosInnerDark() { board(dark = true, items = photos); shot("22-photos-inner-dark") }
 }
