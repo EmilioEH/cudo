@@ -4,51 +4,79 @@ import kotlinx.serialization.Serializable
 
 /**
  * One screenshot in a stitch: its picture in the board's photos folder, and how much of it is
- * kept, as parts of its height from the top (0) to the bottom (1). Trimming hides the bits
- * that repeat between screenshots, like the status bar and a header.
+ * kept along the stitch, from [start] (0) to [end] (1). For a stitch down that's from its top to
+ * its bottom; for a stitch across, from its left to its right. Trimming hides the bits that
+ * repeat between screenshots, like the status bar and a header.
  */
 @Serializable
 data class StitchPart(
     val src: String,
-    val top: Float = 0f,
-    val bottom: Float = 1f,
+    val start: Float = 0f,
+    val end: Float = 1f,
 ) {
-    val kept get() = bottom - top
+    val kept get() = end - start
 
-    /** Moves the top trim, keeping at least [MIN_KEEP] of the picture. */
-    fun withTop(t: Float) = copy(top = t.coerceIn(0f, bottom - MIN_KEEP))
+    /** Moves the start trim, keeping at least [MIN_KEEP] of the picture. */
+    fun withStart(s: Float) = copy(start = s.coerceIn(0f, end - MIN_KEEP))
 
-    /** Moves the bottom trim, keeping at least [MIN_KEEP] of the picture. */
-    fun withBottom(b: Float) = copy(bottom = b.coerceIn(top + MIN_KEEP, 1f))
+    /** Moves the end trim, keeping at least [MIN_KEEP] of the picture. */
+    fun withEnd(e: Float) = copy(end = e.coerceIn(start + MIN_KEEP, 1f))
+
+    /** No trims. */
+    fun untrimmed() = copy(start = 0f, end = 1f)
 
     companion object {
         const val MIN_KEEP = 0.05f
     }
 }
 
-/** How the pictures of a stitch fit together: all as wide as [width], one under the next. */
+/**
+ * How the pictures of a stitch fit together. Down, they're all as wide as each other, one under
+ * the next. Across, they're all as tall as each other, one beside the next.
+ */
 object StitchMath {
-    /** Each part's kept height in pixels once it's [width] wide, given its picture's size. */
-    fun heights(parts: List<StitchPart>, sizes: List<Pair<Int, Int>>, width: Int): List<Int> =
+    /**
+     * Each part's kept length along the stitch, in pixels, once its other side is [side]: its
+     * height when [across] is false and every part is [side] wide, else its width when every
+     * part is [side] tall.
+     */
+    fun lengths(parts: List<StitchPart>, sizes: List<Pair<Int, Int>>, side: Int, across: Boolean = false): List<Int> =
         parts.zip(sizes) { p, (w, h) ->
-            val scaled = h.toDouble() * width / w.coerceAtLeast(1)
+            val along = if (across) w else h
+            val other = if (across) h else w
+            val scaled = along.toDouble() * side / other.coerceAtLeast(1)
             (scaled * p.kept).toInt().coerceAtLeast(1)
         }
 
     /**
-     * How wide to make the stitched picture: as wide as the widest screenshot, but narrower if
-     * the whole thing would be more than [maxPixels] pixels.
+     * The stitched picture's side that all parts share (width down, height across): as big as the
+     * biggest screenshot's, but smaller if the whole thing would be more than [maxPixels] pixels.
      */
-    fun width(parts: List<StitchPart>, sizes: List<Pair<Int, Int>>, maxPixels: Long): Int {
-        var width = sizes.maxOfOrNull { it.first }?.coerceAtLeast(1) ?: 1
-        while (width > 64) {
-            val total = heights(parts, sizes, width).sum().toLong() * width
+    fun side(parts: List<StitchPart>, sizes: List<Pair<Int, Int>>, maxPixels: Long, across: Boolean = false): Int {
+        var side = sizes.maxOfOrNull { if (across) it.second else it.first }?.coerceAtLeast(1) ?: 1
+        while (side > 64) {
+            val total = lengths(parts, sizes, side, across).sum().toLong() * side
             if (total <= maxPixels) break
-            width = (width * 0.9f).toInt()
+            side = (side * 0.9f).toInt()
         }
-        return width
+        return side
     }
 
-    /** The order for photos picked on the board: top to bottom, then left to right. */
-    fun order(items: List<Item>): List<Item> = items.sortedWith(compareBy({ it.y - it.h / 2 }, { it.x }))
+    /** The order for photos picked on the board: top to bottom then left to right, or the other way across. */
+    fun order(items: List<Item>, across: Boolean = false): List<Item> =
+        if (across) {
+            items.sortedWith(compareBy({ it.x - it.w / 2 }, { it.y }))
+        } else {
+            items.sortedWith(compareBy({ it.y - it.h / 2 }, { it.x }))
+        }
+
+    /** Whether photos laid out like [items] read across (side by side) rather than down. */
+    fun looksAcross(items: List<Item>): Boolean {
+        if (items.size < 2) return false
+        val xs = items.map { it.x }
+        val ys = items.map { it.y }
+        val spreadX = (xs.max() - xs.min()) / items.maxOf { it.w }.coerceAtLeast(1f)
+        val spreadY = (ys.max() - ys.min()) / items.maxOf { it.h }.coerceAtLeast(1f)
+        return spreadX > spreadY
+    }
 }

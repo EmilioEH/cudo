@@ -33,27 +33,38 @@ class StitchTest {
 
     @Test fun trimsAlwaysKeepSomeOfThePicture() {
         val p = StitchPart("a.png")
-        assertEquals(0.95f, p.withTop(2f).top, 0.0001f)
-        assertEquals(0f, p.withTop(-1f).top, 0.0001f)
-        assertEquals(0.05f, p.withBottom(-3f).bottom, 0.0001f)
-        val trimmed = p.withTop(0.3f).withBottom(0.32f)
-        assertEquals(0.35f, trimmed.bottom, 0.0001f)
+        assertEquals(0.95f, p.withStart(2f).start, 0.0001f)
+        assertEquals(0f, p.withStart(-1f).start, 0.0001f)
+        assertEquals(0.05f, p.withEnd(-3f).end, 0.0001f)
+        val trimmed = p.withStart(0.3f).withEnd(0.32f)
+        assertEquals(0.35f, trimmed.end, 0.0001f)
         assertEquals(0.05f, trimmed.kept, 0.0001f)
+        assertEquals(StitchPart("a.png"), trimmed.untrimmed())
     }
 
     @Test fun partsAreMadeAsWideAsTheWidestAndStackedByWhatsKept() {
         val parts = listOf(StitchPart("a", 0f, 1f), StitchPart("b", 0.25f, 0.75f))
         val sizes = listOf(1080 to 2400, 540 to 1200)
-        assertEquals(1080, StitchMath.width(parts, sizes, Long.MAX_VALUE))
-        assertEquals(listOf(2400, 1200), StitchMath.heights(parts, sizes, 1080))
+        assertEquals(1080, StitchMath.side(parts, sizes, Long.MAX_VALUE))
+        assertEquals(listOf(2400, 1200), StitchMath.lengths(parts, sizes, 1080))
+    }
+
+    @Test fun acrossPartsAreMadeAsTallAsTheTallestAndPlacedSideBySide() {
+        val parts = listOf(StitchPart("a", 0f, 1f), StitchPart("b", 0.25f, 0.75f))
+        val sizes = listOf(1080 to 2400, 540 to 1200)
+        assertEquals(2400, StitchMath.side(parts, sizes, Long.MAX_VALUE, across = true))
+        assertEquals(listOf(1080, 540), StitchMath.lengths(parts, sizes, 2400, across = true))
     }
 
     @Test fun aStitchTooBigIsMadeNarrower() {
         val parts = List(10) { StitchPart("s$it") }
         val sizes = List(10) { 1080 to 2400 }
-        val width = StitchMath.width(parts, sizes, 10_000_000L)
+        val width = StitchMath.side(parts, sizes, 10_000_000L)
         assertTrue(width < 1080)
-        assertTrue(StitchMath.heights(parts, sizes, width).sum().toLong() * width <= 10_000_000L)
+        assertTrue(StitchMath.lengths(parts, sizes, width).sum().toLong() * width <= 10_000_000L)
+        val tall = StitchMath.side(parts, sizes, 10_000_000L, across = true)
+        assertTrue(tall < 2400)
+        assertTrue(StitchMath.lengths(parts, sizes, tall, across = true).sum().toLong() * tall <= 10_000_000L)
     }
 
     @Test fun pickedPhotosStitchTopToBottomKeepingTheirCrops() {
@@ -63,9 +74,64 @@ class StitchTest {
         e.stitchPicked()
         val ask = e.stitchAsk!!
         assertEquals(listOf("high.png", "low.png"), ask.parts.map { it.src })
-        assertEquals(0.1f, ask.parts[0].top, 0.0001f)
-        assertEquals(0.9f, ask.parts[0].bottom, 0.0001f)
+        assertEquals(0.1f, ask.parts[0].start, 0.0001f)
+        assertEquals(0.9f, ask.parts[0].end, 0.0001f)
         assertEquals(listOf("high", "low"), ask.replacing)
+        assertFalse(ask.across)
+    }
+
+    @Test fun photosPickedSideBySideStitchLeftToRightKeepingTheirSideCrops() {
+        val e = editor(listOf(photo("right", 300f, 10f), photo("left", 0f, 0f, Crop(l = 0.2f, r = 0.7f))))
+        e.pickAll(listOf("right", "left"))
+        e.stitchPicked()
+        val ask = e.stitchAsk!!
+        assertTrue(ask.across)
+        assertEquals(listOf("left.png", "right.png"), ask.parts.map { it.src })
+        assertEquals(0.2f, ask.parts[0].start, 0.0001f)
+        assertEquals(0.7f, ask.parts[0].end, 0.0001f)
+    }
+
+    @Test fun aStitchAcrossFromTheBoardKeepsTheFirstPhotosHeightAndLeftEdge() {
+        val e = editor(listOf(photo("a", 0f, 0f), photo("b", 150f, 0f)))
+        e.pickAll(listOf("a", "b"))
+        e.stitchPicked()
+        val ask = e.stitchAsk!!
+        val made = e.finishStitch(NewPhoto("wide.png", 2000, 1000), ask, ask.parts)!!
+        assertTrue(made.stitchAcross)
+        assertEquals(200f, made.h, 0.01f)
+        assertEquals(400f, made.w, 0.01f)
+        assertEquals(-50f, made.x - made.w / 2, 0.01f)
+        assertEquals(0f, made.y, 0.01f)
+    }
+
+    @Test fun aNewStitchAcrossUsesTheDefaultHeight() {
+        val e = editor(emptyList())
+        e.stitchFromPhone()
+        val made = e.finishStitch(NewPhoto("j.png", 4000, 1000), e.stitchAsk!!, listOf(StitchPart("a.png"), StitchPart("b.png")), across = true)!!
+        assertEquals(Defaults.STITCH_HEIGHT, made.h, 0.01f)
+        assertEquals(Defaults.STITCH_HEIGHT * 4f, made.w, 0.01f)
+        assertTrue(made.stitchAcross)
+    }
+
+    @Test fun editingAStitchAcrossKeepsItsLeftEdgeAndHeight() {
+        val parts = listOf(StitchPart("a.png"), StitchPart("b.png"))
+        val stitched = Item("st", ItemKind.Photo, 100f, 0f, 400f, 200f, src = "old.png", stitch = parts, stitchAcross = true)
+        val e = editor(listOf(stitched))
+        e.select("st")
+        e.editStitch()
+        val ask = e.stitchAsk!!
+        assertTrue(ask.across)
+        val changed = e.finishStitch(NewPhoto("new.png", 900, 300), ask, listOf(parts[0].withEnd(0.5f), parts[1]))!!
+        assertEquals(200f, changed.h, 0.01f)
+        assertEquals(600f, changed.w, 0.01f)
+        assertEquals(-100f, changed.x - changed.w / 2, 0.01f)
+        assertTrue(changed.stitchAcross)
+    }
+
+    @Test fun photosInARowReadAcrossAndPhotosInAColumnReadDown() {
+        assertTrue(StitchMath.looksAcross(listOf(photo("a", 0f, 0f), photo("b", 120f, 20f))))
+        assertFalse(StitchMath.looksAcross(listOf(photo("a", 0f, 0f), photo("b", 20f, 250f))))
+        assertFalse(StitchMath.looksAcross(listOf(photo("a", 0f, 0f))))
     }
 
     @Test fun onlyTwoOrMoreUnlockedPhotosCanBeStitched() {
@@ -117,7 +183,7 @@ class StitchTest {
         val ask = e.stitchAsk!!
         assertEquals("st", ask.editing)
         assertEquals(parts, ask.parts)
-        val fewer = listOf(parts[0].withBottom(0.5f), parts[1])
+        val fewer = listOf(parts[0].withEnd(0.5f), parts[1])
         val changed = e.finishStitch(NewPhoto("new.png", 300, 900), ask, fewer)!!
         assertEquals("new.png", changed.src)
         assertEquals(150f, changed.w, 0.01f)
@@ -144,7 +210,8 @@ class StitchTest {
         assertFalse(item.isStitch)
         val round = json.decodeFromString(Item.serializer(), json.encodeToString(Item.serializer(), item.copy(stitch = listOf(StitchPart("a.png", 0.2f)))))
         assertNotNull(round.stitch.singleOrNull())
-        assertEquals(0.2f, round.stitch[0].top, 0.0001f)
+        assertEquals(0.2f, round.stitch[0].start, 0.0001f)
+        assertFalse(item.stitchAcross)
     }
 
     @Test fun stitchAskDefaults() {
@@ -152,5 +219,6 @@ class StitchTest {
         assertFalse(ask.fromPhone)
         assertTrue(ask.replacing.isEmpty())
         assertNull(ask.editing)
+        assertFalse(ask.across)
     }
 }

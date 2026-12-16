@@ -439,11 +439,44 @@ class ScreenshotTest {
         StitchPart("chat3.png", 0.13f, 1f),
     )
 
-    private fun stitchScreen(dark: Boolean = false) = compose.setContent {
+    private fun stitchScreen(dark: Boolean = false, across: Boolean = false) = compose.setContent {
         CudoTheme(dark = dark) {
             var parts by remember { mutableStateOf(stitchParts) }
-            StitchScreen(parts, fakePhotos, { parts = it }, {}, {}, onAdd = {}, working = false)
+            var sideways by remember { mutableStateOf(across) }
+            StitchScreen(
+                parts, fakePhotos, { parts = it }, {}, {}, onAdd = {}, working = false,
+                across = sideways,
+                onAcross = { a -> sideways = a; parts = parts.map { it.untrimmed() } },
+            )
         }
+    }
+
+    @Config(qualifiers = COVER) @Test fun stitchAcrossCover() {
+        stitchScreen()
+        compose.onNodeWithText("Side by side").performClick()
+        compose.onNodeWithContentDescription("Trim right of screenshot 1").assertExists()
+        compose.onNodeWithText("Drag the bars to trim the sides that repeat.").assertExists()
+        shot("54-stitch-across-cover")
+    }
+    @Config(qualifiers = COVER) @Test fun stitchAcrossPreviewCover() {
+        stitchScreen(across = true)
+        compose.onNodeWithText("Preview").performClick()
+        shot("55-stitch-across-preview-cover")
+    }
+    @Config(qualifiers = INNER) @Test fun stitchAcrossInner() {
+        stitchScreen(across = true)
+        shot("56-stitch-across-inner")
+    }
+    @Config(qualifiers = COVER) @Test fun exportStitchCover() {
+        board(items = listOf(
+            Item("st", ItemKind.Photo, 0f, 0f, 200f, 433f, src = "chat1.png", stitch = stitchParts),
+        ), selected = "st")
+        compose.waitForIdle()
+        shot("57-stitch-selected-cover")
+        compose.onNodeWithContentDescription("Export stitch").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("The picture at full size, cut as it shows on the board.").assertExists()
+        compose.onNodeWithText("Save to phone").assertExists()
     }
 
     @Config(qualifiers = COVER) @Test fun stitchCover() {

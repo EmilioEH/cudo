@@ -154,6 +154,8 @@ data class Item(
     val vertical: Boolean = false,
     /** Photos made by stitching screenshots: the screenshots and their trims, so it can be changed later. */
     val stitch: List<StitchPart> = emptyList(),
+    /** Whether the stitch runs across, side by side, instead of down. */
+    val stitchAcross: Boolean = false,
 ) {
     val isLine get() = kind == ItemKind.Line
     val isStitch get() = kind == ItemKind.Photo && stitch.isNotEmpty()
@@ -551,6 +553,8 @@ object Defaults {
     const val PHOTO_GAP = 24f
     /** How wide a new stitch is on the board: about a phone screen. */
     const val STITCH_WIDTH = 200f
+    /** How tall a new stitch across starts on the board. */
+    const val STITCH_HEIGHT = 400f
     const val FRAME_BORDER = 1.5f
     const val FRAME_TITLE_SIZE = 15f
     const val MIN_TITLE = 10f

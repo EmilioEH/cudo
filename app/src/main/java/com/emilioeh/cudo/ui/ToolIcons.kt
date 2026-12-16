@@ -145,6 +145,22 @@ object ToolIcons {
         }
     }
 
+    /** Two screenshots stacked, for stitching down. */
+    val StitchDown = icon("StitchDown") {
+        line {
+            moveTo(7f, 2.5f); lineTo(17f, 2.5f); lineTo(17f, 11f); lineTo(7f, 11f); close()
+            moveTo(7f, 13f); lineTo(17f, 13f); lineTo(17f, 21.5f); lineTo(7f, 21.5f); close()
+        }
+    }
+
+    /** Two screenshots side by side, for stitching across. */
+    val StitchAcross = icon("StitchAcross") {
+        line {
+            moveTo(2.5f, 7f); lineTo(11f, 7f); lineTo(11f, 17f); lineTo(2.5f, 17f); close()
+            moveTo(13f, 7f); lineTo(21.5f, 7f); lineTo(21.5f, 17f); lineTo(13f, 17f); close()
+        }
+    }
+
     /** Photos in a grid. */
     val Collage = icon("Collage") {
         line {

@@ -226,6 +226,7 @@ fun BoardScreen(
     var stitchParts by remember { mutableStateOf<List<StitchPart>?>(null) }
     var stitching by remember { mutableStateOf(false) }
     var stitchAdding by remember { mutableStateOf(0) }
+    var stitchAcross by remember { mutableStateOf(false) }
     fun closeStitch() {
         editor.stitchAsk = null
         stitchParts = null
@@ -255,6 +256,7 @@ fun BoardScreen(
     LaunchedEffect(editor.stitchAsk) {
         val ask = editor.stitchAsk
         if (ask != null && stitchParts == null) {
+            stitchAcross = ask.across
             when {
                 !ask.fromPhone -> stitchParts = ask.parts
                 photosDir == null -> {
@@ -275,12 +277,12 @@ fun BoardScreen(
         }
         stitching = true
         scope.launch {
-            val photo = withContext(Dispatchers.IO) { Stitcher.stitch(dir, parts) }
+            val photo = withContext(Dispatchers.IO) { Stitcher.stitch(dir, parts, stitchAcross) }
             stitching = false
             if (photo == null) {
                 tell("Those screenshots couldn't be stitched.")
             } else {
-                editor.finishStitch(photo, ask, parts)
+                editor.finishStitch(photo, ask, parts, stitchAcross)
                 closeStitch()
             }
         }
@@ -471,6 +473,11 @@ fun BoardScreen(
                 adding = stitchAdding,
                 snackbar = snackbar,
                 editing = ask.editing != null,
+                across = stitchAcross,
+                onAcross = { across ->
+                    stitchAcross = across
+                    stitchParts = parts.map { it.untrimmed() }
+                },
             )
         }
     }
@@ -887,7 +894,7 @@ private fun MoreToolButton(editor: BoardEditor) {
     Box {
         LabeledButton(ToolIcons.More, "More", { open = true }, description = "More tools")
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            PointerRow(ToolIcons.Stitch, "Stitch screenshots", "Join them into one tall picture", chosen = false) {
+            PointerRow(ToolIcons.Stitch, "Stitch screenshots", "Join them into one picture", chosen = false) {
                 open = false
                 editor.stitchFromPhone()
             }
@@ -1080,6 +1087,7 @@ private fun SelectionControls(
                 } else if (item.kind == ItemKind.Photo) {
                     LabeledButton(ToolIcons.Crop, "Crop", editor::startCrop, description = "Crop photo")
                     if (item.isStitch) LabeledButton(ToolIcons.Stitch, "Edit stitch", editor::editStitch)
+                    LabeledButton(ToolIcons.Export, "Export", { editor.exportTarget = item.id }, description = if (item.isStitch) "Export stitch" else "Export photo")
                 } else if (item.kind == ItemKind.Frame) {
                     var naming by remember { mutableStateOf(false) }
                     LabeledButton(Icons.Filled.Edit, "Name", { naming = true }, description = "Name frame")
@@ -1408,9 +1416,15 @@ private fun ExportDialog(
     tell: (String) -> Unit,
 ) {
     val target = editor.exportTarget ?: return
-    val frame = if (target == BoardEditor.EXPORT_BOARD) null else editor.items.firstOrNull { it.id == target }
+    val picked = if (target == BoardEditor.EXPORT_BOARD) null else editor.items.firstOrNull { it.id == target }
+    val photo = picked?.takeIf { it.kind == ItemKind.Photo }
+    val frame = picked?.takeIf { it.kind == ItemKind.Frame }
     val job = remember(target) {
-        if (frame != null) Exporter.frameJob(editor.items, frame) else Exporter.boardJob(editor.items, boardName)
+        when {
+            photo != null -> Exporter.photoJob(photo, photosDir)
+            frame != null -> Exporter.frameJob(editor.items, frame)
+            else -> Exporter.boardJob(editor.items, boardName)
+        }
     }
     if (job == null) {
         LaunchedEffect(target) {
@@ -1432,7 +1446,9 @@ private fun ExportDialog(
             val source = ExportPhotos(photosDir, photos)
             painter.photos = source
             val (saved, shareIntent) = withContext(Dispatchers.IO) {
-                source.load(job, if (format == ExportFormat.PDF) 2f else Exporter.scaleFor(job.area))
+                if (!Exporter.fromFile(job, format)) {
+                    source.load(job, if (format == ExportFormat.PDF) 2f else Exporter.scaleFor(job.area))
+                }
                 if (share) {
                     val intent = Exporter.share(context, painter, job, format)
                     (intent != null) to intent
@@ -1453,11 +1469,24 @@ private fun ExportDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) editor.exportTarget = null },
-        title = { Text(if (frame != null) "Export frame" else "Export board") },
+        title = {
+            Text(
+                when {
+                    photo?.isStitch == true -> "Export stitch"
+                    photo != null -> "Export photo"
+                    frame != null -> "Export frame"
+                    else -> "Export board"
+                },
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    if (frame != null) "${frame.frameTitle()} and everything on it." else "Everything on the board.",
+                    when {
+                        photo != null -> "The picture at full size, cut as it shows on the board."
+                        frame != null -> "${frame.frameTitle()} and everything on it."
+                        else -> "Everything on the board."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

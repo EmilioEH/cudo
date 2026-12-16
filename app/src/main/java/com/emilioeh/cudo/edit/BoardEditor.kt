@@ -69,6 +69,8 @@ data class StitchAsk(
     val parts: List<StitchPart>,
     val fromPhone: Boolean = false,
     val replacing: List<String> = emptyList(),
+    /** Side by side instead of one under the next. */
+    val across: Boolean = false,
     val editing: String? = null,
 )
 
@@ -138,7 +140,7 @@ class BoardEditor(
     /** A short message for the screen to show, such as why nothing happened. The screen clears it. */
     var note by mutableStateOf<String?>(null)
 
-    /** What the export dialog is for: a frame's id, [EXPORT_BOARD] for the whole board, or null when it's closed. */
+    /** What the export dialog is for: a frame or photo id, [EXPORT_BOARD] for the whole board, or null when it's closed. */
     var exportTarget by mutableStateOf<String?>(null)
 
     private var lastCornerTap = 0L
@@ -837,47 +839,77 @@ class BoardEditor(
     val canStitchPicked: Boolean
         get() = picked.let { p -> p.size >= 2 && p.all { it.kind == ItemKind.Photo && !it.locked } }
 
-    /** Opens the stitch screen with the picked photos, top to bottom as they sit on the board. */
+    /**
+     * Opens the stitch screen with the picked photos, in the order they sit on the board. Photos
+     * side by side stitch across; otherwise down.
+     */
     fun stitchPicked() {
         if (!canStitchPicked) return
-        val ordered = StitchMath.order(picked)
-        // A photo that's already a stitch brings its own screenshots and trims.
+        val across = StitchMath.looksAcross(picked)
+        val ordered = StitchMath.order(picked, across)
+        // A photo that's already a stitch the same way brings its own screenshots and trims.
         val parts = ordered.flatMap { item ->
-            item.stitch.ifEmpty { listOf(StitchPart(item.src, item.crop.t, item.crop.b)) }
+            if (item.isStitch && item.stitchAcross == across) {
+                item.stitch
+            } else if (across) {
+                listOf(StitchPart(item.src, item.crop.l, item.crop.r))
+            } else {
+                listOf(StitchPart(item.src, item.crop.t, item.crop.b))
+            }
         }
-        stitchAsk = StitchAsk(parts, replacing = ordered.map { it.id })
+        stitchAsk = StitchAsk(parts, replacing = ordered.map { it.id }, across = across)
     }
 
     /** Opens the stitch screen to change the selected stitched photo. */
     fun editStitch() {
         val item = selected ?: return
         if (!item.isStitch || item.locked) return
-        stitchAsk = StitchAsk(item.stitch, editing = item.id)
+        stitchAsk = StitchAsk(item.stitch, editing = item.id, across = item.stitchAcross)
     }
 
     /**
      * Puts a finished stitch on the board, as one undo step. Changing a stitch keeps the photo's
-     * place, top edge and width. Stitching photos from the board puts it where the first one was
-     * and takes them off. A new one goes in the middle of the screen, as wide as a phone screen.
+     * place and its starting edge, and its width down or its height across. Stitching photos from
+     * the board puts it where the first one was and takes them off. A new one goes in the middle
+     * of the screen, about the size of a phone screen.
      */
-    fun finishStitch(photo: NewPhoto, ask: StitchAsk, parts: List<StitchPart>): Item? {
+    fun finishStitch(photo: NewPhoto, ask: StitchAsk, parts: List<StitchPart>, across: Boolean = ask.across): Item? {
         if (photo.width <= 0 || photo.height <= 0) return null
         val aspect = photo.height.toFloat() / photo.width
         val editing = ask.editing?.let { id -> items.firstOrNull { it.id == id } }
         if (editing != null) {
-            val top = editing.y - editing.h / 2
-            val h = editing.w * aspect
-            val changed = editing.copy(src = photo.src, stitch = parts, crop = Crop.FULL, h = h, y = top + h / 2)
+            val changed = if (across) {
+                val left = editing.x - editing.w / 2
+                val w = editing.h / aspect
+                editing.copy(src = photo.src, stitch = parts, stitchAcross = true, crop = Crop.FULL, w = w, x = left + w / 2)
+            } else {
+                val top = editing.y - editing.h / 2
+                val h = editing.w * aspect
+                editing.copy(src = photo.src, stitch = parts, stitchAcross = false, crop = Crop.FULL, h = h, y = top + h / 2)
+            }
             updateItem(editing.id) { changed }
             pick(editing.id)
             return changed
         }
         val replaced = items.filter { it.id in ask.replacing }
-        val first = replaced.minWithOrNull(compareBy({ it.y - it.h / 2 }, { it.x }))
-        val w = first?.w ?: Defaults.STITCH_WIDTH
-        val h = w * aspect
-        val x = first?.x ?: cam.centerX
-        val y = if (first != null) first.y - first.h / 2 + h / 2 else cam.centerY - min(h, height / (cam.zoom * density) * 0.4f) / 2 + h / 2
+        val first = StitchMath.order(replaced, across).firstOrNull()
+        val viewW = width / (cam.zoom * density)
+        val viewH = height / (cam.zoom * density)
+        val w: Float
+        val h: Float
+        val x: Float
+        val y: Float
+        if (across) {
+            h = first?.h ?: Defaults.STITCH_HEIGHT
+            w = h / aspect
+            x = if (first != null) first.x - first.w / 2 + w / 2 else cam.centerX - min(w, viewW * 0.4f) / 2 + w / 2
+            y = first?.y ?: cam.centerY
+        } else {
+            w = first?.w ?: Defaults.STITCH_WIDTH
+            h = w * aspect
+            x = first?.x ?: cam.centerX
+            y = if (first != null) first.y - first.h / 2 + h / 2 else cam.centerY - min(h, viewH * 0.4f) / 2 + h / 2
+        }
         val made = Item(
             id = newId(),
             kind = ItemKind.Photo,
@@ -888,6 +920,7 @@ class BoardEditor(
             color = Palette.defaultFor(ItemKind.Photo),
             src = photo.src,
             stitch = parts,
+            stitchAcross = across,
         )
         val gone = replaced.map { it.id }.toSet()
         change { list ->

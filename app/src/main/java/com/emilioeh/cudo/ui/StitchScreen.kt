@@ -3,7 +3,11 @@ package com.emilioeh.cudo.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -93,6 +97,8 @@ fun StitchScreen(
     adding: Int = 0,
     snackbar: SnackbarHostState? = null,
     editing: Boolean = false,
+    across: Boolean = false,
+    onAcross: (Boolean) -> Unit = {},
 ) {
     var preview by remember { mutableStateOf(false) }
     // Reading the version makes the screen draw again as pictures finish loading.
@@ -114,23 +120,39 @@ fun StitchScreen(
                     Button(onClick = onDone, enabled = parts.size >= 2 && !working && adding == 0) { Text("Done") }
                 }
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    FilterChip(
+                        selected = !across,
+                        onClick = { if (across) onAcross(false) },
+                        label = { Text("Down") },
+                        leadingIcon = { Icon(ToolIcons.StitchDown, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        enabled = !working,
+                    )
+                    FilterChip(
+                        selected = across,
+                        onClick = { if (!across) onAcross(true) },
+                        label = { Text("Side by side") },
+                        leadingIcon = { Icon(ToolIcons.StitchAcross, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        enabled = !working,
+                    )
+                    Box(Modifier.width(1.dp).height(24.dp).background(MaterialTheme.colorScheme.outlineVariant))
                     FilterChip(selected = !preview, onClick = { preview = false }, label = { Text("Trim") })
                     FilterChip(selected = preview, onClick = { preview = true }, label = { Text("Preview") })
-                    Text(
-                        when {
-                            parts.size < 2 -> "Add two or more screenshots."
-                            preview -> "This is how they'll join."
-                            else -> "Drag the bars to trim the parts that repeat."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f).padding(start = 4.dp),
-                    )
                 }
+                Text(
+                    when {
+                        parts.size < 2 -> "Add two or more screenshots."
+                        preview -> "This is how they'll join."
+                        across -> "Drag the bars to trim the sides that repeat."
+                        else -> "Drag the bars to trim the parts that repeat."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+                )
                 BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 // Small enough that a screenshot and the start of the next fit on screen together,
                 // so the join between them can be trimmed without scrolling back and forth.
@@ -141,7 +163,15 @@ fun StitchScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(if (preview) 0.dp else 20.dp),
                 ) {
-                    itemsIndexed(parts, key = { i, p -> "$i:${p.src}" }) { i, part ->
+                    if (preview && across) {
+                        item {
+                            val tall = minOf(maxHeight - 48.dp, 560.dp)
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                                for (part in parts) JoinedAcross(part, photos, tall)
+                            }
+                        }
+                    }
+                    if (!(preview && across)) itemsIndexed(parts, key = { i, p -> "$i:${p.src}" }) { i, part ->
                         Box(Modifier.width(if (preview) column else column + SIDE_WIDTH)) {
                             if (preview) {
                                 JoinedPart(part, photos)
@@ -151,6 +181,7 @@ fun StitchScreen(
                                     index = i,
                                     count = parts.size,
                                     photos = photos,
+                                    across = across,
                                     onPart = { changed -> onChange(parts.toMutableList().also { it[i] = changed }) },
                                     onMove = { by ->
                                         val to = i + by
@@ -208,6 +239,7 @@ private fun TrimPart(
     index: Int,
     count: Int,
     photos: PhotoSource?,
+    across: Boolean,
     onPart: (StitchPart) -> Unit,
     onMove: (Int) -> Unit,
     onRemove: () -> Unit,
@@ -239,38 +271,77 @@ private fun TrimPart(
                         drawRect(Color(0xFFE9ECEF))
                     }
                     val dim = Color.Black.copy(alpha = 0.55f)
-                    drawRect(dim, size = Size(size.width, size.height * part.top))
-                    drawRect(dim, topLeft = Offset(0f, size.height * part.bottom), size = Size(size.width, size.height * (1f - part.bottom)))
+                    if (across) {
+                        drawRect(dim, size = Size(size.width * part.start, size.height))
+                        drawRect(dim, topLeft = Offset(size.width * part.end, 0f), size = Size(size.width * (1f - part.end), size.height))
+                    } else {
+                        drawRect(dim, size = Size(size.width, size.height * part.start))
+                        drawRect(dim, topLeft = Offset(0f, size.height * part.end), size = Size(size.width, size.height * (1f - part.end)))
+                    }
                 }
             }
             val grip = 36.dp
             val gripPx = with(density) { grip.toPx() }
-            TrimBar(
-                label = "Trim top of screenshot ${index + 1}",
-                modifier = Modifier
-                    .offset { IntOffset(0, (heightPx * part.top - gripPx / 2).roundToInt()) }
-                    .height(grip)
-                    .fillMaxWidth()
-                    .pointerInput(heightPx) {
-                        detectVerticalDragGestures { change2, dy ->
-                            change2.consume()
-                            change(current.withTop(current.top + dy / heightPx))
-                        }
-                    },
-            )
-            TrimBar(
-                label = "Trim bottom of screenshot ${index + 1}",
-                modifier = Modifier
-                    .offset { IntOffset(0, (heightPx * part.bottom - gripPx / 2).roundToInt()) }
-                    .height(grip)
-                    .fillMaxWidth()
-                    .pointerInput(heightPx) {
-                        detectVerticalDragGestures { change2, dy ->
-                            change2.consume()
-                            change(current.withBottom(current.bottom + dy / heightPx))
-                        }
-                    },
-            )
+            val n = index + 1
+            if (across) {
+                TrimBar(
+                    label = "Trim left of screenshot $n",
+                    across = true,
+                    modifier = Modifier
+                        .offset { IntOffset((widthPx * part.start - gripPx / 2).roundToInt(), 0) }
+                        .width(grip)
+                        .height(height)
+                        .pointerInput(widthPx) {
+                            detectHorizontalDragGestures { c, dx ->
+                                c.consume()
+                                change(current.withStart(current.start + dx / widthPx))
+                            }
+                        },
+                )
+                TrimBar(
+                    label = "Trim right of screenshot $n",
+                    across = true,
+                    modifier = Modifier
+                        .offset { IntOffset((widthPx * part.end - gripPx / 2).roundToInt(), 0) }
+                        .width(grip)
+                        .height(height)
+                        .pointerInput(widthPx) {
+                            detectHorizontalDragGestures { c, dx ->
+                                c.consume()
+                                change(current.withEnd(current.end + dx / widthPx))
+                            }
+                        },
+                )
+            } else {
+                TrimBar(
+                    label = "Trim top of screenshot $n",
+                    across = false,
+                    modifier = Modifier
+                        .offset { IntOffset(0, (heightPx * part.start - gripPx / 2).roundToInt()) }
+                        .height(grip)
+                        .fillMaxWidth()
+                        .pointerInput(heightPx) {
+                            detectVerticalDragGestures { c, dy ->
+                                c.consume()
+                                change(current.withStart(current.start + dy / heightPx))
+                            }
+                        },
+                )
+                TrimBar(
+                    label = "Trim bottom of screenshot $n",
+                    across = false,
+                    modifier = Modifier
+                        .offset { IntOffset(0, (heightPx * part.end - gripPx / 2).roundToInt()) }
+                        .height(grip)
+                        .fillMaxWidth()
+                        .pointerInput(heightPx) {
+                            detectVerticalDragGestures { c, dy ->
+                                c.consume()
+                                change(current.withEnd(current.end + dy / heightPx))
+                            }
+                        },
+                )
+            }
         }
         Column(Modifier.width(SIDE_WIDTH).padding(start = 8.dp)) {
             Text(
@@ -286,22 +357,32 @@ private fun TrimPart(
     }
 }
 
-/** The handle across a screenshot where it's trimmed: a line with a grip in the middle. */
+/** The handle on a screenshot where it's trimmed: a line with a grip in the middle. */
 @Composable
-private fun TrimBar(label: String, modifier: Modifier) {
+private fun TrimBar(label: String, across: Boolean, modifier: Modifier) {
     val accent = MaterialTheme.colorScheme.primary
     Box(modifier.semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        Box(Modifier.fillMaxWidth().height(3.dp).background(accent))
-        Box(
-            Modifier
-                .size(width = 56.dp, height = 18.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(accent),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Box(Modifier.size(width = 22.dp, height = 2.dp).background(Color.White))
-                Box(Modifier.size(width = 22.dp, height = 2.dp).background(Color.White))
+        if (across) {
+            Box(Modifier.fillMaxHeight().width(3.dp).background(accent))
+            Box(
+                Modifier.size(width = 18.dp, height = 56.dp).clip(RoundedCornerShape(9.dp)).background(accent),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Box(Modifier.size(width = 2.dp, height = 22.dp).background(Color.White))
+                    Box(Modifier.size(width = 2.dp, height = 22.dp).background(Color.White))
+                }
+            }
+        } else {
+            Box(Modifier.fillMaxWidth().height(3.dp).background(accent))
+            Box(
+                Modifier.size(width = 56.dp, height = 18.dp).clip(RoundedCornerShape(9.dp)).background(accent),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Box(Modifier.size(width = 22.dp, height = 2.dp).background(Color.White))
+                    Box(Modifier.size(width = 22.dp, height = 2.dp).background(Color.White))
+                }
             }
         }
     }
@@ -331,8 +412,8 @@ private fun JoinedPart(part: StitchPart, photos: PhotoSource?) {
         val shown = with(density) { (widthPx * ratio * part.kept).toDp() }
         Canvas(Modifier.fillMaxWidth().height(shown)) {
             if (image != null) {
-                val top = (image.height * part.top).roundToInt()
-                val bottom = (image.height * part.bottom).roundToInt().coerceAtLeast(top + 1)
+                val top = (image.height * part.start).roundToInt()
+                val bottom = (image.height * part.end).roundToInt().coerceAtLeast(top + 1)
                 drawImage(
                     image,
                     srcOffset = IntOffset(0, top),
@@ -343,6 +424,32 @@ private fun JoinedPart(part: StitchPart, photos: PhotoSource?) {
             } else {
                 drawRect(Color(0xFFE9ECEF))
             }
+        }
+    }
+}
+
+/** Only the kept part of a screenshot, [tall] high, for stitches that run side by side. */
+@Composable
+private fun JoinedAcross(part: StitchPart, photos: PhotoSource?, tall: Dp) {
+    val density = LocalDensity.current
+    val tallPx = with(density) { tall.toPx() }
+    val loaded = photos?.bitmap(part.src, tallPx.roundToInt())
+    val ratio = loaded?.let { it.height.toFloat() / it.width.coerceAtLeast(1) } ?: GUESS_RATIO
+    val wide = with(density) { (tallPx / ratio * part.kept).toDp() }
+    Canvas(Modifier.width(wide).height(tall)) {
+        val image = loaded
+        if (image != null) {
+            val left = (image.width * part.start).roundToInt()
+            val right = (image.width * part.end).roundToInt().coerceAtLeast(left + 1)
+            drawImage(
+                image,
+                srcOffset = IntOffset(left, 0),
+                srcSize = IntSize(right - left, image.height),
+                dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                filterQuality = FilterQuality.Medium,
+            )
+        } else {
+            drawRect(Color(0xFFE9ECEF))
         }
     }
 }
