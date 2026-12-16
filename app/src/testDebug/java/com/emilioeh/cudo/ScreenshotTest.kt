@@ -457,7 +457,7 @@ class ScreenshotTest {
         stitchScreen()
         compose.onNodeWithText("Side by side").performClick()
         compose.onNodeWithContentDescription("Trim right of screenshot 1").assertExists()
-        compose.onNodeWithText("Drag the bars to trim the sides that repeat.").assertExists()
+        compose.onNodeWithText("Drag the bars to trim the sides that repeat. Tap a screenshot to crop it.").assertExists()
         shot("54-stitch-across-cover")
     }
     @Config(qualifiers = COVER) @Test fun stitchAcrossPreviewCover() {
