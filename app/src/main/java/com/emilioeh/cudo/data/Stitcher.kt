@@ -59,7 +59,7 @@ object Stitcher {
             val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
             var at = 0
             parts.forEachIndexed { i, part ->
-                val other = if (across) sizes[i].second else sizes[i].first
+                val other = ((if (across) sizes[i].second else sizes[i].first) * part.crossKept).toInt()
                 // Shrink while reading when the picture is much bigger than the result.
                 var sample = 1
                 while (other / (sample * 2) >= side) sample *= 2
@@ -69,10 +69,13 @@ object Stitcher {
                     val along = if (across) picture.width else picture.height
                     val from0 = (part.start * along).roundToInt()
                     val from1 = (part.end * along).roundToInt().coerceAtLeast(from0 + 1)
+                    val wide = if (across) picture.height else picture.width
+                    val cross0 = (part.crossStart * wide).roundToInt()
+                    val cross1 = (part.crossEnd * wide).roundToInt().coerceAtLeast(cross0 + 1)
                     if (across) {
-                        canvas.drawBitmap(picture, Rect(from0, 0, from1, picture.height), Rect(at, 0, at + lengths[i], side), paint)
+                        canvas.drawBitmap(picture, Rect(from0, cross0, from1, cross1), Rect(at, 0, at + lengths[i], side), paint)
                     } else {
-                        canvas.drawBitmap(picture, Rect(0, from0, picture.width, from1), Rect(0, at, side, at + lengths[i]), paint)
+                        canvas.drawBitmap(picture, Rect(cross0, from0, cross1, from1), Rect(0, at, side, at + lengths[i]), paint)
                     }
                 } finally {
                     picture.recycle()

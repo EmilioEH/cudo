@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performScrollTo
@@ -468,6 +469,19 @@ class ScreenshotTest {
         compose.onNodeWithContentDescription("Turn screenshot 1").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Turn screenshot 1").assertExists()
         shot("58-stitch-turned-cover")
+    }
+    @Config(qualifiers = COVER) @Test fun stitchCropCover() {
+        stitchScreen()
+        compose.onNodeWithContentDescription("Crop screenshot 2").performScrollTo().performClick()
+        compose.onNodeWithText("Reset").assertExists()
+        compose.onNodeWithContentDescription("Crop box").performTouchInput {
+            swipe(androidx.compose.ui.geometry.Offset(2f, 2f), androidx.compose.ui.geometry.Offset(width * 0.2f, height * 0.15f))
+        }
+        shot("59-stitch-crop-cover")
+        // The crop's Done sits over the stitch screen's own.
+        compose.onAllNodesWithText("Done")[1].performClick()
+        compose.onNodeWithText("Reset").assertDoesNotExist()
+        shot("60-stitch-after-crop-cover")
     }
     @Config(qualifiers = INNER) @Test fun stitchAcrossInner() {
         stitchScreen(across = true)

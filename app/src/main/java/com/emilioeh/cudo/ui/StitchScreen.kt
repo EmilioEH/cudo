@@ -3,6 +3,11 @@ package com.emilioeh.cudo.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -105,6 +110,9 @@ fun StitchScreen(
     onAcross: (Boolean) -> Unit = {},
 ) {
     var preview by remember { mutableStateOf(false) }
+    // The screenshot open full screen for cropping by hand, if any.
+    var cropping by remember { mutableStateOf<Int?>(null) }
+    BackHandler(enabled = cropping != null) { cropping = null }
     // Reading the version makes the screen draw again as pictures finish loading.
     photos?.version
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -150,8 +158,8 @@ fun StitchScreen(
                     when {
                         parts.size < 2 -> "Add two or more screenshots."
                         preview -> "This is how they'll join."
-                        across -> "Drag the bars to trim the sides that repeat."
-                        else -> "Drag the bars to trim the parts that repeat."
+                        across -> "Drag the bars to trim the sides that repeat. Tap a screenshot to crop it."
+                        else -> "Drag the bars to trim the parts that repeat. Tap a screenshot to crop it."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -194,6 +202,7 @@ fun StitchScreen(
                                         }
                                     },
                                     onRemove = { onChange(parts.toMutableList().also { it.removeAt(i) }) },
+                                    onOpen = { cropping = i },
                                 )
                             }
                         }
@@ -209,6 +218,20 @@ fun StitchScreen(
                     }
                 }
                 }
+            }
+            val open = cropping
+            if (open != null && open in parts.indices) {
+                CropPart(
+                    part = parts[open],
+                    index = open,
+                    photos = photos,
+                    across = across,
+                    onCancel = { cropping = null },
+                    onDone = { changed ->
+                        onChange(parts.toMutableList().also { it[open] = changed })
+                        cropping = null
+                    },
+                )
             }
             if (working) {
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
@@ -264,6 +287,7 @@ private fun TrimPart(
     onPart: (StitchPart) -> Unit,
     onMove: (Int) -> Unit,
     onRemove: () -> Unit,
+    onOpen: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth()) {
         BoxWithConstraints(Modifier.weight(1f)) {
@@ -279,7 +303,9 @@ private fun TrimPart(
                     .fillMaxWidth()
                     .height(height)
                     .clip(RoundedCornerShape(6.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp)),
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))
+                    .clickable(onClickLabel = "Crop") { onOpen() }
+                    .semantics { contentDescription = "Crop screenshot ${index + 1}" },
             ) {
                 Canvas(Modifier.fillMaxSize()) {
                     if (image != null) {
@@ -291,14 +317,7 @@ private fun TrimPart(
                     } else {
                         drawRect(Color(0xFFE9ECEF))
                     }
-                    val dim = Color.Black.copy(alpha = 0.55f)
-                    if (across) {
-                        drawRect(dim, size = Size(size.width * part.start, size.height))
-                        drawRect(dim, topLeft = Offset(size.width * part.end, 0f), size = Size(size.width * (1f - part.end), size.height))
-                    } else {
-                        drawRect(dim, size = Size(size.width, size.height * part.start))
-                        drawRect(dim, topLeft = Offset(0f, size.height * part.end), size = Size(size.width, size.height * (1f - part.end)))
-                    }
+                    dimOutside(part.box(across))
                 }
             }
             val grip = 36.dp
@@ -436,15 +455,17 @@ private fun JoinedPart(part: StitchPart, photos: PhotoSource?) {
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.toPx() }
         val (image, ratio) = picture(part, photos, widthPx)
-        val shown = with(density) { (widthPx * ratio * part.kept).toDp() }
+        val shown = with(density) { (widthPx * ratio * part.kept / part.crossKept).toDp() }
         Canvas(Modifier.fillMaxWidth().height(shown)) {
             if (image != null) {
                 val top = (image.height * part.start).roundToInt()
                 val bottom = (image.height * part.end).roundToInt().coerceAtLeast(top + 1)
+                val left = (image.width * part.crossStart).roundToInt()
+                val right = (image.width * part.crossEnd).roundToInt().coerceAtLeast(left + 1)
                 drawImage(
                     image,
-                    srcOffset = IntOffset(0, top),
-                    srcSize = IntSize(image.width, bottom - top),
+                    srcOffset = IntOffset(left, top),
+                    srcSize = IntSize(right - left, bottom - top),
                     dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
                     filterQuality = FilterQuality.Medium,
                 )
@@ -463,16 +484,18 @@ private fun JoinedAcross(part: StitchPart, photos: PhotoSource?, tall: Dp) {
     val raw = photos?.bitmap(part.src, tallPx.roundToInt())
     val ratio = raw?.let { facingRatio(it, part.turns) } ?: GUESS_RATIO
     val loaded = turnedImage(raw, part.turns)
-    val wide = with(density) { (tallPx / ratio * part.kept).toDp() }
+    val wide = with(density) { (tallPx / ratio * part.kept / part.crossKept).toDp() }
     Canvas(Modifier.width(wide).height(tall)) {
         val image = loaded
         if (image != null) {
             val left = (image.width * part.start).roundToInt()
             val right = (image.width * part.end).roundToInt().coerceAtLeast(left + 1)
+            val top = (image.height * part.crossStart).roundToInt()
+            val bottom = (image.height * part.crossEnd).roundToInt().coerceAtLeast(top + 1)
             drawImage(
                 image,
-                srcOffset = IntOffset(left, 0),
-                srcSize = IntSize(right - left, image.height),
+                srcOffset = IntOffset(left, top),
+                srcSize = IntSize(right - left, bottom - top),
                 dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
                 filterQuality = FilterQuality.Medium,
             )
@@ -480,4 +503,161 @@ private fun JoinedAcross(part: StitchPart, photos: PhotoSource?, tall: Dp) {
             drawRect(Color(0xFFE9ECEF))
         }
     }
+}
+
+/** Dims everything outside the kept [box] (left, top, right, bottom fractions). */
+private fun DrawScope.dimOutside(box: List<Float>, dim: Color = Color.Black.copy(alpha = 0.55f)) {
+    val (l, t, r, b) = box
+    val w = size.width
+    val h = size.height
+    drawRect(dim, size = Size(w, h * t))
+    drawRect(dim, topLeft = Offset(0f, h * b), size = Size(w, h * (1f - b)))
+    drawRect(dim, topLeft = Offset(0f, h * t), size = Size(w * l, h * (b - t)))
+    drawRect(dim, topLeft = Offset(w * r, h * t), size = Size(w * (1f - r), h * (b - t)))
+}
+
+/** Which part of the crop box a drag holds: a corner, a side, or the whole box. */
+private enum class Grip { TopLeft, TopRight, BottomLeft, BottomRight, Left, Top, Right, Bottom, Whole }
+
+/**
+ * One screenshot full screen, to crop it by hand: drag a corner or side of the box, or the box
+ * itself to move it. Done keeps the crop; Cancel leaves the screenshot as it was.
+ */
+@Composable
+private fun CropPart(
+    part: StitchPart,
+    index: Int,
+    photos: PhotoSource?,
+    across: Boolean,
+    onCancel: () -> Unit,
+    onDone: (StitchPart) -> Unit,
+) {
+    var box by remember(part) { mutableStateOf(part.box(across)) }
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = onCancel) { Text("Cancel") }
+                Text(
+                    "Crop screenshot ${index + 1}",
+                    style = MaterialTheme.typography.titleLarge,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(onClick = { onDone(part.withBox(across, box[0], box[1], box[2], box[3])) }) { Text("Done") }
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Drag a corner or side to crop. Drag inside to move the box.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { box = listOf(0f, 0f, 1f, 1f) }) { Text("Reset") }
+            }
+            BoxWithConstraints(
+                Modifier.fillMaxWidth().weight(1f).padding(24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                val density = LocalDensity.current
+                val roomW = with(density) { maxWidth.toPx() }
+                val roomH = with(density) { maxHeight.toPx() }
+                val (image, ratio) = picture(part, photos, roomW)
+                // As big as fits, keeping the screenshot's shape.
+                val fitW = minOf(roomW, roomH / ratio)
+                val fitH = fitW * ratio
+                val reach = with(density) { 28.dp.toPx() }
+                val accent = MaterialTheme.colorScheme.primary
+                Box(
+                    Modifier
+                        .size(with(density) { fitW.toDp() }, with(density) { fitH.toDp() })
+                        .semantics { contentDescription = "Crop box" }
+                        .pointerInput(fitW, fitH) {
+                            var grip = Grip.Whole
+                            detectDragGestures(
+                                onDragStart = { at -> grip = gripAt(box, at, fitW, fitH, reach) },
+                            ) { change, drag ->
+                                change.consume()
+                                box = dragBox(box, grip, drag.x / fitW, drag.y / fitH)
+                            }
+                        },
+                ) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        if (image != null) {
+                            drawImage(
+                                image,
+                                dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                                filterQuality = FilterQuality.Medium,
+                            )
+                        } else {
+                            drawRect(Color(0xFFE9ECEF))
+                        }
+                        dimOutside(box)
+                        val (l, t, r, b) = box
+                        val tl = Offset(size.width * l, size.height * t)
+                        val br = Offset(size.width * r, size.height * b)
+                        drawRect(accent, topLeft = tl, size = Size(br.x - tl.x, br.y - tl.y), style = Stroke(3.dp.toPx()))
+                        val dot = 9.dp.toPx()
+                        for (p in listOf(tl, Offset(br.x, tl.y), Offset(tl.x, br.y), br)) {
+                            drawCircle(Color.White, radius = dot, center = p)
+                            drawCircle(accent, radius = dot, center = p, style = Stroke(3.dp.toPx()))
+                        }
+                        val mid = 6.dp.toPx()
+                        for (p in listOf(
+                            Offset((tl.x + br.x) / 2, tl.y), Offset((tl.x + br.x) / 2, br.y),
+                            Offset(tl.x, (tl.y + br.y) / 2), Offset(br.x, (tl.y + br.y) / 2),
+                        )) {
+                            drawCircle(accent, radius = mid, center = p)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The grip nearest [at] within [reach] pixels, else the whole box. */
+private fun gripAt(box: List<Float>, at: Offset, w: Float, h: Float, reach: Float): Grip {
+    val (l, t, r, b) = box
+    val x0 = l * w
+    val x1 = r * w
+    val y0 = t * h
+    val y1 = b * h
+    fun near(x: Float, y: Float) = (at - Offset(x, y)).getDistance() <= reach * 1.3f
+    return when {
+        near(x0, y0) -> Grip.TopLeft
+        near(x1, y0) -> Grip.TopRight
+        near(x0, y1) -> Grip.BottomLeft
+        near(x1, y1) -> Grip.BottomRight
+        kotlin.math.abs(at.x - x0) <= reach && at.y in y0..y1 -> Grip.Left
+        kotlin.math.abs(at.x - x1) <= reach && at.y in y0..y1 -> Grip.Right
+        kotlin.math.abs(at.y - y0) <= reach && at.x in x0..x1 -> Grip.Top
+        kotlin.math.abs(at.y - y1) <= reach && at.x in x0..x1 -> Grip.Bottom
+        else -> Grip.Whole
+    }
+}
+
+/** The box after its [grip] moves by [dx], [dy] (fractions of the picture), keeping some of it. */
+private fun dragBox(box: List<Float>, grip: Grip, dx: Float, dy: Float): List<Float> {
+    val keep = StitchPart.MIN_KEEP
+    var (l, t, r, b) = box
+    when (grip) {
+        Grip.Whole -> {
+            val mx = dx.coerceIn(-l, 1f - r)
+            val my = dy.coerceIn(-t, 1f - b)
+            return listOf(l + mx, t + my, r + mx, b + my)
+        }
+        else -> {
+            if (grip in setOf(Grip.TopLeft, Grip.BottomLeft, Grip.Left)) l = (l + dx).coerceIn(0f, r - keep)
+            if (grip in setOf(Grip.TopRight, Grip.BottomRight, Grip.Right)) r = (r + dx).coerceIn(l + keep, 1f)
+            if (grip in setOf(Grip.TopLeft, Grip.TopRight, Grip.Top)) t = (t + dy).coerceIn(0f, b - keep)
+            if (grip in setOf(Grip.BottomLeft, Grip.BottomRight, Grip.Bottom)) b = (b + dy).coerceIn(t + keep, 1f)
+        }
+    }
+    return listOf(l, t, r, b)
 }

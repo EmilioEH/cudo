@@ -857,7 +857,7 @@ class BoardEditor(
                 // A photo turned on the board keeps facing the way it shows there.
                 listOf(StitchPart(item.src, turns = turns))
             } else {
-                listOf(StitchPart(item.src, item.crop.t, item.crop.b))
+                listOf(StitchPart(item.src, item.crop.t, item.crop.b, crossStart = item.crop.l, crossEnd = item.crop.r))
             }
         }
         stitchAsk = StitchAsk(parts, replacing = ordered.map { it.id }, across = across)

@@ -67,6 +67,28 @@ class StitchTest {
         assertTrue(StitchMath.lengths(parts, sizes, tall, across = true).sum().toLong() * tall <= 10_000_000L)
     }
 
+    @Test fun aCropAcrossTheStitchNarrowsThatScreenshotBeforeItsScaled() {
+        // Down: the second screenshot keeps half its width, so it's scaled up to fill the width.
+        val parts = listOf(StitchPart("a"), StitchPart("b", crossStart = 0.25f, crossEnd = 0.75f))
+        val sizes = listOf(1000 to 2000, 1000 to 2000)
+        assertEquals(1000, StitchMath.side(parts, sizes, Long.MAX_VALUE))
+        assertEquals(listOf(2000, 4000), StitchMath.lengths(parts, sizes, 1000))
+    }
+
+    @Test fun aBoxIsTheTrimsSeenAsLeftTopRightBottom() {
+        val down = StitchPart("a").withBox(false, 0.1f, 0.2f, 0.9f, 0.8f)
+        assertEquals(0.2f, down.start, 0.0001f)
+        assertEquals(0.8f, down.end, 0.0001f)
+        assertEquals(0.1f, down.crossStart, 0.0001f)
+        assertEquals(listOf(0.1f, 0.2f, 0.9f, 0.8f), down.box(false))
+        val side = StitchPart("a").withBox(true, 0.1f, 0.2f, 0.9f, 0.8f)
+        assertEquals(0.1f, side.start, 0.0001f)
+        assertEquals(0.2f, side.crossStart, 0.0001f)
+        assertEquals(listOf(0.1f, 0.2f, 0.9f, 0.8f), side.box(true))
+        assertEquals(StitchPart("a"), side.untrimmed())
+        assertEquals(1f, side.turnedOnce().crossEnd, 0.0001f)
+    }
+
     @Test fun pickedPhotosStitchTopToBottomKeepingTheirCrops() {
         val e = editor(listOf(photo("low", 0f, 400f), photo("high", 50f, 0f, Crop(t = 0.1f, b = 0.9f))))
         e.pickAll(listOf("low", "high"))

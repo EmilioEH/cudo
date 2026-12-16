@@ -15,11 +15,23 @@ data class StitchPart(
     val end: Float = 1f,
     /** Quarter turns clockwise, so a screenshot can be stitched the way it should face. */
     val turns: Int = 0,
+    /** How much is kept across the stitch: its left to right down, its top to bottom across. */
+    val crossStart: Float = 0f,
+    val crossEnd: Float = 1f,
 ) {
     val kept get() = end - start
+    val crossKept get() = crossEnd - crossStart
+
+    /** What's kept as left, top, right, bottom fractions of the (turned) picture. */
+    fun box(across: Boolean): List<Float> =
+        if (across) listOf(start, crossStart, end, crossEnd) else listOf(crossStart, start, crossEnd, end)
+
+    /** Keeps the box [l], [t], [r], [b] of the (turned) picture. */
+    fun withBox(across: Boolean, l: Float, t: Float, r: Float, b: Float): StitchPart =
+        if (across) copy(start = l, end = r, crossStart = t, crossEnd = b) else copy(crossStart = l, crossEnd = r, start = t, end = b)
 
     /** Turned another quarter clockwise. Trims start over, since the sides have moved. */
-    fun turnedOnce() = copy(turns = (turns + 1) % 4, start = 0f, end = 1f)
+    fun turnedOnce() = copy(turns = (turns + 1) % 4, start = 0f, end = 1f, crossStart = 0f, crossEnd = 1f)
 
     /** A picture [w] by [h] as this part faces it: sideways turns swap the sides. */
     fun facing(w: Int, h: Int) = if (turns % 2 == 1) h to w else w to h
@@ -31,7 +43,7 @@ data class StitchPart(
     fun withEnd(e: Float) = copy(end = e.coerceIn(start + MIN_KEEP, 1f))
 
     /** No trims. */
-    fun untrimmed() = copy(start = 0f, end = 1f)
+    fun untrimmed() = copy(start = 0f, end = 1f, crossStart = 0f, crossEnd = 1f)
 
     companion object {
         const val MIN_KEEP = 0.05f
@@ -51,8 +63,8 @@ object StitchMath {
     fun lengths(parts: List<StitchPart>, sizes: List<Pair<Int, Int>>, side: Int, across: Boolean = false): List<Int> =
         parts.zip(sizes) { p, (w, h) ->
             val along = if (across) w else h
-            val other = if (across) h else w
-            val scaled = along.toDouble() * side / other.coerceAtLeast(1)
+            val other = (if (across) h else w) * p.crossKept.toDouble()
+            val scaled = along.toDouble() * side / other.coerceAtLeast(1.0)
             (scaled * p.kept).toInt().coerceAtLeast(1)
         }
 
@@ -61,7 +73,8 @@ object StitchMath {
      * biggest screenshot's, but smaller if the whole thing would be more than [maxPixels] pixels.
      */
     fun side(parts: List<StitchPart>, sizes: List<Pair<Int, Int>>, maxPixels: Long, across: Boolean = false): Int {
-        var side = sizes.maxOfOrNull { if (across) it.second else it.first }?.coerceAtLeast(1) ?: 1
+        var side = parts.zip(sizes) { p, s -> ((if (across) s.second else s.first) * p.crossKept).toInt() }
+            .maxOrNull()?.coerceAtLeast(1) ?: 1
         while (side > 64) {
             val total = lengths(parts, sizes, side, across).sum().toLong() * side
             if (total <= maxPixels) break
