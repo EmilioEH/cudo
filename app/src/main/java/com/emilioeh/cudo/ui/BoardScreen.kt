@@ -301,6 +301,7 @@ fun BoardScreen(
                                 vertical = true,
                                 current = current,
                                 onTool = onTool,
+                                editor = editor,
                                 modifier = Modifier.align(Alignment.CenterStart).padding(12.dp),
                             )
                         } else {
@@ -357,6 +358,7 @@ fun BoardScreen(
                             vertical = false,
                             current = current,
                             onTool = onTool,
+                            editor = editor,
                             modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
                         )
                     }
@@ -593,23 +595,78 @@ private fun TopBar(
 }
 
 @Composable
-private fun ToolBar(vertical: Boolean, current: Tool, onTool: (Tool) -> Unit, modifier: Modifier = Modifier) {
+private fun ToolBar(vertical: Boolean, current: Tool, onTool: (Tool) -> Unit, editor: BoardEditor, modifier: Modifier = Modifier) {
+    val button: @Composable (Tool) -> Unit = { tool ->
+        if (tool == Tool.Select) {
+            PointerButton(editor, on = current == Tool.Select) { onTool(Tool.Select) }
+        } else {
+            ToolButton(tool, tool == current) { onTool(tool) }
+        }
+    }
     Chrome(modifier, shape = RoundedCornerShape(22.dp)) {
         if (vertical) {
             Column(
                 Modifier.verticalScroll(rememberScrollState()).padding(5.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Tool.entries.forEach { ToolButton(it, it == current) { onTool(it) } }
+                Tool.entries.forEach { button(it) }
             }
         } else {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(4.dp),
             ) {
-                Tool.entries.forEach { ToolButton(it, it == current) { onTool(it) } }
+                Tool.entries.forEach { button(it) }
             }
         }
     }
+}
+
+/**
+ * The pointer: shows Move or Select, whichever is in use, and opens a menu to switch.
+ * Move drags the board with one finger; Select draws a box to pick several items.
+ */
+@Composable
+private fun PointerButton(editor: BoardEditor, on: Boolean, onPick: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val move = editor.panMode
+    Box {
+        LabeledButton(
+            if (move) ToolIcons.Move else ToolIcons.Select,
+            if (move) "Move" else "Select",
+            { open = true },
+            on = on,
+            description = if (move) "Move. Tap to switch" else "Select. Tap to switch",
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            fun choose(pan: Boolean) {
+                editor.panMode = pan
+                onPick()
+                open = false
+            }
+            PointerRow(ToolIcons.Move, "Move", "One finger moves the board", chosen = move) { choose(true) }
+            PointerRow(ToolIcons.Select, "Select", "One finger draws a box to pick items", chosen = !move) { choose(false) }
+        }
+    }
+}
+
+@Composable
+private fun PointerRow(icon: ImageVector, label: String, note: String, chosen: Boolean, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = {
+            Column {
+                Text(label, style = MaterialTheme.typography.bodyLarge)
+                Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp)) },
+        trailingIcon = if (chosen) {
+            { Icon(Icons.Filled.Check, contentDescription = "In use", tint = MaterialTheme.colorScheme.primary) }
+        } else {
+            null
+        },
+        onClick = onClick,
+        modifier = Modifier.semantics { selected = chosen },
+    )
 }
 
 @Composable
@@ -958,8 +1015,13 @@ private fun SidePanel(
                     )
                 } else if (selected == null) {
                     Text(
-                        "Nothing selected. Tap an item to change it, or drag across empty space to pick several. " +
-                            "Long press picks up a locked item.",
+                        if (editor.panMode) {
+                            "Nothing selected. Tap an item to change it. Dragging empty space moves the board. " +
+                                "To pick several, tap the Move button and choose Select. Long press picks up a locked item."
+                        } else {
+                            "Nothing selected. Tap an item to change it, or drag across empty space to pick several. " +
+                                "Long press picks up a locked item."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

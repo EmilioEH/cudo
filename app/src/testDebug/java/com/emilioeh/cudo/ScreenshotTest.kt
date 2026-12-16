@@ -222,4 +222,18 @@ class ScreenshotTest {
         compose.waitForIdle()
         shot("27-select-more-cover")
     }
+    @Config(qualifiers = COVER) @Test fun pointerMenuCover() {
+        board(items = notes)
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Select. Tap to switch").performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("One finger moves the board").assertExists()
+        compose.onNodeWithText("One finger draws a box to pick items").assertExists()
+        compose.onNodeWithText("One finger moves the board").performClick()
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Move. Tap to switch").assertExists()
+        shot("28-move-mode-cover")
+    }
 }

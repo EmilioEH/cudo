@@ -69,6 +69,9 @@ class BoardEditor(
     /** Select more: taps add or remove items instead of picking just one. Goes off when nothing is picked. */
     var addMode by mutableStateOf(false)
 
+    /** Move: one finger on empty board moves the board instead of drawing a selection box. */
+    var panMode by mutableStateOf(false)
+
     /** The selection box being drawn, in board units: left, top, right, bottom. */
     var selectBox by mutableStateOf<FloatArray?>(null)
         private set
@@ -260,7 +263,7 @@ class BoardEditor(
                     if (addMode) setPicked(selectedIds + it.id) else pick(it.id)
                 }
                 Drag.Move(it.id, wx, wy)
-            } ?: Drag.SelectBox(wx, wy)
+            } ?: if (panMode) Drag.Pan else Drag.SelectBox(wx, wy)
         }
     }
 

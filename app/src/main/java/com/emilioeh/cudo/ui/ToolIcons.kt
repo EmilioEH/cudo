@@ -214,4 +214,15 @@ object ToolIcons {
     val AlignItemsBottom = icon("AlignItemsBottom") { line(1.8f) { moveTo(3f, 20f); lineTo(21f, 20f); rect(6f, 5f, 10f, 17f); rect(14f, 10f, 18f, 17f) } }
     val SpaceAcross = icon("SpaceAcross") { line(1.8f) { moveTo(3.5f, 4f); lineTo(3.5f, 20f); moveTo(20.5f, 4f); lineTo(20.5f, 20f); rect(9f, 7f, 15f, 17f) } }
     val SpaceDown = icon("SpaceDown") { line(1.8f) { moveTo(4f, 3.5f); lineTo(20f, 3.5f); moveTo(4f, 20.5f); lineTo(20f, 20.5f); rect(7f, 9f, 17f, 15f) } }
+
+    /** Arrows four ways, for the Move pointer. */
+    val Move = icon("Move") {
+        line {
+            moveTo(12f, 3f); lineTo(12f, 21f); moveTo(3f, 12f); lineTo(21f, 12f)
+            moveTo(9f, 6f); lineTo(12f, 3f); lineTo(15f, 6f)
+            moveTo(9f, 18f); lineTo(12f, 21f); lineTo(15f, 18f)
+            moveTo(6f, 9f); lineTo(3f, 12f); lineTo(6f, 15f)
+            moveTo(18f, 9f); lineTo(21f, 12f); lineTo(18f, 15f)
+        }
+    }
 }

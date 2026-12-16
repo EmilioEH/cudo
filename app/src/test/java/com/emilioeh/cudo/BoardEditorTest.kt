@@ -91,6 +91,32 @@ class BoardEditorTest {
         assertEquals("a", e.selectedId)
     }
 
+    @Test fun moveModeDragsTheBoardOnEmptySpaceAndStillMovesItems() {
+        val note = Item("a", ItemKind.Sticky, 0f, 0f, 100f, 100f)
+        val e = editor(listOf(note))
+        assertFalse(e.panMode) // Select is the default
+        e.panMode = true
+        e.dragStart(e.sx(500f), e.sy(500f))
+        e.dragTo(e.sx(500f) + 200f, e.sy(500f), 200f, 0f)
+        assertNull(e.selectBox)
+        e.dragEnd()
+        assertTrue(kotlin.math.abs(e.camera.value.centerX) > 1f)
+        assertTrue(e.selectedIds.isEmpty())
+        assertEquals(0f, e.items.single().x, 0.01f)
+        // Dragging an item still moves it.
+        e.dragStart(e.sx(50f), e.sy(50f))
+        e.dragTo(e.sx(50f) + 40f, e.sy(50f), 40f, 0f)
+        e.dragEnd()
+        assertEquals("a", e.selectedId)
+        assertTrue(e.items.single().x > 1f)
+        // Back to Select: empty space draws the box again.
+        e.panMode = false
+        e.dragStart(e.sx(800f), e.sy(800f))
+        e.dragTo(e.sx(800f) + 50f, e.sy(800f) + 50f, 50f, 50f)
+        assertTrue(e.selectBox != null)
+        e.dragEnd()
+    }
+
     @Test fun aSelectionBoxPicksWholeItemsInsideIt() {
         val a = Item("a", ItemKind.Sticky, 0f, 0f, 100f, 100f)
         val b = Item("b", ItemKind.Sticky, 200f, 0f, 100f, 100f)
