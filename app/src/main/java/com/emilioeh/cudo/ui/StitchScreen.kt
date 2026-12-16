@@ -128,14 +128,18 @@ fun StitchScreen(
                         modifier = Modifier.weight(1f).padding(start = 4.dp),
                     )
                 }
+                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                // Small enough that a screenshot and the start of the next fit on screen together,
+                // so the join between them can be trimmed without scrolling back and forth.
+                val column = minOf(COLUMN_WIDTH, maxWidth - 32.dp, maxHeight * 0.4f)
                 LazyColumn(
-                    Modifier.fillMaxWidth().weight(1f),
+                    Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(if (preview) 0.dp else 20.dp),
                 ) {
                     itemsIndexed(parts, key = { i, p -> "$i:${p.src}" }) { i, part ->
-                        Box(Modifier.widthIn(max = COLUMN_WIDTH).fillMaxWidth()) {
+                        Box(Modifier.width(column)) {
                             if (preview) {
                                 JoinedPart(part, photos)
                             } else {
@@ -165,6 +169,7 @@ fun StitchScreen(
                             }
                         }
                     }
+                }
                 }
             }
             if (working) {
