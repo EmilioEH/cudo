@@ -40,6 +40,8 @@ sealed interface Drag {
     data class Move(val id: String, val lastX: Float, val lastY: Float, val carry: Set<String> = emptySet()) : Drag
     data class Resize(val id: String, val sx: Int, val sy: Int) : Drag
     data class Rotate(val id: String) : Drag
+    /** Sizes a picked group by its corner ([sx], [sy]), from the items and their [box] as they were. */
+    data class GroupResize(val sx: Int, val sy: Int, val start: List<Item>, val box: FloatArray) : Drag
     data class DrawBox(val id: String, val startX: Float, val startY: Float) : Drag
     /** Draws a new line from where the finger went down. */
     data class DrawLine(val id: String, val startX: Float, val startY: Float) : Drag
@@ -249,12 +251,58 @@ class BoardEditor(
 
     private fun pick(id: String?) = setPicked(setOfNotNull(id))
 
-    private fun setPicked(ids: Set<String>) {
-        selectedIds = ids
+    /** Picks [ids], and the rest of any group one of them belongs to, unless [whole] is false. */
+    private fun setPicked(ids: Set<String>, whole: Boolean = true) {
+        selectedIds = if (whole) withGroups(ids) else ids
         if (ids.isEmpty()) addMode = false
     }
 
-    private fun togglePicked(id: String) = setPicked(if (id in selectedIds) selectedIds - id else selectedIds + id)
+    private fun withGroups(ids: Set<String>): Set<String> {
+        val groups = items.filter { it.id in ids && it.group.isNotEmpty() }.mapTo(HashSet()) { it.group }
+        if (groups.isEmpty()) return ids
+        return ids + items.filter { it.group in groups }.map { it.id }
+    }
+
+    /** Adds or takes away an item, with the rest of its group. */
+    private fun togglePicked(id: String) {
+        val all = withGroups(setOf(id))
+        setPicked(if (id in selectedIds) selectedIds - all else selectedIds + all)
+    }
+
+    /** The group that is picked, when the picked items are exactly one whole group. */
+    val pickedGroup: String?
+        get() {
+            val ids = selectedIds
+            if (ids.size < 2) return null
+            val g = items.firstOrNull { it.id in ids }?.group ?: return null
+            if (g.isEmpty()) return null
+            val members = items.filter { it.group == g }.mapTo(HashSet()) { it.id }
+            return if (members == ids) g else null
+        }
+
+    /** True when two or more items are picked and they aren't already one group. */
+    val canGroup: Boolean get() = selectedIds.size >= 2 && pickedGroup == null
+
+    /** True when any picked item is in a group. */
+    val canUngroup: Boolean get() = items.any { it.id in selectedIds && it.group.isNotEmpty() }
+
+    /** Makes the picked items one group, so they're picked, moved and sized together. */
+    fun group() {
+        if (!canGroup) return
+        if (editingId != null) finishEditing()
+        val ids = selectedIds
+        val g = newId()
+        change { list -> list.map { if (it.id in ids) it.copy(group = g) else it } }
+        setPicked(ids)
+    }
+
+    /** Lets the picked items go back to being picked one by one. They stay picked for now. */
+    fun ungroup() {
+        if (!canUngroup) return
+        val ids = selectedIds
+        change { list -> list.map { if (it.id in ids) it.copy(group = "") else it } }
+        setPicked(ids, whole = false)
+    }
     val editing: Item? get() = editingId?.let { id -> items.firstOrNull { it.id == id } }
 
     // ---- coordinates
@@ -383,6 +431,7 @@ class BoardEditor(
 
     /** Where the selected item's handles are on screen. */
     fun handles(): Handles? {
+        if (selected == null) return groupHandles()
         val item = selected ?: return null
         if (item.locked || editingId == item.id || croppingId != null) return null
         if (item.isLine) {
@@ -399,7 +448,31 @@ class BoardEditor(
         return Handles(corners, screenX(tx) to screenY(ty), if (item.kind.turns) rx to ry else null)
     }
 
+    /** A picked group gets corners on the box around it, to size the whole group. */
+    private fun groupHandles(): Handles? {
+        if (pickedGroup == null || editingId != null || croppingId != null) return null
+        val members = picked
+        if (members.any { it.locked }) return null
+        val b = com.emilioeh.cudo.model.itemsBounds(members) ?: return null
+        val pad = GROUP_PAD_DP * density
+        val l = screenX(b[0]) - pad
+        val t = screenY(b[1]) - pad
+        val r = screenX(b[2]) + pad
+        val bt = screenY(b[3]) + pad
+        return Handles(listOf(l to t, r to t, r to bt, l to bt), (l + r) / 2 to t, null)
+    }
+
     private fun handleAt(sx: Float, sy: Float): Drag? {
+        if (selected == null) {
+            val h = groupHandles() ?: return null
+            val touch = HANDLE_TOUCH_DP * density
+            val signs = listOf(-1 to -1, 1 to -1, 1 to 1, -1 to 1)
+            val best = h.corners.indices.filter { hypot(h.corners[it].first - sx, h.corners[it].second - sy) <= touch }
+                .minByOrNull { hypot(h.corners[it].first - sx, h.corners[it].second - sy) } ?: return null
+            val members = picked
+            val box = com.emilioeh.cudo.model.itemsBounds(members) ?: return null
+            return Drag.GroupResize(signs[best].first, signs[best].second, members, box)
+        }
         val item = selected ?: return null
         val h = handles() ?: return null
         val touch = HANDLE_TOUCH_DP * density
@@ -454,6 +527,8 @@ class BoardEditor(
         when {
             hit == null -> pick(null)
             hit.id == selectedId && hit.kind.hasText -> startEditing(hit.id)
+            // A second tap on text in a picked group edits just that text.
+            hit.kind.hasText && hit.group.isNotEmpty() && pickedGroup == hit.group -> startEditing(hit.id)
             else -> pick(hit.id)
         }
     }
@@ -541,6 +616,19 @@ class BoardEditor(
                 list.map { if (it.id == d.id) fitText(it.resizeCorner(d.sx, d.sy, wx, wy)) else it }
             }
             is Drag.Rotate -> live { list -> list.map { if (it.id == d.id) it.rotateToward(wx, wy) else it } }
+            is Drag.GroupResize -> {
+                val b = d.box
+                // The opposite corner stays put; the group keeps its shape.
+                val ax = if (d.sx > 0) b[0] else b[2]
+                val ay = if (d.sy > 0) b[1] else b[3]
+                val bw = (b[2] - b[0]).coerceAtLeast(1f)
+                val bh = (b[3] - b[1]).coerceAtLeast(1f)
+                val smallest = d.start.filterNot { it.isLine }.minOfOrNull { minOf(it.w, it.h) }?.coerceAtLeast(1f) ?: 1f
+                val s = maxOf(d.sx * (wx - ax) / bw, d.sy * (wy - ay) / bh)
+                    .coerceAtLeast(maxOf(GROUP_MIN_SCALE, Defaults.MIN_SIZE / 2f / smallest))
+                val scaled = d.start.associate { it.id to it.scaledFrom(ax, ay, s) }
+                live { list -> list.map { scaled[it.id] ?: it } }
+            }
             is Drag.DrawBox -> live { list ->
                 list.map {
                     if (it.id != d.id) {
@@ -800,7 +888,7 @@ class BoardEditor(
         if (editingId == id) return
         if (editingId != null) finishEditing()
         editBefore = items
-        pick(id)
+        setPicked(setOf(id), whole = false)
         editingId = id
         placing = null
         viewBeforeTyping = cam
@@ -1148,6 +1236,8 @@ class BoardEditor(
                 (it.fromId.isEmpty() || it.fromId in withFrames) && (it.toId.isEmpty() || it.toId in withFrames)
         }.map { it.id }
         val newIds = all.associateWith { newId() }
+        // Copies of a group make a new group of their own.
+        val newGroups = items.filter { it.id in all && it.group.isNotEmpty() }.map { it.group }.distinct().associateWith { newId() }
         val copies = LinkedHashSet<String>()
         change { list ->
             buildList {
@@ -1162,6 +1252,7 @@ class BoardEditor(
                             locked = false,
                             fromId = newIds[it.fromId] ?: "",
                             toId = newIds[it.toId] ?: "",
+                            group = newGroups[it.group] ?: "",
                         )
                         if (it.id in ids) copies += copy.id
                         add(copy)
@@ -1286,6 +1377,9 @@ class BoardEditor(
     companion object {
         const val HANDLE_TOUCH_DP = 24f
         const val ROTATE_REACH_DP = 30f
+        /** How far the box around a group sits outside its items, matching the dashed outline. */
+        const val GROUP_PAD_DP = 6f
+        const val GROUP_MIN_SCALE = 0.05f
         /** The longest gap between two taps that still counts as a double tap. */
         const val DOUBLE_TAP_MS = 400L
         /** [exportTarget] value for exporting the whole board. */

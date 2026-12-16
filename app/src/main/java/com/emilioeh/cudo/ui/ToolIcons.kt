@@ -171,6 +171,31 @@ object ToolIcons {
         }
     }
 
+    /** Two shapes held together in one box. */
+    val Group = icon("Group") {
+        line {
+            moveTo(3.5f, 3.5f); lineTo(20.5f, 3.5f); lineTo(20.5f, 20.5f); lineTo(3.5f, 20.5f); close()
+        }
+        solid {
+            moveTo(7f, 7f); lineTo(12f, 7f); lineTo(12f, 12f); lineTo(7f, 12f); close()
+            moveTo(13f, 12.5f); lineTo(17f, 17f); lineTo(13f, 17f); close()
+        }
+    }
+
+    /** The same two shapes, with the box around them broken. */
+    val Ungroup = icon("Ungroup") {
+        line {
+            moveTo(3.5f, 8f); lineTo(3.5f, 3.5f); lineTo(8f, 3.5f)
+            moveTo(16f, 3.5f); lineTo(20.5f, 3.5f); lineTo(20.5f, 8f)
+            moveTo(20.5f, 16f); lineTo(20.5f, 20.5f); lineTo(16f, 20.5f)
+            moveTo(8f, 20.5f); lineTo(3.5f, 20.5f); lineTo(3.5f, 16f)
+        }
+        solid {
+            moveTo(7f, 7f); lineTo(11f, 7f); lineTo(11f, 11f); lineTo(7f, 11f); close()
+            moveTo(13f, 13f); lineTo(17f, 17f); lineTo(13f, 17f); close()
+        }
+    }
+
     /** Photos in a grid. */
     val Collage = icon("Collage") {
         line {

@@ -11,6 +11,7 @@ import com.emilioeh.cudo.model.Palette
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import com.emilioeh.cudo.edit.NewPhoto
@@ -369,6 +370,82 @@ class BoardEditorTest {
         // Half as wide makes two lines, and the top edge stays put.
         assertEquals(60f, r.h, 0.01f)
         assertEquals(top, r.bounds()[1], 0.01f)
+    }
+
+    @Test fun aGroupIsPickedAndMovedTogether() {
+        val e = editor(listOf(Item("a", ItemKind.Box, 0f, 0f, 100f, 100f, filled = true), Item("b", ItemKind.Box, 200f, 0f, 100f, 100f, filled = true)))
+        e.pickAll(listOf("a", "b"))
+        assertTrue(e.canGroup)
+        e.group()
+        assertEquals("Grouped once", 1, e.items.map { it.group }.distinct().size)
+        assertNotNull(e.pickedGroup)
+        e.select(null)
+        // One tap picks the whole group.
+        e.tap(e.sx(0f), e.sy(0f))
+        assertEquals(setOf("a", "b"), e.selectedIds)
+        e.dragStart(e.sx(0f), e.sy(0f))
+        e.dragTo(e.sx(50f), e.sy(20f), 0f, 0f)
+        e.dragEnd()
+        assertEquals(listOf(50f, 250f), e.items.map { it.x })
+        // Ungrouped, a tap picks just one again.
+        e.ungroup()
+        assertFalse(e.canUngroup)
+        e.select(null)
+        e.tap(e.sx(50f), e.sy(20f))
+        assertEquals(setOf("a"), e.selectedIds)
+        e.undo()
+        e.select(null)
+        e.tap(e.sx(50f), e.sy(20f))
+        assertEquals(setOf("a", "b"), e.selectedIds)
+    }
+
+    @Test fun aGroupsCornerSizesTheWholeGroup() {
+        val e = editor(listOf(
+            Item("a", ItemKind.Box, 0f, 0f, 100f, 100f, filled = true, group = "g"),
+            Item("t", ItemKind.Text, 200f, 0f, 100f, 100f, fontSize = 20f, text = "Hi", group = "g"),
+        ))
+        e.select("a")
+        val h = e.handles()!!
+        assertNull(h.rotate)
+        // Bottom-right corner of the box around both: 250, 50 on the board.
+        val corner = h.corners[2]
+        e.dragStart(corner.first, corner.second)
+        e.dragTo(e.sx(550f), e.sy(150f), 0f, 0f)
+        e.dragEnd()
+        val a = e.items.first { it.id == "a" }
+        val t = e.items.first { it.id == "t" }
+        // Twice the size, from the top-left corner at -50, -50.
+        assertEquals(200f, a.w, 0.01f)
+        assertEquals(50f, a.x, 0.01f)
+        assertEquals(450f, t.x, 0.01f)
+        assertEquals(40f, t.fontSize, 0.01f)
+        e.undo()
+        assertEquals(100f, e.items.first { it.id == "a" }.w, 0.01f)
+    }
+
+    @Test fun aSecondTapOnTextInAGroupEditsIt() {
+        val e = editor(listOf(
+            Item("a", ItemKind.Box, 0f, 0f, 100f, 100f, filled = true, group = "g"),
+            Item("t", ItemKind.Text, 200f, 0f, 100f, 30f, fontSize = 24f, text = "Hi", group = "g"),
+        ))
+        e.tap(e.sx(200f), e.sy(0f))
+        assertEquals(setOf("a", "t"), e.selectedIds)
+        e.tap(e.sx(200f), e.sy(0f))
+        assertEquals("t", e.editingId)
+    }
+
+    @Test fun duplicatingAGroupMakesANewGroup() {
+        val e = editor(listOf(
+            Item("a", ItemKind.Box, 0f, 0f, 100f, 100f, group = "g"),
+            Item("b", ItemKind.Box, 200f, 0f, 100f, 100f, group = "g"),
+        ))
+        e.select("a")
+        e.duplicate()
+        val copies = e.items.filter { it.id !in setOf("a", "b") }
+        assertEquals(2, copies.size)
+        assertEquals(1, copies.map { it.group }.distinct().size)
+        assertTrue(copies.all { it.group.isNotEmpty() && it.group != "g" })
+        assertEquals(copies.map { it.id }.toSet(), e.selectedIds)
     }
 
     @Test fun orderDuplicateDeleteAndBack() {

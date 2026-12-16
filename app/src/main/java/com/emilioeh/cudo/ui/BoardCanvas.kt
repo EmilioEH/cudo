@@ -128,7 +128,11 @@ fun BoardCanvas(editor: BoardEditor, painter: ItemPainter, modifier: Modifier = 
             }
             if (picked.size > 1) {
                 com.emilioeh.cudo.model.itemsBounds(picked)?.let { b ->
-                    drawGroupBox(editor.screenX(b[0]), editor.screenY(b[1]), editor.screenX(b[2]), editor.screenY(b[3]))
+                    drawGroupBox(
+                        editor.screenX(b[0]), editor.screenY(b[1]), editor.screenX(b[2]), editor.screenY(b[3]),
+                        grouped = editor.pickedGroup != null,
+                        corners = handles?.corners,
+                    )
                 }
             }
         }

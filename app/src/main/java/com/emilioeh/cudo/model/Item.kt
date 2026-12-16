@@ -125,6 +125,8 @@ data class Item(
     val src: String = "",
     /** Photos: the part of the picture that shows. */
     val crop: Crop = Crop.FULL,
+    /** Items with the same group id are picked, moved and sized together. Empty for none. */
+    val group: String = "",
     /** Lines: the item the start is attached to, or empty. */
     val fromId: String = "",
     /** Lines: the item the end is attached to, or empty. */
@@ -491,6 +493,20 @@ data class Item(
         val (cx, cy) = moved.toWorld(sx * nw / 2, sy * nh / 2)
         return moved.copy(x = cx, y = cy)
     }
+
+    /**
+     * The item made [s] times bigger around the board point ([ax], [ay]), as when a group is
+     * sized: it keeps its shape and its place in the group, and its text grows with it.
+     */
+    fun scaledFrom(ax: Float, ay: Float, s: Float): Item = copy(
+        x = ax + (x - ax) * s,
+        y = ay + (y - ay) * s,
+        w = w * s,
+        h = h * s,
+        fontSize = (fontSize * s).coerceIn(Defaults.MIN_TEXT, Defaults.MAX_TEXT),
+        titleSize = titleSize * s,
+        corner = if (corner > 0f) corner * s else corner,
+    )
 
     /**
      * The whole picture behind a photo, in the photo's own coordinates: left, top, width, height.

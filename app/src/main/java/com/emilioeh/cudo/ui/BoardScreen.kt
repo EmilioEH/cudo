@@ -1216,11 +1216,13 @@ private fun GroupControls(editor: BoardEditor, picked: List<Item>, modifier: Mod
     val anyUnlocked = picked.any { !it.locked }
     val actions: @Composable () -> Unit = {
         Text(
-            "${picked.size} picked",
+            if (editor.pickedGroup != null) "Group of ${picked.size}" else "${picked.size} picked",
             style = MaterialTheme.typography.labelLarge,
             modifier = Modifier.padding(horizontal = 8.dp),
         )
         if (editor.canStitchPicked) LabeledButton(ToolIcons.Stitch, "Stitch", editor::stitchPicked, description = "Stitch picked photos")
+        if (editor.canGroup) LabeledButton(ToolIcons.Group, "Group", editor::group, description = "Group picked items")
+        if (editor.canUngroup) LabeledButton(ToolIcons.Ungroup, "Ungroup", editor::ungroup, description = "Ungroup picked items")
         AlignButton(editor, picked.size)
         SelectMoreButton(editor)
         ArrangeButton(editor)

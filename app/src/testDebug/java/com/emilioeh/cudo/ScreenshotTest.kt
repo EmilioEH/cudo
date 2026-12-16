@@ -560,4 +560,32 @@ class ScreenshotTest {
             Exporter.render(p, board).asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
         }
     }
+
+    private val playButton = listOf(
+        Item("ring", ItemKind.Box, 60f, 60f, 200f, 200f, filled = true, color = Palette.RED, shape = Shape.Circle, group = "g"),
+        Item("tri", ItemKind.Box, 75f, 60f, 90f, 110f, filled = true, color = Palette.BLACK, shape = Shape.Triangle, rotation = 90f, group = "g"),
+        Item("note", ItemKind.Text, 60f, -110f, 360f, 46f, fontSize = 32f, text = "05:00", align = 1),
+    )
+
+    /** Center lines the text up in the middle of its box, not at its left edge. */
+    @Config(qualifiers = COVER) @Test fun centeredTextCover() {
+        board(items = playButton, selected = "note")
+        shot("61-centered-text-cover")
+    }
+
+    /** Tapping one shape of a group picks the whole group, with corners to size it. */
+    @Config(qualifiers = COVER) @Test fun groupedCover() {
+        board(items = playButton, selected = "ring")
+        compose.onNodeWithText("Group of 2").assertExists()
+        compose.onNodeWithContentDescription("Ungroup picked items").assertExists()
+        shot("62-grouped-cover")
+    }
+
+    /** Two loose shapes picked together offer Group. */
+    @Config(qualifiers = COVER) @Test fun groupButtonCover() {
+        board(items = playButton.map { it.copy(group = "") }, picked = listOf("ring", "tri"))
+        compose.onNodeWithContentDescription("Group picked items").performClick()
+        compose.onNodeWithText("Group of 2").assertExists()
+        shot("63-group-made-cover")
+    }
 }

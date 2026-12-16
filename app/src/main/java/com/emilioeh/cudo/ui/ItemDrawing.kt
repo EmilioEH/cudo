@@ -122,7 +122,8 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
         measurer.measure(
             text = text,
             style = textStyle(item, fontSize, color),
-            constraints = Constraints(maxWidth = max(1, width.toInt())),
+            // The full width, so Left, Center and Right line the text up inside the box.
+            constraints = Constraints.fixedWidth(max(1, width.toInt())),
             density = unit,
         )
 
@@ -512,15 +513,31 @@ fun DrawScope.drawSelection(item: Item, corners: List<Pair<Float, Float>>, handl
     }
 }
 
-/** The dashed outline around several picked items. */
-fun DrawScope.drawGroupBox(l: Float, t: Float, r: Float, b: Float) {
+/**
+ * The outline around several picked items: dashed for a loose pick, solid for a group, with
+ * [corners] to size the group by.
+ */
+fun DrawScope.drawGroupBox(
+    l: Float, t: Float, r: Float, b: Float,
+    grouped: Boolean = false,
+    corners: List<Pair<Float, Float>>? = null,
+) {
     val pad = 6.dp.toPx()
     drawRect(
         SelectionColor,
         topLeft = Offset(l - pad, t - pad),
         size = Size(r - l + 2 * pad, b - t + 2 * pad),
-        style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 5.dp.toPx()))),
+        style = if (grouped) {
+            Stroke(2.dp.toPx())
+        } else {
+            Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 5.dp.toPx())))
+        },
     )
+    val r0 = 7.dp.toPx()
+    for ((x, y) in corners.orEmpty()) {
+        drawCircle(Color.White, r0, Offset(x, y))
+        drawCircle(SelectionColor, r0, Offset(x, y), style = Stroke(2.dp.toPx()))
+    }
 }
 
 /** The selection box while a finger draws it. */
