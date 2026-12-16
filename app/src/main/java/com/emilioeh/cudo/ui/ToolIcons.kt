@@ -161,6 +161,16 @@ object ToolIcons {
         }
     }
 
+    /** A turning arrow, for turning a screenshot a quarter. */
+    val Turn = icon("Turn") {
+        line {
+            moveTo(19f, 12f)
+            arcTo(7f, 7f, 0f, isMoreThanHalf = true, isPositiveArc = true, x1 = 12f, y1 = 5f)
+            moveTo(12f, 5f); lineTo(15.5f, 2.5f)
+            moveTo(12f, 5f); lineTo(15.5f, 7.5f)
+        }
+    }
+
     /** Photos in a grid. */
     val Collage = icon("Collage") {
         line {

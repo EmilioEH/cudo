@@ -1,7 +1,6 @@
 package com.emilioeh.cudo.data
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
@@ -40,12 +39,9 @@ object Stitcher {
     fun stitch(dir: File, parts: List<StitchPart>, across: Boolean = false): NewPhoto? {
         if (parts.isEmpty()) return null
         val files = parts.map { sourceFile(dir, it.src) }
-        val sizes = files.map { f ->
-            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(f.path, o)
-            o.outWidth to o.outHeight
-        }
-        if (sizes.any { it.first <= 0 || it.second <= 0 }) return null
+        // Each picture's size the right way up, then as the part turns it.
+        val upright = files.map { PhotoFiles.size(it) ?: return null }
+        val sizes = parts.mapIndexed { i, p -> p.facing(upright[i].first, upright[i].second) }
         val name = UUID.randomUUID().toString()
         val full = File(dir, "$name${BoardStore.ORIGINAL_MARK}.png")
         val shown = File(dir, "$name.png")
@@ -67,7 +63,7 @@ object Stitcher {
                 // Shrink while reading when the picture is much bigger than the result.
                 var sample = 1
                 while (other / (sample * 2) >= side) sample *= 2
-                val picture = BitmapFactory.decodeFile(files[i].path, BitmapFactory.Options().apply { inSampleSize = sample })
+                val picture = PhotoFiles.decode(files[i], sample)?.let { PhotoFiles.turned(it, part.turns) }
                     ?: return null
                 try {
                     val along = if (across) picture.width else picture.height

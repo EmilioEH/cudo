@@ -463,6 +463,12 @@ class ScreenshotTest {
         compose.onNodeWithText("Preview").performClick()
         shot("55-stitch-across-preview-cover")
     }
+    @Config(qualifiers = COVER) @Test fun stitchTurnCover() {
+        stitchScreen()
+        compose.onNodeWithContentDescription("Turn screenshot 1").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Turn screenshot 1").assertExists()
+        shot("58-stitch-turned-cover")
+    }
     @Config(qualifiers = INNER) @Test fun stitchAcrossInner() {
         stitchScreen(across = true)
         shot("56-stitch-across-inner")

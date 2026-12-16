@@ -4,8 +4,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.BitmapRegionDecoder
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.os.Environment
@@ -25,6 +23,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.FileProvider
 import com.emilioeh.cudo.data.BoardStore
+import com.emilioeh.cudo.data.PhotoFiles
 import com.emilioeh.cudo.data.Stitcher
 import com.emilioeh.cudo.model.Crop
 import com.emilioeh.cudo.model.Item
@@ -147,42 +146,23 @@ object Exporter {
         }
     }
 
-    /** A photo's file as a picture: copied as it is when nothing needs changing, else cut and re-saved. */
+    /** A photo's file as a picture, the right way up, cut as its crop says. */
     private fun writePhoto(photo: PhotoExport, format: ExportFormat, out: OutputStream) {
-        val path = photo.file.path
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(path, bounds)
-        val w = bounds.outWidth
-        val h = bounds.outHeight
-        check(w > 0 && h > 0) { "Can't read the photo" }
-        val full = photo.crop == Crop.FULL
-        if (full && format == ExportFormat.PNG && bounds.outMimeType == "image/png" && w.toLong() * h <= MAX_PHOTO_PIXELS) {
-            photo.file.inputStream().use { it.copyTo(out) }
-            return
-        }
+        val (w, h) = PhotoFiles.size(photo.file) ?: error("Can't read the photo")
         val c = photo.crop
         val left = (c.l * w).roundToInt().coerceIn(0, w - 1)
         val top = (c.t * h).roundToInt().coerceIn(0, h - 1)
-        val area = android.graphics.Rect(
-            left,
-            top,
-            (c.r * w).roundToInt().coerceIn(left + 1, w),
-            (c.b * h).roundToInt().coerceIn(top + 1, h),
-        )
+        val right = (c.r * w).roundToInt().coerceIn(left + 1, w)
+        val bottom = (c.b * h).roundToInt().coerceIn(top + 1, h)
         var sample = 1
-        while (area.width().toLong() * area.height() / (sample.toLong() * sample) > MAX_PHOTO_PIXELS) sample *= 2
-        val options = BitmapFactory.Options().apply { inSampleSize = sample }
-        var picture = if (full) {
-            BitmapFactory.decodeFile(path, options)
+        while ((right - left).toLong() * (bottom - top) / (sample.toLong() * sample) > MAX_PHOTO_PIXELS) sample *= 2
+        val cut = if (photo.crop == Crop.FULL) {
+            null
         } else {
-            @Suppress("DEPRECATION")
-            val region = BitmapRegionDecoder.newInstance(path, false) ?: error("Can't read the photo")
-            try {
-                region.decodeRegion(area, options)
-            } finally {
-                region.recycle()
-            }
-        } ?: error("Can't read the photo")
+            // The crop in the shrunk picture's pixels.
+            android.graphics.Rect(left / sample, top / sample, (right / sample).coerceAtLeast(left / sample + 1), (bottom / sample).coerceAtLeast(top / sample + 1))
+        }
+        var picture = PhotoFiles.decode(photo.file, sample, cut) ?: error("Can't read the photo")
         try {
             if (format == ExportFormat.JPG && picture.hasAlpha()) {
                 // JPG has no see-through parts, so they go white rather than black.
@@ -283,12 +263,12 @@ class ExportPhotos(private val dir: File?, private val fallback: PhotoSource?) :
     }
 
     private fun decode(file: File, need: Int): ImageBitmap? = try {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, bounds)
+        // Read the right way up: a camera original may be stored sideways.
+        val (w, h) = PhotoFiles.size(file) ?: (0 to 0)
         var sample = 1
-        val longest = max(bounds.outWidth, bounds.outHeight)
+        val longest = max(w, h)
         while (longest / (sample * 2) >= need) sample *= 2
-        BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+        PhotoFiles.decode(file, sample)?.asImageBitmap()
     } catch (e: OutOfMemoryError) {
         null
     }

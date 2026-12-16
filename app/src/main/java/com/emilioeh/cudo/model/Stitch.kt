@@ -13,8 +13,16 @@ data class StitchPart(
     val src: String,
     val start: Float = 0f,
     val end: Float = 1f,
+    /** Quarter turns clockwise, so a screenshot can be stitched the way it should face. */
+    val turns: Int = 0,
 ) {
     val kept get() = end - start
+
+    /** Turned another quarter clockwise. Trims start over, since the sides have moved. */
+    fun turnedOnce() = copy(turns = (turns + 1) % 4, start = 0f, end = 1f)
+
+    /** A picture [w] by [h] as this part faces it: sideways turns swap the sides. */
+    fun facing(w: Int, h: Int) = if (turns % 2 == 1) h to w else w to h
 
     /** Moves the start trim, keeping at least [MIN_KEEP] of the picture. */
     fun withStart(s: Float) = copy(start = s.coerceIn(0f, end - MIN_KEEP))

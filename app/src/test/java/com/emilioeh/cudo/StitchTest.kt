@@ -80,15 +80,31 @@ class StitchTest {
         assertFalse(ask.across)
     }
 
-    @Test fun photosPickedSideBySideStitchLeftToRightKeepingTheirSideCrops() {
-        val e = editor(listOf(photo("right", 300f, 10f), photo("left", 0f, 0f, Crop(l = 0.2f, r = 0.7f))))
+    @Test fun photosPickedSideBySideStillStartStackedSoThePersonChooses() {
+        val e = editor(listOf(photo("right", 300f, 10f), photo("left", 0f, 0f)))
         e.pickAll(listOf("right", "left"))
         e.stitchPicked()
         val ask = e.stitchAsk!!
-        assertTrue(ask.across)
+        assertFalse(ask.across)
         assertEquals(listOf("left.png", "right.png"), ask.parts.map { it.src })
-        assertEquals(0.2f, ask.parts[0].start, 0.0001f)
-        assertEquals(0.7f, ask.parts[0].end, 0.0001f)
+    }
+
+    @Test fun aPhotoTurnedOnTheBoardIsStitchedFacingTheSameWay() {
+        val e = editor(listOf(photo("a", 0f, 0f).copy(rotation = 88f), photo("b", 0f, 400f).copy(rotation = -90f), photo("c", 0f, 800f)))
+        e.pickAll(listOf("a", "b", "c"))
+        e.stitchPicked()
+        assertEquals(listOf(1, 3, 0), e.stitchAsk!!.parts.map { it.turns })
+    }
+
+    @Test fun turningAScreenshotSwapsItsSidesAndClearsItsTrims() {
+        val p = StitchPart("a.png", 0.2f, 0.8f)
+        val once = p.turnedOnce()
+        assertEquals(1, once.turns)
+        assertEquals(0f, once.start, 0.0001f)
+        assertEquals(1f, once.end, 0.0001f)
+        assertEquals(2400 to 1080, once.facing(1080, 2400))
+        assertEquals(1080 to 2400, once.turnedOnce().facing(1080, 2400))
+        assertEquals(0, once.turnedOnce().turnedOnce().turnedOnce().turns)
     }
 
     @Test fun aStitchAcrossFromTheBoardKeepsTheFirstPhotosHeightAndLeftEdge() {
@@ -96,7 +112,7 @@ class StitchTest {
         e.pickAll(listOf("a", "b"))
         e.stitchPicked()
         val ask = e.stitchAsk!!
-        val made = e.finishStitch(NewPhoto("wide.png", 2000, 1000), ask, ask.parts)!!
+        val made = e.finishStitch(NewPhoto("wide.png", 2000, 1000), ask, ask.parts, across = true)!!
         assertTrue(made.stitchAcross)
         assertEquals(200f, made.h, 0.01f)
         assertEquals(400f, made.w, 0.01f)
@@ -211,6 +227,7 @@ class StitchTest {
         val round = json.decodeFromString(Item.serializer(), json.encodeToString(Item.serializer(), item.copy(stitch = listOf(StitchPart("a.png", 0.2f)))))
         assertNotNull(round.stitch.singleOrNull())
         assertEquals(0.2f, round.stitch[0].start, 0.0001f)
+        assertEquals(0, round.stitch[0].turns)
         assertFalse(item.stitchAcross)
     }
 

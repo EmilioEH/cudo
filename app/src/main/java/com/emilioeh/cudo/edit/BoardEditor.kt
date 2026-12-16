@@ -845,20 +845,26 @@ class BoardEditor(
      */
     fun stitchPicked() {
         if (!canStitchPicked) return
-        val across = StitchMath.looksAcross(picked)
+        // Starts stacked, like a scrolling screen; the stitch screen can switch it to side by side.
+        val across = false
         val ordered = StitchMath.order(picked, across)
         // A photo that's already a stitch the same way brings its own screenshots and trims.
         val parts = ordered.flatMap { item ->
-            if (item.isStitch && item.stitchAcross == across) {
+            val turns = quarterTurns(item.rotation)
+            if (item.isStitch && item.stitchAcross == across && turns == 0) {
                 item.stitch
-            } else if (across) {
-                listOf(StitchPart(item.src, item.crop.l, item.crop.r))
+            } else if (turns != 0) {
+                // A photo turned on the board keeps facing the way it shows there.
+                listOf(StitchPart(item.src, turns = turns))
             } else {
                 listOf(StitchPart(item.src, item.crop.t, item.crop.b))
             }
         }
         stitchAsk = StitchAsk(parts, replacing = ordered.map { it.id }, across = across)
     }
+
+    /** How many quarter turns clockwise a photo turned [degrees] on the board is closest to. */
+    private fun quarterTurns(degrees: Float): Int = Math.floorMod(Math.round(degrees / 90f), 4)
 
     /** Opens the stitch screen to change the selected stitched photo. */
     fun editStitch() {

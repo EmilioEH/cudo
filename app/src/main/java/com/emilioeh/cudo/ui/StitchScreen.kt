@@ -61,6 +61,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -226,12 +228,30 @@ fun StitchScreen(
 
 /** A screenshot's picture for a column [widthPx] wide, and its height over width. */
 @Composable
-private fun picture(src: String, photos: PhotoSource?, widthPx: Float): Pair<ImageBitmap?, Float> {
-    val loaded = photos?.bitmap(src, (widthPx * GUESS_RATIO).roundToInt())
-    val ratio = loaded?.let { it.height.toFloat() / it.width.coerceAtLeast(1) } ?: GUESS_RATIO
+@Composable
+private fun picture(part: StitchPart, photos: PhotoSource?, widthPx: Float): Pair<ImageBitmap?, Float> {
+    val loaded = photos?.bitmap(part.src, (widthPx * GUESS_RATIO).roundToInt())
+    val ratio = loaded?.let { facingRatio(it, part.turns) } ?: GUESS_RATIO
     // Once the shape is known, ask for a copy sharp enough for how tall it really shows.
-    val sharp = if (loaded != null && ratio > GUESS_RATIO) photos!!.bitmap(src, (widthPx * ratio).roundToInt()) else loaded
-    return (sharp ?: loaded) to ratio
+    val sharp = if (loaded != null && ratio > GUESS_RATIO) photos!!.bitmap(part.src, (widthPx * ratio).roundToInt()) else loaded
+    return turnedImage(sharp ?: loaded, part.turns) to ratio
+}
+
+/** Height over width once [turns] quarter turns are made. */
+private fun facingRatio(image: ImageBitmap, turns: Int): Float {
+    val (w, h) = if (turns % 2 == 1) image.height to image.width else image.width to image.height
+    return h.toFloat() / w.coerceAtLeast(1)
+}
+
+/** The picture turned as the part says, kept until the picture or the turn changes. */
+@Composable
+private fun turnedImage(image: ImageBitmap?, turns: Int): ImageBitmap? {
+    if (image == null || turns % 4 == 0) return image
+    return remember(image, turns) {
+        val bmp = image.asAndroidBitmap()
+        android.graphics.Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, android.graphics.Matrix().apply { postRotate(90f * turns) }, true)
+            .asImageBitmap()
+    }
 }
 
 /** One screenshot in full, its trimmed parts dimmed, with bars to drag at the top and bottom of what's kept. */
@@ -250,7 +270,7 @@ private fun TrimPart(
         BoxWithConstraints(Modifier.weight(1f)) {
             val density = LocalDensity.current
             val widthPx = with(density) { maxWidth.toPx() }
-            val (image, ratio) = picture(part.src, photos, widthPx)
+            val (image, ratio) = picture(part, photos, widthPx)
             val heightPx = widthPx * ratio
             val height: Dp = with(density) { heightPx.toDp() }
             val current by rememberUpdatedState(part)
@@ -359,6 +379,7 @@ private fun TrimPart(
                 SmallAction(Icons.Filled.KeyboardArrowUp, "Up", "Move screenshot ${index + 1} up", enabled = index > 0) { onMove(-1) }
                 SmallAction(Icons.Filled.KeyboardArrowDown, "Down", "Move screenshot ${index + 1} down", enabled = index < count - 1) { onMove(1) }
             }
+            SmallAction(ToolIcons.Turn, "Turn", "Turn screenshot ${index + 1}", enabled = true) { onPart(part.turnedOnce()) }
             SmallAction(Icons.Filled.Close, "Remove", "Remove screenshot ${index + 1}", enabled = true, onClick = onRemove)
         }
     }
@@ -415,7 +436,7 @@ private fun JoinedPart(part: StitchPart, photos: PhotoSource?) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.toPx() }
-        val (image, ratio) = picture(part.src, photos, widthPx)
+        val (image, ratio) = picture(part, photos, widthPx)
         val shown = with(density) { (widthPx * ratio * part.kept).toDp() }
         Canvas(Modifier.fillMaxWidth().height(shown)) {
             if (image != null) {
@@ -440,8 +461,9 @@ private fun JoinedPart(part: StitchPart, photos: PhotoSource?) {
 private fun JoinedAcross(part: StitchPart, photos: PhotoSource?, tall: Dp) {
     val density = LocalDensity.current
     val tallPx = with(density) { tall.toPx() }
-    val loaded = photos?.bitmap(part.src, tallPx.roundToInt())
-    val ratio = loaded?.let { it.height.toFloat() / it.width.coerceAtLeast(1) } ?: GUESS_RATIO
+    val raw = photos?.bitmap(part.src, tallPx.roundToInt())
+    val ratio = raw?.let { facingRatio(it, part.turns) } ?: GUESS_RATIO
+    val loaded = turnedImage(raw, part.turns)
     val wide = with(density) { (tallPx / ratio * part.kept).toDp() }
     Canvas(Modifier.width(wide).height(tall)) {
         val image = loaded
