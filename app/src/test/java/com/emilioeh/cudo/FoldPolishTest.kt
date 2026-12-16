@@ -24,7 +24,7 @@ class FoldPolishTest {
 
     // The top bar covers 200 pixels, the keyboard and Done button 900.
     private fun BoardEditor.keyboardUp() = typingRoom(200f, 900f)
-    private fun BoardEditor.keyboardDown() = typingRoom(200f, 150f)
+    private fun BoardEditor.keyboardDown() = typingRoom(200f, 0f)
     private fun BoardEditor.bottomOf(id: String) = screenY(items.first { it.id == id }.bounds()[3])
     private fun BoardEditor.topOf(id: String) = screenY(items.first { it.id == id }.bounds()[1])
 
