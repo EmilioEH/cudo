@@ -55,7 +55,7 @@ object Stitcher {
             val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
             var y = 0
             parts.forEachIndexed { i, part ->
-                val (w, h) = sizes[i]
+                val w = sizes[i].first
                 // Shrink while reading when the picture is much wider than the result.
                 var sample = 1
                 while (w / (sample * 2) >= width) sample *= 2
@@ -69,7 +69,6 @@ object Stitcher {
                     picture.recycle()
                 }
                 y += heights[i]
-                if (h <= 0) return null
             }
             save(out, full)
             val scale = minOf(1.0, SHOWN_WIDTH.toDouble() / width, kotlin.math.sqrt(SHOWN_PIXELS.toDouble() / (width.toDouble() * out.height)))

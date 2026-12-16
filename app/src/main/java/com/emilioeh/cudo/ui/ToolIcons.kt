@@ -132,6 +132,28 @@ object ToolIcons {
         }
     }
 
+    /** Two screenshots joined into one tall picture. */
+    val Stitch = icon("Stitch") {
+        line {
+            moveTo(7f, 2.5f); lineTo(17f, 2.5f); lineTo(17f, 21.5f); lineTo(7f, 21.5f); close()
+        }
+        line(width = 1.6f) {
+            moveTo(4f, 12f); lineTo(6f, 12f)
+            moveTo(9f, 12f); lineTo(11f, 12f)
+            moveTo(13f, 12f); lineTo(15f, 12f)
+            moveTo(18f, 12f); lineTo(20f, 12f)
+        }
+    }
+
+    /** Photos in a grid. */
+    val Collage = icon("Collage") {
+        line {
+            moveTo(3.5f, 3.5f); lineTo(20.5f, 3.5f); lineTo(20.5f, 20.5f); lineTo(3.5f, 20.5f); close()
+            moveTo(11f, 3.5f); lineTo(11f, 20.5f)
+            moveTo(11f, 12.5f); lineTo(20.5f, 12.5f)
+        }
+    }
+
     val Undo = icon("Undo") {
         line {
             moveTo(9f, 13.5f); lineTo(4.5f, 9f); lineTo(9f, 4.5f)
