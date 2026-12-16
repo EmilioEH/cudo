@@ -152,7 +152,7 @@ class ScreenshotTest {
     private val shapes = listOf(
         Item("c", ItemKind.Box, -110f, -120f, 140f, 140f, shape = Shape.Circle, filled = true, color = Palette.BLUE),
         Item("d", ItemKind.Box, 110f, -120f, 150f, 150f, shape = Shape.Diamond, color = Palette.PURPLE, strokeWidth = 4f),
-        Item("r", ItemKind.Box, -110f, 90f, 170f, 80f, shape = Shape.Rounded, filled = true, color = Palette.GREEN),
+        Item("r", ItemKind.Box, -110f, 90f, 170f, 80f, shape = Shape.Rounded, filled = true, fillArgb = 0xFF2F9E44, strokeArgb = 0xFF2F9E44),
         Item("o", ItemKind.Box, 110f, 90f, 160f, 100f, shape = Shape.Circle, color = Palette.RED, dash = Dash.Dashed, strokeWidth = 4f),
         Item("b", ItemKind.Box, 0f, 240f, 200f, 70f, color = Palette.BLACK),
         Item("l1", ItemKind.Line, 0f, 0f, 0f, 0f, fromId = "c", toId = "d"),
