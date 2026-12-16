@@ -196,6 +196,15 @@ data class Item(
     fun moveBy(dx: Float, dy: Float) = copy(x = x + dx, y = y + dy)
 
     /**
+     * True when the whole item sits inside the box (left, top, right, bottom). Whole items only,
+     * so a box drawn over notes on a photo doesn't pick up the photo underneath.
+     */
+    fun insideOf(box: FloatArray): Boolean {
+        val b = bounds()
+        return b[0] >= box[0] && b[2] <= box[2] && b[1] >= box[1] && b[3] <= box[3]
+    }
+
+    /**
      * Drags the corner with signs ([sx], [sy]) (each -1 or 1) to the board point ([px], [py]),
      * keeping the opposite corner where it is. Text keeps its shape and grows its letters.
      */

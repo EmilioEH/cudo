@@ -31,12 +31,17 @@ sealed interface Drag {
     data class Resize(val id: String, val sx: Int, val sy: Int) : Drag
     data class Rotate(val id: String) : Drag
     data class DrawBox(val id: String, val startX: Float, val startY: Float) : Drag
+    /** Draws a selection box from where the finger went down on empty board. */
+    data class SelectBox(val startX: Float, val startY: Float) : Drag
     /** Moves a crop edge: [sx] and [sy] are -1 or 1 for the side that moves, 0 for neither. */
     data class CropSide(val sx: Int, val sy: Int) : Drag
     /** Slides the crop around the picture. */
     data class CropMove(val lastU: Float, val lastV: Float) : Drag
     data object Pan : Drag
 }
+
+/** Ways to line up two or more picked items. */
+enum class Align { Left, Center, Right, Top, Middle, Bottom }
 
 /** A picture that was just added to the board's photos folder, with its size in pixels. */
 data class NewPhoto(val src: String, val width: Int, val height: Int)
@@ -55,7 +60,20 @@ class BoardEditor(
 ) {
     var items by mutableStateOf(initial)
         private set
-    var selectedId by mutableStateOf<String?>(null)
+    /** Every picked item. One item is the usual case; a selection box or Select more picks several. */
+    var selectedIds by mutableStateOf<Set<String>>(emptySet())
+        private set
+    /** The picked item when exactly one is picked. */
+    val selectedId: String? get() = selectedIds.singleOrNull()
+
+    /** Select more: taps add or remove items instead of picking just one. Goes off when nothing is picked. */
+    var addMode by mutableStateOf(false)
+
+    /** Move: one finger on empty board moves the board instead of drawing a selection box. */
+    var panMode by mutableStateOf(false)
+
+    /** The selection box being drawn, in board units: left, top, right, bottom. */
+    var selectBox by mutableStateOf<FloatArray?>(null)
         private set
     var editingId by mutableStateOf<String?>(null)
         private set
@@ -95,6 +113,17 @@ class BoardEditor(
     }
 
     val selected: Item? get() = selectedId?.let { id -> items.firstOrNull { it.id == id } }
+    /** Picked items, back to front. */
+    val picked: List<Item> get() = selectedIds.let { ids -> if (ids.isEmpty()) emptyList() else items.filter { it.id in ids } }
+
+    private fun pick(id: String?) = setPicked(setOfNotNull(id))
+
+    private fun setPicked(ids: Set<String>) {
+        selectedIds = ids
+        if (ids.isEmpty()) addMode = false
+    }
+
+    private fun togglePicked(id: String) = setPicked(if (id in selectedIds) selectedIds - id else selectedIds + id)
     val editing: Item? get() = editingId?.let { id -> items.firstOrNull { it.id == id } }
 
     // ---- coordinates
@@ -119,7 +148,10 @@ class BoardEditor(
     private fun flags() {
         canUndo = history.canUndo
         canRedo = history.canRedo
-        if (selectedId != null && items.none { it.id == selectedId }) selectedId = null
+        if (selectedIds.isNotEmpty()) {
+            val present = items.mapTo(HashSet()) { it.id }
+            if (selectedIds.any { it !in present }) setPicked(selectedIds.filterTo(LinkedHashSet()) { it in present })
+        }
         if (editingId != null && items.none { it.id == editingId }) editingId = null
         if (croppingId != null && items.none { it.id == croppingId }) cancelCrop()
     }
@@ -184,7 +216,7 @@ class BoardEditor(
         if (croppingId != null) return
         if (editingId != null) {
             finishEditing()
-            selectedId = null
+            pick(null)
             return
         }
         val kind = placing
@@ -193,10 +225,15 @@ class BoardEditor(
             return
         }
         val hit = itemAt(sx, sy)
+        if (addMode) {
+            // Missing an item keeps what's picked, so a near miss doesn't undo a careful pick.
+            if (hit != null) togglePicked(hit.id)
+            return
+        }
         when {
-            hit == null -> selectedId = null
+            hit == null -> pick(null)
             hit.id == selectedId && hit.kind.hasText -> startEditing(hit.id)
-            else -> selectedId = hit.id
+            else -> pick(hit.id)
         }
     }
 
@@ -205,7 +242,7 @@ class BoardEditor(
         if (editingId != null) finishEditing()
         val hit = itemAt(sx, sy, includeLocked = true) ?: return
         placing = null
-        selectedId = hit.id
+        if (addMode) togglePicked(hit.id) else pick(hit.id)
     }
 
     fun dragStart(sx: Float, sy: Float) {
@@ -217,14 +254,16 @@ class BoardEditor(
             placing == ItemKind.Box -> {
                 val box = newItem(ItemKind.Box, wx, wy).copy(w = 1f, h = 1f)
                 live { it + box }
-                selectedId = box.id
+                pick(box.id)
                 Drag.DrawBox(box.id, wx, wy)
             }
             placing != null -> Drag.Pan
             else -> handleAt(sx, sy) ?: itemAt(sx, sy)?.let {
-                selectedId = it.id
+                if (it.id !in selectedIds) {
+                    if (addMode) setPicked(selectedIds + it.id) else pick(it.id)
+                }
                 Drag.Move(it.id, wx, wy)
-            } ?: Drag.Pan
+            } ?: if (panMode) Drag.Pan else Drag.SelectBox(wx, wy)
         }
     }
 
@@ -233,9 +272,13 @@ class BoardEditor(
         val wy = worldY(sy)
         when (val d = drag) {
             is Drag.Move -> {
-                live { list -> list.map { if (it.id == d.id) it.moveBy(wx - d.lastX, wy - d.lastY) else it } }
+                val ids = selectedIds
+                live { list ->
+                    list.map { if ((it.id == d.id || it.id in ids) && !it.locked) it.moveBy(wx - d.lastX, wy - d.lastY) else it }
+                }
                 drag = d.copy(lastX = wx, lastY = wy)
             }
+            is Drag.SelectBox -> selectBox = floatArrayOf(minOf(d.startX, wx), minOf(d.startY, wy), maxOf(d.startX, wx), maxOf(d.startY, wy))
             is Drag.Resize -> live { list ->
                 list.map { if (it.id == d.id) fitText(it.resizeCorner(d.sx, d.sy, wx, wy)) else it }
             }
@@ -281,6 +324,15 @@ class BoardEditor(
     fun dragEnd() {
         val d = drag
         drag = null
+        if (d is Drag.SelectBox) {
+            val box = selectBox
+            selectBox = null
+            if (box != null) {
+                val inside = items.filter { !it.locked && it.insideOf(box) }.mapTo(LinkedHashSet()) { it.id }
+                setPicked(if (addMode) selectedIds + inside else inside)
+            }
+            return
+        }
         if (d is Drag.DrawBox) {
             // A box too small to see becomes a standard one where the finger started.
             live { list ->
@@ -297,9 +349,22 @@ class BoardEditor(
         endLive()
     }
 
+    /**
+     * A second finger came down during a drag. A selection box is dropped, since the fingers
+     * meant to move the board; anything else ends where it is.
+     */
+    fun dragCancel() {
+        if (drag is Drag.SelectBox) {
+            drag = null
+            selectBox = null
+        } else if (drag != null) {
+            dragEnd()
+        }
+    }
+
     /** Two fingers: move and zoom the board. Ends any one-finger drag first. */
     fun transform(cx: Float, cy: Float, panX: Float, panY: Float, zoom: Float) {
-        if (drag != null) dragEnd()
+        if (drag != null) dragCancel()
         camera.value = cam.panBy(panX, panY, density).zoomAround(zoom, cx, cy, width, height, density)
     }
 
@@ -357,7 +422,7 @@ class BoardEditor(
             top += rowHeights[ri] + gap
         }
         change { it + added }
-        selectedId = added.last().id
+        pick(added.last().id)
         return added
     }
 
@@ -367,7 +432,7 @@ class BoardEditor(
         placing = null
         if (kind == ItemKind.Box) {
             change { it + item }
-            selectedId = item.id
+            pick(item.id)
         } else {
             // Placing and typing count as one step, so one undo takes the new note away.
             if (editingId != null) finishEditing()
@@ -402,7 +467,14 @@ class BoardEditor(
 
     fun select(id: String?) {
         if (editingId != null && editingId != id) finishEditing()
-        selectedId = id
+        pick(id)
+    }
+
+    /** Picks these items together. */
+    fun pickAll(ids: Collection<String>) {
+        if (editingId != null) finishEditing()
+        val present = items.mapTo(HashSet()) { it.id }
+        setPicked(ids.filterTo(LinkedHashSet()) { it in present })
     }
 
     fun startEditing(id: String) {
@@ -412,7 +484,7 @@ class BoardEditor(
         if (editingId == id) return
         if (editingId != null) finishEditing()
         editBefore = items
-        selectedId = id
+        pick(id)
         editingId = id
         placing = null
         bringIntoTypingView(item)
@@ -558,39 +630,140 @@ class BoardEditor(
         return out.take(limit)
     }
 
+    /** Locks every picked item, or unlocks them all when they're all locked already. */
     fun toggleLock() {
-        val id = selectedId ?: return
-        if (editingId == id) finishEditing()
-        updateItem(id) { it.copy(locked = !it.locked) }
+        val ids = selectedIds
+        if (ids.isEmpty()) return
+        if (editingId in ids) finishEditing()
+        val lock = picked.any { !it.locked }
+        change { list -> list.map { if (it.id in ids) it.copy(locked = lock) else it } }
     }
 
-    fun bringToFront() {
-        val item = selected ?: return
-        change { list -> list.filterNot { it.id == item.id } + list.first { it.id == item.id } }
+    /** Changes the order of the picked items, keeping their order among themselves. */
+    private fun reorder(block: (List<Item>, Set<String>) -> List<Item>) {
+        val ids = selectedIds
+        if (ids.isEmpty()) return
+        if (editingId != null) finishEditing()
+        change { block(it, ids) }
     }
 
-    fun sendToBack() {
-        val item = selected ?: return
-        change { list -> listOf(list.first { it.id == item.id }) + list.filterNot { it.id == item.id } }
+    fun bringToFront() = reorder { list, ids -> list.filterNot { it.id in ids } + list.filter { it.id in ids } }
+
+    fun sendToBack() = reorder { list, ids -> list.filter { it.id in ids } + list.filterNot { it.id in ids } }
+
+    /** Moves the picked items one step toward the front. */
+    fun bringForward() = reorder { list, ids ->
+        val out = list.toMutableList()
+        for (i in out.size - 2 downTo 0) {
+            if (out[i].id in ids && out[i + 1].id !in ids) out[i] = out[i + 1].also { out[i + 1] = out[i] }
+        }
+        out
     }
 
+    /** Moves the picked items one step toward the back. */
+    fun sendBackward() = reorder { list, ids ->
+        val out = list.toMutableList()
+        for (i in 1 until out.size) {
+            if (out[i].id in ids && out[i - 1].id !in ids) out[i] = out[i - 1].also { out[i - 1] = out[i] }
+        }
+        out
+    }
+
+    /** True when something not picked sits in front of a picked item, so it can come forward. */
+    val canBringForward: Boolean get() {
+        val ids = selectedIds
+        if (ids.isEmpty()) return false
+        val lastUnpicked = items.indexOfLast { it.id !in ids }
+        return items.withIndex().any { (i, it) -> it.id in ids && i < lastUnpicked }
+    }
+
+    /** True when something not picked sits behind a picked item, so it can go back. */
+    val canSendBackward: Boolean get() {
+        val ids = selectedIds
+        if (ids.isEmpty()) return false
+        val firstUnpicked = items.indexOfFirst { it.id !in ids }
+        return firstUnpicked >= 0 && items.withIndex().any { (i, it) -> it.id in ids && i > firstUnpicked }
+    }
+
+    /** Copies the picked items a step down and to the right, each just in front of its original, and picks the copies. */
     fun duplicate() {
         if (editingId != null) finishEditing()
-        val item = selected ?: return
+        val ids = selectedIds
+        if (ids.isEmpty()) return
         val step = 24f
-        val copy = item.copy(id = newId(), x = item.x + step, y = item.y + step, locked = false)
+        val copies = LinkedHashSet<String>()
         change { list ->
-            val at = list.indexOfFirst { it.id == item.id }
-            list.toMutableList().apply { add(at + 1, copy) }
+            buildList {
+                for (it in list) {
+                    add(it)
+                    if (it.id in ids) {
+                        val copy = it.copy(id = newId(), x = it.x + step, y = it.y + step, locked = false)
+                        copies += copy.id
+                        add(copy)
+                    }
+                }
+            }
         }
-        selectedId = copy.id
+        setPicked(copies)
     }
 
+    /** Deletes the picked items. Locked ones stay. */
     fun delete() {
-        val id = selectedId ?: return
-        if (editingId == id) finishEditing()
-        change { list -> list.filterNot { it.id == id } }
-        selectedId = null
+        val ids = selectedIds
+        if (ids.isEmpty()) return
+        if (editingId in ids) finishEditing()
+        change { list -> list.filterNot { it.id in ids && !it.locked } }
+        pick(null)
+    }
+
+    /** Lines up the picked items along an edge or middle of the space they cover together. Locked ones stay put. */
+    fun align(how: Align) {
+        val group = picked
+        if (group.size < 2) return
+        val all = com.emilioeh.cudo.model.itemsBounds(group) ?: return
+        val ids = selectedIds
+        change { list ->
+            list.map {
+                if (it.id !in ids || it.locked) return@map it
+                val b = it.bounds()
+                when (how) {
+                    Align.Left -> it.moveBy(all[0] - b[0], 0f)
+                    Align.Center -> it.moveBy((all[0] + all[2]) / 2 - (b[0] + b[2]) / 2, 0f)
+                    Align.Right -> it.moveBy(all[2] - b[2], 0f)
+                    Align.Top -> it.moveBy(0f, all[1] - b[1])
+                    Align.Middle -> it.moveBy(0f, (all[1] + all[3]) / 2 - (b[1] + b[3]) / 2)
+                    Align.Bottom -> it.moveBy(0f, all[3] - b[3])
+                }
+            }
+        }
+    }
+
+    /**
+     * Spreads three or more picked items so the gaps between them are the same, across or down.
+     * The first and last stay where they are. Locked ones stay put.
+     */
+    fun spaceEvenly(across: Boolean) {
+        val group = picked
+        if (group.size < 3) return
+        val lo = if (across) 0 else 1
+        val hi = if (across) 2 else 3
+        val sorted = group.sortedBy { (it.bounds()[lo] + it.bounds()[hi]) / 2 }
+        val start = sorted.minOf { it.bounds()[lo] }
+        val end = sorted.maxOf { it.bounds()[hi] }
+        val sizes = sorted.map { it.bounds()[hi] - it.bounds()[lo] }
+        val gap = (end - start - sizes.sum()) / (sorted.size - 1)
+        val moves = HashMap<String, Float>()
+        var at = start
+        sorted.forEachIndexed { i, it ->
+            moves[it.id] = at - it.bounds()[lo]
+            at += sizes[i] + gap
+        }
+        change { list ->
+            list.map {
+                val m = moves[it.id]
+                if (m == null || it.locked) it else if (across) it.moveBy(m, 0f) else it.moveBy(0f, m)
+            }
+        }
     }
 
     fun undo() {
@@ -623,8 +796,8 @@ class BoardEditor(
             placing = null
             true
         }
-        selectedId != null -> {
-            selectedId = null
+        selectedIds.isNotEmpty() -> {
+            pick(null)
             true
         }
         else -> false

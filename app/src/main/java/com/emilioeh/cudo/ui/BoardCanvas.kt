@@ -37,9 +37,9 @@ const val GRID_STEP = 24f
 private enum class Start { Tap, Drag, Multi, LongPress }
 
 /**
- * The board: dot paper with its items. One finger uses the tool in hand (or moves the board when
- * it starts on empty paper), two fingers move and zoom, and a long press picks up any item,
- * locked ones too.
+ * The board: dot paper with its items. One finger uses the tool in hand (or draws a selection
+ * box when it starts on empty paper), two fingers move and zoom, and a long press picks up any
+ * item, locked ones too.
  */
 @Composable
 fun BoardCanvas(editor: BoardEditor, painter: ItemPainter, modifier: Modifier = Modifier) {
@@ -82,7 +82,7 @@ fun BoardCanvas(editor: BoardEditor, painter: ItemPainter, modifier: Modifier = 
                             while (true) {
                                 val ev = awaitPointerEvent()
                                 if (ev.changes.count { it.pressed } >= 2) {
-                                    editor.dragEnd()
+                                    editor.dragCancel()
                                     transformLoop(editor)
                                     break
                                 }
@@ -114,10 +114,20 @@ fun BoardCanvas(editor: BoardEditor, painter: ItemPainter, modifier: Modifier = 
             val corners = crop.second.corners().map { (x, y) -> editor.screenX(x) to editor.screenY(y) }
             drawCropFrame(corners, editor.cropHandles().map { it.first })
         } else {
-            editor.selected?.let { item ->
+            val picked = editor.picked
+            val handles = editor.handles()
+            for (item in picked) {
                 val corners = item.corners().map { (x, y) -> editor.screenX(x) to editor.screenY(y) }
-                drawSelection(item, corners, editor.handles())
+                drawSelection(item, corners, if (picked.size == 1) handles else null)
             }
+            if (picked.size > 1) {
+                com.emilioeh.cudo.model.itemsBounds(picked)?.let { b ->
+                    drawGroupBox(editor.screenX(b[0]), editor.screenY(b[1]), editor.screenX(b[2]), editor.screenY(b[3]))
+                }
+            }
+        }
+        editor.selectBox?.let { b ->
+            drawSelectBox(editor.screenX(b[0]), editor.screenY(b[1]), editor.screenX(b[2]), editor.screenY(b[3]))
         }
     }
 }
