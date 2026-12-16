@@ -156,4 +156,25 @@ object ToolIcons {
     val Filled = icon("Filled") {
         solid { moveTo(4f, 5.5f); lineTo(20f, 5.5f); lineTo(20f, 18.5f); lineTo(4f, 18.5f); close() }
     }
+
+    val Style = icon("Style") {
+        line {
+            moveTo(4f, 7f); lineTo(20f, 7f)
+            moveTo(4f, 12f); lineTo(20f, 12f)
+            moveTo(4f, 17f); lineTo(20f, 17f)
+        }
+        solid { dot(9f, 7f, 2.6f); dot(15.5f, 12f, 2.6f); dot(7.5f, 17f, 2.6f) }
+    }
+
+    val AlignLeft = icon("AlignLeft") {
+        line { moveTo(4f, 6f); lineTo(20f, 6f); moveTo(4f, 10f); lineTo(14f, 10f); moveTo(4f, 14f); lineTo(20f, 14f); moveTo(4f, 18f); lineTo(14f, 18f) }
+    }
+
+    val AlignCenter = icon("AlignCenter") {
+        line { moveTo(4f, 6f); lineTo(20f, 6f); moveTo(7f, 10f); lineTo(17f, 10f); moveTo(4f, 14f); lineTo(20f, 14f); moveTo(7f, 18f); lineTo(17f, 18f) }
+    }
+
+    val AlignRight = icon("AlignRight") {
+        line { moveTo(4f, 6f); lineTo(20f, 6f); moveTo(10f, 10f); lineTo(20f, 10f); moveTo(4f, 14f); lineTo(20f, 14f); moveTo(10f, 18f); lineTo(20f, 18f) }
+    }
 }

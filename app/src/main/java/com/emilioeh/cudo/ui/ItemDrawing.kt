@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.text.TextLayoutResult
@@ -15,8 +16,10 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -33,8 +36,17 @@ import kotlin.math.max
 
 fun paletteColor(i: Int) = Color(Palette.argb[Palette.index(i)])
 
-/** Text color that reads on a fill of palette color [i]. */
-fun inkOn(i: Int) = if (Palette.darkFill(i)) Color.White else Color(0xFF1C1B29)
+fun argbColor(argb: Long) = Color(argb)
+
+/** The font family for an index into [com.emilioeh.cudo.model.Look.fonts]. */
+fun fontFamilyOf(i: Int): FontFamily = when (i) {
+    1 -> FontFamily.Serif
+    2 -> FontFamily.Monospace
+    3 -> FontFamily.Cursive
+    else -> FontFamily.SansSerif
+}
+
+private val InkBlack = Palette.argb[Palette.BLACK]
 
 /**
  * Lays out and draws items. Text is laid out in board units (1 unit is 1 pixel at density 1)
@@ -44,63 +56,94 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
     /** On a dark board, black ink is drawn light so text and outlines stay visible. */
     var dark: Boolean = false
 
-    fun ink(i: Int): Color =
-        if (dark && Palette.index(i) == Palette.BLACK) Color(0xFFECEAF4) else paletteColor(i)
+    /** The color to draw lines and letters of [argb] in. */
+    fun ink(argb: Long): Color = if (dark && argb == InkBlack) Color(0xFFECEAF4) else Color(argb)
 
-    /** A faint edge so a black fill doesn't vanish into a dark board. */
-    private fun DrawScope.darkEdge(item: Item, left: Float, top: Float, radius: Float) {
-        if (dark && Palette.index(item.color) == Palette.BLACK) {
-            drawRoundRect(
-                Color(0x33FFFFFF),
-                topLeft = Offset(left, top),
-                size = Size(item.w, item.h),
-                cornerRadius = CornerRadius(radius),
-                style = Stroke(1.5f),
-            )
-        }
-    }
+    /** Letters on a filled note keep their own color; only letters on the bare board are lightened. */
+    fun textInk(item: Item): Color = if (item.hasFill) Color(item.inkColor) else ink(item.inkColor)
+
     private val unit = Density(1f, 1f)
     private val fitCache = object : LinkedHashMap<StickyKey, Float>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<StickyKey, Float>?) = size > 200
     }
 
-    private data class StickyKey(val text: String, val w: Float, val h: Float)
+    private data class StickyKey(
+        val text: String, val w: Float, val h: Float, val font: Int, val bold: Boolean, val italic: Boolean,
+    )
 
-    fun textStyle(kind: ItemKind, fontSize: Float, color: Color) = TextStyle(
-        fontFamily = FontFamily.Default,
-        fontWeight = if (kind == ItemKind.Sticky) FontWeight.Medium else FontWeight.Normal,
+    fun textStyle(item: Item, fontSize: Float, color: Color) = TextStyle(
+        fontFamily = fontFamilyOf(item.font),
+        fontWeight = when {
+            item.bold -> FontWeight.Bold
+            item.kind == ItemKind.Sticky -> FontWeight.Medium
+            else -> FontWeight.Normal
+        },
+        fontStyle = if (item.italic) FontStyle.Italic else FontStyle.Normal,
+        textDecoration = if (item.underline) TextDecoration.Underline else TextDecoration.None,
         fontSize = fontSize.sp,
         lineHeight = (fontSize * 1.25f).sp,
         color = color,
-        textAlign = if (kind == ItemKind.Sticky) TextAlign.Center else TextAlign.Start,
+        textAlign = when (item.textAlign) {
+            1 -> TextAlign.Center
+            2 -> TextAlign.End
+            else -> TextAlign.Start
+        },
     )
 
-    private fun layout(text: String, kind: ItemKind, fontSize: Float, width: Float, color: Color): TextLayoutResult =
+    private fun layout(item: Item, text: String, fontSize: Float, width: Float, color: Color): TextLayoutResult =
         measurer.measure(
             text = text,
-            style = textStyle(kind, fontSize, color),
+            style = textStyle(item, fontSize, color),
             constraints = Constraints(maxWidth = max(1, width.toInt())),
             density = unit,
         )
 
-    override fun of(text: String, fontSize: Float, width: Float): Float =
-        ceil(layout(text, ItemKind.Text, fontSize, width, Color.Black).size.height.toFloat())
+    override fun of(item: Item): Float =
+        ceil(layout(item, item.text, item.fontSize, item.w, Color.Black).size.height.toFloat())
 
-    /** The biggest font, up to the usual sticky size, that fits the sticky's text inside it. */
+    /** The sticky's font size: its own size, or the biggest that fits its text inside it. */
     fun stickyFont(item: Item): Float {
-        val key = StickyKey(item.text, item.w, item.h)
+        if (!item.autoFit) return item.fontSize
+        val key = StickyKey(item.text, item.w, item.h, item.font, item.bold, item.italic)
         fitCache[key]?.let { return it }
         val pad = Defaults.STICKY_PADDING
         val innerW = item.w - 2 * pad
         val innerH = item.h - 2 * pad
         var size = Defaults.STICKY_TEXT * (item.w / Defaults.STICKY_SIZE).coerceIn(0.6f, 3f)
         while (size > Defaults.MIN_TEXT) {
-            val l = layout(item.text.ifEmpty { " " }, ItemKind.Sticky, size, innerW, Color.Black)
+            val l = layout(item, item.text.ifEmpty { " " }, size, innerW, Color.Black)
             if (l.size.height <= innerH && !l.didOverflowWidth) break
             size -= 1f
         }
         fitCache[key] = size
         return size
+    }
+
+    private fun DrawScope.fillAndBorder(item: Item, left: Float, top: Float, radius: Float) {
+        val size = Size(item.w, item.h)
+        if (item.hasFill) {
+            drawRoundRect(argbColor(item.fillColor), topLeft = Offset(left, top), size = size, cornerRadius = CornerRadius(radius))
+        }
+        val bw = item.borderWidth
+        if (bw > 0f) {
+            drawRoundRect(
+                ink(item.strokeColor),
+                topLeft = Offset(left + bw / 2, top + bw / 2),
+                size = Size(max(0f, item.w - bw), max(0f, item.h - bw)),
+                cornerRadius = CornerRadius(radius + bw / 2),
+                style = Stroke(bw),
+            )
+        } else if (item.hasFill) {
+            // A faint edge so white on a light board, or black on a dark one, doesn't vanish.
+            val faint = when {
+                item.fillColor == 0xFFFFFFFF -> Color(0x221C1B29)
+                dark && item.fillColor == InkBlack -> Color(0x33FFFFFF)
+                else -> null
+            }
+            if (faint != null) {
+                drawRoundRect(faint, topLeft = Offset(left, top), size = size, cornerRadius = CornerRadius(radius), style = Stroke(1.5f))
+            }
+        }
     }
 
     fun DrawScope.drawItem(item: Item, showText: Boolean = true) {
@@ -109,60 +152,30 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
         rotate(item.rotation, pivot = Offset(item.x, item.y)) {
             when (item.kind) {
                 ItemKind.Sticky -> {
-                    drawRoundRect(
-                        Color.Black.copy(alpha = 0.10f),
-                        topLeft = Offset(left + 1f, top + 4f),
-                        size = Size(item.w, item.h),
-                        cornerRadius = CornerRadius(4f),
-                    )
-                    drawRoundRect(
-                        paletteColor(item.color),
-                        topLeft = Offset(left, top),
-                        size = Size(item.w, item.h),
-                        cornerRadius = CornerRadius(4f),
-                    )
-                    darkEdge(item, left, top, 4f)
-                    if (item.color == Palette.WHITE) {
+                    if (item.hasFill) {
                         drawRoundRect(
-                            Color(0x221C1B29),
-                            topLeft = Offset(left, top),
+                            Color.Black.copy(alpha = 0.10f),
+                            topLeft = Offset(left + 1f, top + 4f),
                             size = Size(item.w, item.h),
                             cornerRadius = CornerRadius(4f),
-                            style = Stroke(1f),
                         )
                     }
+                    fillAndBorder(item, left, top, 4f)
                     if (showText && item.text.isNotEmpty()) {
                         val pad = Defaults.STICKY_PADDING
-                        val l = layout(item.text, ItemKind.Sticky, stickyFont(item), item.w - 2 * pad, inkOn(item.color))
-                        drawText(
-                            l,
-                            topLeft = Offset(left + pad, item.y - l.size.height / 2f),
-                        )
+                        val l = layout(item, item.text, stickyFont(item), item.w - 2 * pad, textInk(item))
+                        clipRect(left, top, left + item.w, top + item.h) {
+                            drawText(l, topLeft = Offset(left + pad, item.y - l.size.height / 2f))
+                        }
                     }
                 }
-                ItemKind.Box -> {
-                    if (item.filled) {
-                        drawRoundRect(
-                            paletteColor(item.color),
-                            topLeft = Offset(left, top),
-                            size = Size(item.w, item.h),
-                            cornerRadius = CornerRadius(3f),
-                        )
-                        darkEdge(item, left, top, 3f)
-                    } else {
-                        val s = Defaults.BOX_STROKE
-                        drawRoundRect(
-                            ink(item.color),
-                            topLeft = Offset(left + s / 2, top + s / 2),
-                            size = Size(max(0f, item.w - s), max(0f, item.h - s)),
-                            cornerRadius = CornerRadius(5f),
-                            style = Stroke(s),
-                        )
+                ItemKind.Box -> fillAndBorder(item, left, top, 3f)
+                ItemKind.Text -> {
+                    fillAndBorder(item, left, top, 3f)
+                    if (showText && item.text.isNotEmpty()) {
+                        val l = layout(item, item.text, item.fontSize, item.w, textInk(item))
+                        drawText(l, topLeft = Offset(left, top))
                     }
-                }
-                ItemKind.Text -> if (showText && item.text.isNotEmpty()) {
-                    val l = layout(item.text, ItemKind.Text, item.fontSize, item.w, ink(item.color))
-                    drawText(l, topLeft = Offset(left, top))
                 }
             }
         }

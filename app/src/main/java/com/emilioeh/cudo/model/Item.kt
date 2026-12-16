@@ -35,7 +35,96 @@ data class Item(
     val fontSize: Float = Defaults.TEXT_SIZE,
     /** Locked items stay put: a drag over them moves the board instead. */
     val locked: Boolean = false,
+    /** Inside color as ARGB, [Look.NONE] for none, or [Look.AUTO] to follow [color] and [filled]. */
+    val fillArgb: Long = Look.AUTO,
+    /** Border color as ARGB, [Look.NONE] for none, or [Look.AUTO]. */
+    val strokeArgb: Long = Look.AUTO,
+    /** Border thickness in board units, or below 0 to follow the kind's default. */
+    val strokeWidth: Float = -1f,
+    /** Text color as ARGB, or [Look.AUTO]: stickies pick black or white to read on their fill. */
+    val textArgb: Long = Look.AUTO,
+    /** Index into [Look.fonts]. */
+    val font: Int = 0,
+    val bold: Boolean = false,
+    val italic: Boolean = false,
+    val underline: Boolean = false,
+    /** 0 left, 1 center, 2 right, or below 0 for the kind's default. */
+    val align: Int = -1,
+    /** Stickies: true shrinks the text to fit, false uses [fontSize]. */
+    val autoFit: Boolean = true,
 ) {
+    /** The inside color as ARGB, or [Look.NONE]. */
+    val fillColor: Long
+        get() = when {
+            fillArgb != Look.AUTO -> fillArgb
+            kind == ItemKind.Sticky -> Palette.argb[Palette.index(color)]
+            kind == ItemKind.Box && filled -> Palette.argb[Palette.index(color)]
+            else -> Look.NONE
+        }
+
+    /** The border color as ARGB, or [Look.NONE]. */
+    val strokeColor: Long
+        get() = when {
+            strokeArgb != Look.AUTO -> strokeArgb
+            kind == ItemKind.Box && !filled -> Palette.argb[Palette.index(color)]
+            else -> Look.NONE
+        }
+
+    /** Border thickness, 0 when there is no border. */
+    val borderWidth: Float
+        get() = when {
+            strokeColor == Look.NONE -> 0f
+            strokeWidth >= 0f -> strokeWidth
+            kind == ItemKind.Box -> Defaults.BOX_STROKE
+            else -> Defaults.STICKY_BORDER
+        }
+
+    /** The text color as ARGB. */
+    val inkColor: Long
+        get() = when {
+            textArgb != Look.AUTO -> textArgb
+            kind == ItemKind.Sticky -> Look.readableOn(fillColor)
+            else -> Palette.argb[Palette.index(color)]
+        }
+
+    /** 0 left, 1 center, 2 right. */
+    val textAlign: Int get() = if (align in 0..2) align else if (kind == ItemKind.Sticky) 1 else 0
+
+    val hasFill: Boolean get() = fillColor != Look.NONE
+
+    /**
+     * The color the one-tap colors change: the inside of stickies and filled boxes, the border of
+     * outline boxes and the letters of text.
+     */
+    val mainColor: Long
+        get() = when (kind) {
+            ItemKind.Sticky -> fillColor
+            ItemKind.Box -> if (hasFill) fillColor else strokeColor
+            ItemKind.Text -> inkColor
+        }
+
+    /** Sets [mainColor]. */
+    fun withMainColor(argb: Long): Item = when (kind) {
+        ItemKind.Sticky -> copy(fillArgb = argb)
+        ItemKind.Box -> if (hasFill) copy(fillArgb = argb) else copy(strokeArgb = argb, strokeWidth = borderWidthOr(Defaults.BOX_STROKE))
+        ItemKind.Text -> copy(textArgb = argb)
+    }
+
+    private fun borderWidthOr(fallback: Float) = if (strokeWidth >= 0f && strokeWidth > 0f) strokeWidth else fallback
+
+    /** A box that only outlines: no inside, a border in its main color. */
+    fun asOutline(): Item = if (!hasFill) this else copy(
+        fillArgb = Look.NONE,
+        strokeArgb = if (strokeColor == Look.NONE) fillColor else strokeColor,
+        strokeWidth = borderWidthOr(Defaults.BOX_STROKE),
+    )
+
+    /** A box that hides what's under it: filled with its main color, no border. */
+    fun asFilled(): Item = if (hasFill) this else copy(
+        fillArgb = if (strokeColor == Look.NONE) Palette.argb[Palette.BLACK] else strokeColor,
+        strokeArgb = Look.NONE,
+    )
+
     private val rad get() = Math.toRadians(rotation.toDouble())
 
     /** Turns a board point into this item's own coordinates (middle at 0,0, not rotated). */
@@ -60,8 +149,8 @@ data class Item(
         val outside = abs(lx) > w / 2 + slop || abs(ly) > h / 2 + slop
         if (outside) return false
         // An outline box is only touchable near its edge, so you can reach what it highlights.
-        if (kind == ItemKind.Box && !filled) {
-            val edge = slop + Defaults.BOX_STROKE * 2
+        if (kind == ItemKind.Box && !hasFill) {
+            val edge = slop + max(borderWidth, Defaults.BOX_STROKE) * 2
             val inside = abs(lx) < w / 2 - edge && abs(ly) < h / 2 - edge
             return !inside
         }
@@ -127,6 +216,40 @@ object Defaults {
     const val BOX_STROKE = 4f
     const val STICKY_PADDING = 14f
     const val STICKY_TEXT = 22f
+    const val STICKY_BORDER = 3f
+    const val MAX_BORDER = 24f
+}
+
+/** Style values shared by items: color sentinels and the font list. */
+object Look {
+    /** Follow the item's older color settings. Not a real color: its alpha is 0. */
+    const val AUTO = 1L
+    /** No color at all. */
+    const val NONE = 0L
+
+    val fonts = listOf("Sans", "Serif", "Mono", "Script")
+    val alignNames = listOf("Left", "Center", "Right")
+
+    /** Black or white, whichever reads better on [argb]. */
+    fun readableOn(argb: Long): Long {
+        if (argb == NONE) return Palette.argb[Palette.BLACK]
+        val r = ((argb shr 16) and 0xFF) / 255.0
+        val g = ((argb shr 8) and 0xFF) / 255.0
+        val b = (argb and 0xFF) / 255.0
+        fun lin(c: Double) = if (c <= 0.03928) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+        val lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+        return if (lum < 0.45) 0xFFFFFFFF else Palette.argb[Palette.BLACK]
+    }
+
+    /** "#RRGGBB" for an opaque color. */
+    fun hex(argb: Long) = "#%06X".format(argb and 0xFFFFFF)
+
+    /** Reads "RRGGBB" or "#RRGGBB" as an opaque color, or null. */
+    fun parseHex(text: String): Long? {
+        val t = text.trim().removePrefix("#")
+        if (t.length != 6 || t.any { it.lowercaseChar() !in "0123456789abcdef" }) return null
+        return 0xFF000000L or t.toLong(16)
+    }
 }
 
 /** The one-tap colors: red, black, yellow, blue, purple and white. */

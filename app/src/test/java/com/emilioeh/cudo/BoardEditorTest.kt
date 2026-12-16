@@ -17,7 +17,7 @@ import org.junit.Test
 
 class BoardEditorTest {
     // A 1000 x 2000 pixel screen at 2 pixels per dp, looking at board point 0,0 at 100%.
-    private val lineHeight = TextHeight { text, font, _ -> text.lines().size * font * 1.25f }
+    private val lineHeight = TextHeight { it.text.lines().size * it.fontSize * 1.25f }
     private var ids = 0
     private fun editor(items: List<Item> = emptyList(), camera: Camera = Camera()) =
         BoardEditor(items, mutableStateOf(camera), lineHeight, newId = { "n${++ids}" }).apply {
@@ -97,8 +97,8 @@ class BoardEditorTest {
         assertEquals(200f, box.w, 0.01f)
         assertEquals(100f, box.h, 0.01f)
         assertEquals(50f, box.x, 0.01f)
-        assertEquals(Palette.RED, box.color)
-        assertFalse(box.filled)
+        assertEquals(Palette.argb[Palette.RED], box.strokeColor)
+        assertFalse(box.hasFill)
         assertNull(e.placing)
         assertEquals(box.id, e.selectedId)
     }
@@ -139,8 +139,8 @@ class BoardEditorTest {
         assertEquals(3, e.items.size)
         assertEquals(e.items[1].id, e.selectedId)
         assertNotEquals("a", e.selectedId)
-        e.setColor(Palette.BLUE)
-        assertEquals(Palette.BLUE, e.selected!!.color)
+        e.setMainColor(Palette.argb[Palette.BLUE])
+        assertEquals(Palette.argb[Palette.BLUE], e.selected!!.fillColor)
         e.delete()
         assertEquals(listOf("a", "b"), e.items.map { it.id })
         e.select("b")
@@ -154,5 +154,32 @@ class BoardEditorTest {
         e.transform(500f, 1000f, 0f, 0f, 2f)
         assertEquals(2f, e.camera.value.zoom, 0.001f)
         assertEquals(0f, e.camera.value.centerX, 0.001f)
+    }
+
+    @Test fun styleChangesAreOneUndoStepEach() {
+        val e = editor(listOf(Item("t", ItemKind.Text, 0f, 0f, 200f, 30f, fontSize = 24f, text = "Hi")))
+        e.select("t")
+        e.restyle { it.copy(bold = true, font = 1) }
+        assertTrue(e.selected!!.bold)
+        // A slider drag is one step, and the text box grows with the letters.
+        e.restyleLive { it.copy(fontSize = 30f) }
+        e.restyleLive { it.copy(fontSize = 40f) }
+        e.restyleDone()
+        assertEquals(40f, e.selected!!.fontSize, 0.01f)
+        assertEquals(50f, e.selected!!.h, 0.01f)
+        e.undo()
+        assertEquals(24f, e.selected!!.fontSize, 0.01f)
+        assertTrue(e.selected!!.bold)
+        e.undo()
+        assertFalse(e.selected!!.bold)
+    }
+
+    @Test fun pickedColorsAreOfferedAgain() {
+        val e = editor(listOf(Item("a", ItemKind.Sticky, 0f, 0f, 100f, 100f), Item("b", ItemKind.Box, 300f, 0f, 100f, 100f)))
+        e.select("a")
+        e.setMainColor(0xFF12AB34)
+        e.select("b")
+        e.restyle { it.copy(strokeArgb = 0xFF00FF00) }
+        assertEquals(listOf(0xFF00FF00, 0xFF12AB34), e.colorsInUse())
     }
 }

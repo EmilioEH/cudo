@@ -10,15 +10,16 @@ import com.emilioeh.cudo.model.Defaults
 import com.emilioeh.cudo.model.History
 import com.emilioeh.cudo.model.Item
 import com.emilioeh.cudo.model.ItemKind
+import com.emilioeh.cudo.model.Look
 import com.emilioeh.cudo.model.Palette
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 
-/** How tall wrapped text is, in board units, for a font size and width in board units. */
+/** How tall an item's wrapped text is, in board units, at its font, size and width. */
 fun interface TextHeight {
-    fun of(text: String, fontSize: Float, width: Float): Float
+    fun of(item: Item): Float
 }
 
 /** What a one-finger drag is doing. */
@@ -304,7 +305,7 @@ class BoardEditor(
     /** Text items are as tall as their wrapped text. */
     private fun fitText(item: Item): Item {
         if (item.kind != ItemKind.Text) return item
-        val h = textHeight.of(item.text.ifEmpty { " " }, item.fontSize, item.w)
+        val h = textHeight.of(item.copy(text = item.text.ifEmpty { " " }))
         // Keep the top edge where it is when the height changes.
         val dh = h - item.h
         val (nx, ny) = item.toWorld(0f, dh / 2f)
@@ -351,14 +352,36 @@ class BoardEditor(
         if (sy > height * 0.35f || sy < 0f) camera.value = cam.panBy(0f, goal - sy, density)
     }
 
-    fun setColor(color: Int) {
+    /** Sets the color the one-tap colors change (see [Item.mainColor]). */
+    fun setMainColor(argb: Long) = restyle { it.withMainColor(argb) }
+
+    fun setFilled(filled: Boolean) = restyle { if (filled) it.asFilled() else it.asOutline() }
+
+    /** Changes the selected item's look as one undo step. Text is measured again. */
+    fun restyle(block: (Item) -> Item) {
         val id = selectedId ?: return
-        updateItem(id) { it.copy(color = Palette.index(color)) }
+        updateItem(id) { fitText(block(it)) }
     }
 
-    fun setFilled(filled: Boolean) {
+    /** Changes the selected item's look while a slider moves; [restyleDone] makes it one undo step. */
+    fun restyleLive(block: (Item) -> Item) {
         val id = selectedId ?: return
-        updateItem(id) { it.copy(filled = filled) }
+        live { list -> list.map { if (it.id == id) fitText(block(it)) else it } }
+    }
+
+    fun restyleDone() = endLive()
+
+    /** Colors on this board that aren't one-tap colors, newest first, for picking again. */
+    fun colorsInUse(limit: Int = 6): List<Long> {
+        val presets = Palette.argb.toSet()
+        val out = LinkedHashSet<Long>()
+        for (item in items.asReversed()) {
+            for (c in listOf(item.fillColor, item.strokeColor, item.inkColor)) {
+                if (c != Look.NONE && c != Look.AUTO && c !in presets) out += c
+            }
+            if (out.size >= limit) break
+        }
+        return out.take(limit)
     }
 
     fun toggleLock() {

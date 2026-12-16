@@ -2,6 +2,9 @@ package com.emilioeh.cudo
 
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onRoot
 import com.emilioeh.cudo.model.Board
 import com.emilioeh.cudo.model.Camera
@@ -12,6 +15,7 @@ import com.emilioeh.cudo.ui.BoardScreen
 import com.emilioeh.cudo.ui.BoardsScreen
 import com.emilioeh.cudo.ui.CudoTheme
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,6 +54,16 @@ class ScreenshotTest {
         Item("n", ItemKind.Text, -60f, 220f, 240f, 30f, fontSize = 20f, color = Palette.RED, text = "Too small to tap"),
     )
 
+    private val styled = listOf(
+        Item("t", ItemKind.Text, 40f, -170f, 420f, 50f, fontSize = 34f, text = "Checkout flow", font = 1, bold = true, textArgb = 0xFF0B6E4F),
+        Item("frame", ItemKind.Box, -60f, 40f, 200f, 300f, fillArgb = 0xFFE8F1FF, strokeArgb = 0xFF1F4FA8, strokeWidth = 6f),
+        Item("s1", ItemKind.Sticky, 170f, 0f, 160f, 160f, fillArgb = 0xFFFFD6E8, strokeArgb = 0xFFD6336C, strokeWidth = 4f,
+            text = "Price should stay visible", font = 2, align = 0),
+        Item("s2", ItemKind.Sticky, 170f, 180f, 160f, 160f, fillArgb = 0xFFFFFFFF, text = "Big tap target", autoFit = false,
+            fontSize = 28f, bold = true, italic = true, underline = true, textArgb = 0xFF7C5CFF),
+        Item("n", ItemKind.Text, -60f, 220f, 240f, 30f, fontSize = 22f, text = "Total sits here", font = 3, textArgb = 0xFFD6336C),
+    )
+
     private fun list(items: List<Board>, dark: Boolean = false) = compose.setContent {
         CudoTheme(dark = dark) {
             BoardsScreen(items, now, SnackbarHostState(), {}, {}, { _, _ -> }, {}, {})
@@ -86,4 +100,21 @@ class ScreenshotTest {
     @Config(qualifiers = COVER) @Test fun notesSelectedCover() { board(items = notes, selected = "s1"); shot("9-sticky-selected-cover") }
     @Config(qualifiers = INNER) @Test fun notesSelectedInner() { board(items = notes, selected = "hl"); shot("10-box-selected-inner") }
     @Config(qualifiers = INNER) @Test fun notesInnerDark() { board(dark = true, items = notes); shot("11-notes-inner-dark") }
+    @Config(qualifiers = INNER) @Test fun styledStickyInner() { board(items = styled, selected = "s1"); shot("12-styled-sticky-inner") }
+    @Config(qualifiers = INNER) @Test fun styledTextInner() { board(items = styled, selected = "t"); shot("13-styled-text-inner") }
+    @Config(qualifiers = COVER) @Test fun styleSheetCover() {
+        board(items = styled, selected = "s2")
+        compose.onNodeWithContentDescription("Style").performClick()
+        compose.waitForIdle()
+        shot("14-style-sheet-cover")
+    }
+    @Config(qualifiers = COVER) @Test fun colorPickerCover() {
+        board(items = styled, selected = "frame")
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.onAllNodesWithContentDescription("More colors")[0].performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        captureScreenRoboImage("$OUT/15-color-picker-cover.png")
+    }
+    @Config(qualifiers = INNER) @Test fun styledInnerDark() { board(dark = true, items = styled); shot("16-styled-inner-dark") }
 }

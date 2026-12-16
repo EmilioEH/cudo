@@ -1,5 +1,8 @@
 package com.emilioeh.cudo
 
+import com.emilioeh.cudo.model.Palette
+import com.emilioeh.cudo.model.Defaults
+import com.emilioeh.cudo.model.Look
 import com.emilioeh.cudo.model.History
 import com.emilioeh.cudo.model.Item
 import com.emilioeh.cudo.model.ItemKind
@@ -69,5 +72,42 @@ class ItemTest {
         assertEquals(a, h.redo(emptyList()))
         h.record(a)
         assertFalse(h.canRedo)
+    }
+
+    @Test fun olderItemsKeepTheirLook() {
+        val sticky = Item("s", ItemKind.Sticky, 0f, 0f, 100f, 100f, color = Palette.RED)
+        assertEquals(Palette.argb[Palette.RED], sticky.fillColor)
+        assertEquals(Look.NONE, sticky.strokeColor)
+        assertEquals(0xFFFFFFFF, sticky.inkColor)
+        val yellow = sticky.copy(color = Palette.YELLOW)
+        assertEquals(Palette.argb[Palette.BLACK], yellow.inkColor)
+        val outline = Item("b", ItemKind.Box, 0f, 0f, 100f, 100f, color = Palette.BLUE)
+        assertEquals(Look.NONE, outline.fillColor)
+        assertEquals(Palette.argb[Palette.BLUE], outline.strokeColor)
+        assertEquals(Defaults.BOX_STROKE, outline.borderWidth, 0f)
+        val filled = outline.copy(filled = true)
+        assertEquals(Palette.argb[Palette.BLUE], filled.fillColor)
+        assertEquals(0f, filled.borderWidth, 0f)
+    }
+
+    @Test fun boxesSwitchBetweenOutlineAndFilled() {
+        val outline = Item("b", ItemKind.Box, 0f, 0f, 100f, 100f, color = Palette.RED)
+        val filled = outline.asFilled()
+        assertEquals(Palette.argb[Palette.RED], filled.fillColor)
+        assertEquals(Look.NONE, filled.strokeColor)
+        val back = filled.withMainColor(0xFF123456).asOutline()
+        assertEquals(Look.NONE, back.fillColor)
+        assertEquals(0xFF123456, back.strokeColor)
+        assertEquals(Defaults.BOX_STROKE, back.borderWidth, 0f)
+        // Inside an outline box you reach what it highlights; a filled box takes the touch.
+        assertFalse(back.contains(0f, 0f))
+        assertTrue(filled.contains(0f, 0f))
+    }
+
+    @Test fun hexColors() {
+        assertEquals(0xFF12AB34, Look.parseHex("#12ab34"))
+        assertEquals(0xFF12AB34, Look.parseHex("12AB34"))
+        assertNull(Look.parseHex("12AB3"))
+        assertEquals("#12AB34", Look.hex(0xFF12AB34))
     }
 }
