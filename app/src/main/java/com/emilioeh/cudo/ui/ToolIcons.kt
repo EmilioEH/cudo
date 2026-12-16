@@ -225,4 +225,25 @@ object ToolIcons {
             moveTo(18f, 9f); lineTo(21f, 12f); lineTo(18f, 15f)
         }
     }
+
+    /** A plain line, for the line tool. */
+    val Line = icon("Line") { line { moveTo(5f, 19f); lineTo(19f, 5f) } }
+
+    /** A line with an arrowhead at the right. */
+    val EndsEnd = icon("EndsEnd") { line { moveTo(3f, 12f); lineTo(20f, 12f); moveTo(15f, 7f); lineTo(20f, 12f); lineTo(15f, 17f) } }
+
+    /** A line with an arrowhead at the left. */
+    val EndsStart = icon("EndsStart") { line { moveTo(4f, 12f); lineTo(21f, 12f); moveTo(9f, 7f); lineTo(4f, 12f); lineTo(9f, 17f) } }
+
+    /** A line with arrowheads at both ends. */
+    val EndsBoth = icon("EndsBoth") {
+        line {
+            moveTo(4f, 12f); lineTo(20f, 12f)
+            moveTo(15f, 7f); lineTo(20f, 12f); lineTo(15f, 17f)
+            moveTo(9f, 7f); lineTo(4f, 12f); lineTo(9f, 17f)
+        }
+    }
+
+    /** A line with no arrowheads. */
+    val EndsNone = icon("EndsNone") { line { moveTo(3f, 12f); lineTo(21f, 12f) } }
 }

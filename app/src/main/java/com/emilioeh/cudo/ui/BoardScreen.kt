@@ -122,11 +122,11 @@ val WIDE_LAYOUT = 600.dp
 
 enum class Tool(val label: String, val icon: ImageVector, val kind: ItemKind?, val coming: String = "", val short: String = label) {
     Select("Select", ToolIcons.Select, null),
-    Frame("Frame", ToolIcons.Frame, null, "Frames come in a later test build."),
+    Frame("Frame", ToolIcons.Frame, ItemKind.Frame),
     Sticky("Sticky note", ToolIcons.Sticky, ItemKind.Sticky, short = "Note"),
     Text("Text", ToolIcons.Text, ItemKind.Text),
     Box("Box", ToolIcons.Box, ItemKind.Box),
-    Arrow("Arrow", ToolIcons.Arrow, null, "Arrows come in a later test build."),
+    Arrow("Arrow", ToolIcons.Arrow, ItemKind.Line),
     Photo("Photo", ToolIcons.Photo, null),
     More("More", ToolIcons.More, null, "Stitching and collages come in a later test build."),
     ;
@@ -264,7 +264,12 @@ fun BoardScreen(
             }
         }
     }
-    val current = if (editor.placing == ItemKind.Box) Tool.Box else Tool.Select
+    val current = when (editor.placing) {
+        ItemKind.Box -> Tool.Box
+        ItemKind.Frame -> Tool.Frame
+        ItemKind.Line -> Tool.Arrow
+        else -> Tool.Select
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(LocalCanvasColors.current.background)) {
         val wide = maxWidth >= WIDE_LAYOUT
@@ -294,7 +299,7 @@ fun BoardScreen(
                             onRename = { renaming = true },
                             modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().padding(12.dp),
                         )
-                        if (editor.placing == ItemKind.Box) BoxHint(Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
+                        PlaceHint(editor, Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
                         TopNotes(editor, importing, Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
                         if (!cropping) {
                             ToolBar(
@@ -333,7 +338,7 @@ fun BoardScreen(
                         onRename = { renaming = true },
                         modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().padding(12.dp),
                     )
-                    if (editor.placing == ItemKind.Box) BoxHint(Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
+                    PlaceHint(editor, Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
                     TopNotes(editor, importing, Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
                     if (cropping) {
                         CropBar(editor, Modifier.align(Alignment.BottomCenter).padding(12.dp))
@@ -521,10 +526,21 @@ private fun CropBar(editor: BoardEditor, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun BoxHint(modifier: Modifier = Modifier) {
-    Chrome(modifier) {
+private fun PlaceHint(editor: BoardEditor, modifier: Modifier = Modifier) {
+    val text = when (editor.placing) {
+        ItemKind.Box -> "Drag over what you want to box"
+        ItemKind.Frame -> "Drag to draw a frame, or tap for a phone-size one"
+        ItemKind.Line -> if (editor.lineHeads) {
+            "Drag from one item to another to connect them with an arrow"
+        } else {
+            "Drag from one item to another to connect them with a line"
+        }
+        else -> return
+    }
+    Chrome(modifier.padding(horizontal = 16.dp)) {
         Text(
-            "Drag over what you want to box",
+            text,
+            textAlign = TextAlign.Center,
             style = MaterialTheme.typography.labelLarge,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
         )
@@ -599,6 +615,8 @@ private fun ToolBar(vertical: Boolean, current: Tool, onTool: (Tool) -> Unit, ed
     val button: @Composable (Tool) -> Unit = { tool ->
         if (tool == Tool.Select) {
             PointerButton(editor, on = current == Tool.Select) { onTool(Tool.Select) }
+        } else if (tool == Tool.Arrow) {
+            LineToolButton(editor, on = current == Tool.Arrow) { onTool(Tool.Arrow) }
         } else {
             ToolButton(tool, tool == current) { onTool(tool) }
         }
@@ -649,13 +667,66 @@ private fun PointerButton(editor: BoardEditor, on: Boolean, onPick: () -> Unit) 
     }
 }
 
+/** The arrow tool: shows Arrow or Line, whichever it makes, and opens a menu to pick. */
 @Composable
-private fun PointerRow(icon: ImageVector, label: String, note: String, chosen: Boolean, onClick: () -> Unit) {
+private fun LineToolButton(editor: BoardEditor, on: Boolean, onPick: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val heads = editor.lineHeads
+    Box {
+        LabeledButton(
+            if (heads) ToolIcons.Arrow else ToolIcons.Line,
+            if (heads) "Arrow" else "Line",
+            { open = true },
+            on = on,
+            description = if (heads) "Arrow. Tap to pick arrow or line" else "Line. Tap to pick arrow or line",
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            fun choose(arrow: Boolean) {
+                editor.lineHeads = arrow
+                onPick()
+                open = false
+            }
+            PointerRow(ToolIcons.Arrow, "Arrow", "Points from one item to another", chosen = on && heads) { choose(true) }
+            PointerRow(ToolIcons.Line, "Line", "A plain line, no arrowhead", chosen = on && !heads) { choose(false) }
+        }
+    }
+}
+
+/** Arrowheads on the selected line: none, at the end, at the start, or both. */
+@Composable
+private fun EndsButton(editor: BoardEditor, item: Item) {
+    var open by remember { mutableStateOf(false) }
+    val icon = when {
+        item.startHead && item.endHead -> ToolIcons.EndsBoth
+        item.endHead -> ToolIcons.EndsEnd
+        item.startHead -> ToolIcons.EndsStart
+        else -> ToolIcons.EndsNone
+    }
+    Box {
+        LabeledButton(icon, "Ends", { open = true }, description = "Arrowheads")
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            fun row(i: ImageVector, label: String, start: Boolean, end: Boolean) =
+                PointerRow(i, label, null, chosen = item.startHead == start && item.endHead == end) {
+                    editor.setHeads(start, end)
+                    open = false
+                }
+            row(ToolIcons.EndsEnd, "Arrow at the end", false, true)
+            row(ToolIcons.EndsStart, "Arrow at the start", true, false)
+            row(ToolIcons.EndsBoth, "Arrows at both ends", true, true)
+            row(ToolIcons.EndsNone, "No arrows", false, false)
+        }
+    }
+}
+
+@Composable
+private fun PointerRow(icon: ImageVector, label: String, note: String?, chosen: Boolean, onClick: () -> Unit) {
     DropdownMenuItem(
         text = {
             Column {
                 Text(label, style = MaterialTheme.typography.bodyLarge)
-                Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (note != null) {
+                    Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         },
         leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp)) },
@@ -760,6 +831,22 @@ private fun SelectionControls(
                     LabeledButton(ToolIcons.Filled, "Filled", { editor.setFilled(true) }, on = item.hasFill, description = "Filled box", toggle = true)
                 } else if (item.kind == ItemKind.Photo) {
                     LabeledButton(ToolIcons.Crop, "Crop", editor::startCrop, description = "Crop photo")
+                } else if (item.kind == ItemKind.Frame) {
+                    var naming by remember { mutableStateOf(false) }
+                    LabeledButton(Icons.Filled.Edit, "Name", { naming = true }, description = "Name frame")
+                    if (naming) {
+                        RenameDialog(
+                            current = item.frameTitle(),
+                            onDismiss = { naming = false },
+                            onRename = {
+                                naming = false
+                                editor.setTitle(it)
+                            },
+                            title = "Name frame",
+                        )
+                    }
+                } else if (item.kind == ItemKind.Line) {
+                    EndsButton(editor, item)
                 } else {
                     LabeledButton(Icons.Filled.Edit, "Edit", { editor.startEditing(item.id) }, description = "Edit text")
                 }
@@ -1042,6 +1129,8 @@ private fun kindName(kind: ItemKind) = when (kind) {
     ItemKind.Box -> "Box"
     ItemKind.Text -> "Text"
     ItemKind.Photo -> "Photo"
+    ItemKind.Frame -> "Frame"
+    ItemKind.Line -> "Line"
 }
 
 /** The most photos one pick can add. */

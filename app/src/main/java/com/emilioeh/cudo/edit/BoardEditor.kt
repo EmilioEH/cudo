@@ -13,6 +13,7 @@ import com.emilioeh.cudo.model.Item
 import com.emilioeh.cudo.model.ItemKind
 import com.emilioeh.cudo.model.Look
 import com.emilioeh.cudo.model.Palette
+import com.emilioeh.cudo.model.routeLines
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -27,10 +28,15 @@ fun interface TextHeight {
 
 /** What a one-finger drag is doing. */
 sealed interface Drag {
-    data class Move(val id: String, val lastX: Float, val lastY: Float) : Drag
+    /** Moves the picked items, and [carry]: what sits on a picked frame. */
+    data class Move(val id: String, val lastX: Float, val lastY: Float, val carry: Set<String> = emptySet()) : Drag
     data class Resize(val id: String, val sx: Int, val sy: Int) : Drag
     data class Rotate(val id: String) : Drag
     data class DrawBox(val id: String, val startX: Float, val startY: Float) : Drag
+    /** Draws a new line from where the finger went down. */
+    data class DrawLine(val id: String, val startX: Float, val startY: Float) : Drag
+    /** Moves one end of a line: the start when [start] is true. */
+    data class LineEnd(val id: String, val start: Boolean) : Drag
     /** Draws a selection box from where the finger went down on empty board. */
     data class SelectBox(val startX: Float, val startY: Float) : Drag
     /** Moves a crop edge: [sx] and [sy] are -1 or 1 for the side that moves, 0 for neither. */
@@ -89,6 +95,13 @@ class BoardEditor(
     /** The kind of item the next tap places, or null for the select tool. */
     var placing by mutableStateOf<ItemKind?>(null)
 
+    /** The line tool makes arrows when true and plain lines when false. */
+    var lineHeads by mutableStateOf(true)
+
+    /** The item a line end would attach to if the finger let go now. */
+    var attachHover by mutableStateOf<String?>(null)
+        private set
+
     var canUndo by mutableStateOf(false)
         private set
     var canRedo by mutableStateOf(false)
@@ -140,8 +153,9 @@ class BoardEditor(
     // ---- changes
 
     private fun commit(before: List<Item>, after: List<Item>) {
-        items = after
-        if (before != after) history.record(before)
+        val routed = routeLines(after)
+        items = routed
+        if (before != routed) history.record(before)
         flags()
     }
 
@@ -165,7 +179,7 @@ class BoardEditor(
 
     private fun live(block: (List<Item>) -> List<Item>) {
         if (liveBefore == null) liveBefore = items
-        items = block(items)
+        items = routeLines(block(items))
     }
 
     private fun endLive() {
@@ -184,10 +198,44 @@ class BoardEditor(
         return items.lastOrNull { (includeLocked || !it.locked) && it.contains(wx, wy, slop) }
     }
 
+    /**
+     * The front-most item a line end at the board point would attach to: any item but a line,
+     * locked ones too, touched anywhere inside.
+     */
+    fun attachTargetAt(wx: Float, wy: Float, exclude: Set<String> = emptySet()): Item? {
+        val slop = 4f * unitsPerPx * density
+        return items.lastOrNull { !it.isLine && it.id !in exclude && it.covers(wx, wy, slop) }
+    }
+
+    /** What sits on a frame and moves with it: unlocked items in front of it with their middle on it. */
+    fun frameContents(frame: Item, list: List<Item> = items): List<Item> {
+        if (frame.kind != ItemKind.Frame) return emptyList()
+        val at = list.indexOfFirst { it.id == frame.id }
+        if (at < 0) return emptyList()
+        return list.drop(at + 1).filter {
+            !it.locked && frame.covers(it.x, it.y) &&
+                // Attached lines follow their items by themselves.
+                !(it.isLine && (it.fromId.isNotEmpty() || it.toId.isNotEmpty()))
+        }
+    }
+
+    /** Everything on the picked frames that isn't picked itself. */
+    private fun carriedBy(ids: Set<String>, list: List<Item> = items): Set<String> {
+        val out = LinkedHashSet<String>()
+        for (f in list) if (f.id in ids && f.kind == ItemKind.Frame && !f.locked) {
+            for (c in frameContents(f, list)) if (c.id !in ids) out += c.id
+        }
+        return out
+    }
+
     /** Where the selected item's handles are on screen. */
     fun handles(): Handles? {
         val item = selected ?: return null
         if (item.locked || editingId == item.id || croppingId != null) return null
+        if (item.isLine) {
+            val ends = listOf(item.lineStart(), item.lineEnd()).map { (x, y) -> screenX(x) to screenY(y) }
+            return Handles(ends, ends[0], null)
+        }
         val corners = item.corners().map { (x, y) -> screenX(x) to screenY(y) }
         val (tx, ty) = item.toWorld(0f, -item.h / 2)
         val (ux, uy) = item.toWorld(0f, -item.h / 2 - 1f)
@@ -195,7 +243,7 @@ class BoardEditor(
         val reach = ROTATE_REACH_DP * density
         val rx = screenX(tx) + (screenX(ux) - screenX(tx)) / len * reach
         val ry = screenY(ty) + (screenY(uy) - screenY(ty)) / len * reach
-        return Handles(corners, screenX(tx) to screenY(ty), rx to ry)
+        return Handles(corners, screenX(tx) to screenY(ty), if (item.kind.turns) rx to ry else null)
     }
 
     private fun handleAt(sx: Float, sy: Float): Drag? {
@@ -203,7 +251,12 @@ class BoardEditor(
         val h = handles() ?: return null
         val touch = HANDLE_TOUCH_DP * density
         fun near(p: Pair<Float, Float>) = hypot(p.first - sx, p.second - sy) <= touch
-        if (near(h.rotate)) return Drag.Rotate(item.id)
+        if (item.isLine) {
+            val best = h.corners.indices.filter { near(h.corners[it]) }
+                .minByOrNull { hypot(h.corners[it].first - sx, h.corners[it].second - sy) } ?: return null
+            return Drag.LineEnd(item.id, start = best == 0)
+        }
+        if (h.rotate != null && near(h.rotate)) return Drag.Rotate(item.id)
         val signs = listOf(-1 to -1, 1 to -1, 1 to 1, -1 to 1)
         val best = h.corners.indices.filter { near(h.corners[it]) }
             .minByOrNull { hypot(h.corners[it].first - sx, h.corners[it].second - sy) } ?: return null
@@ -251,20 +304,54 @@ class BoardEditor(
         val wy = worldY(sy)
         drag = when {
             croppingId != null -> cropDragAt(sx, sy, wx, wy)
-            placing == ItemKind.Box -> {
-                val box = newItem(ItemKind.Box, wx, wy).copy(w = 1f, h = 1f)
-                live { it + box }
+            placing == ItemKind.Box || placing == ItemKind.Frame -> {
+                val kind = placing!!
+                val box = newItem(kind, wx, wy).copy(w = 1f, h = 1f)
+                // A new frame goes behind everything, so it sits under what it will hold.
+                live { if (kind == ItemKind.Frame) listOf(box) + it else it + box }
                 pick(box.id)
                 Drag.DrawBox(box.id, wx, wy)
+            }
+            placing == ItemKind.Line -> {
+                val from = attachTargetAt(wx, wy)
+                val line = newItem(ItemKind.Line, wx, wy).withEnds(wx, wy, wx, wy).copy(fromId = from?.id ?: "")
+                live { it + line }
+                pick(line.id)
+                Drag.DrawLine(line.id, wx, wy)
             }
             placing != null -> Drag.Pan
             else -> handleAt(sx, sy) ?: itemAt(sx, sy)?.let {
                 if (it.id !in selectedIds) {
                     if (addMode) setPicked(selectedIds + it.id) else pick(it.id)
                 }
-                Drag.Move(it.id, wx, wy)
+                startMove(it.id, wx, wy)
             } ?: if (panMode) Drag.Pan else Drag.SelectBox(wx, wy)
         }
+    }
+
+    /**
+     * Starts moving the picked items. Lines let go of items that stay behind, so a dragged
+     * arrow goes where the finger takes it; frames bring what sits on them.
+     */
+    private fun startMove(id: String, wx: Float, wy: Float): Drag {
+        val ids = selectedIds + id
+        val carry = carriedBy(ids)
+        val moving = ids + carry
+        if (items.any { it.id in ids && it.isLine && !it.locked && ((it.fromId.isNotEmpty() && it.fromId !in moving) || (it.toId.isNotEmpty() && it.toId !in moving)) }) {
+            live { list ->
+                list.map {
+                    if (it.id !in ids || !it.isLine || it.locked) {
+                        it
+                    } else {
+                        it.copy(
+                            fromId = if (it.fromId in moving) it.fromId else "",
+                            toId = if (it.toId in moving) it.toId else "",
+                        )
+                    }
+                }
+            }
+        }
+        return Drag.Move(id, wx, wy, carry)
     }
 
     fun dragTo(sx: Float, sy: Float, dx: Float, dy: Float) {
@@ -274,7 +361,10 @@ class BoardEditor(
             is Drag.Move -> {
                 val ids = selectedIds
                 live { list ->
-                    list.map { if ((it.id == d.id || it.id in ids) && !it.locked) it.moveBy(wx - d.lastX, wy - d.lastY) else it }
+                    list.map {
+                        val moves = it.id == d.id || it.id in ids || it.id in d.carry
+                        if (moves && !it.locked) it.moveBy(wx - d.lastX, wy - d.lastY) else it
+                    }
                 }
                 drag = d.copy(lastX = wx, lastY = wy)
             }
@@ -294,6 +384,29 @@ class BoardEditor(
                             w = abs(wx - d.startX),
                             h = abs(wy - d.startY),
                         )
+                    }
+                }
+            }
+            is Drag.DrawLine -> {
+                val line = items.firstOrNull { it.id == d.id } ?: return
+                attachHover = attachTargetAt(wx, wy, exclude = setOf(line.fromId))?.id
+                live { list -> list.map { if (it.id == d.id) it.withEnds(d.startX, d.startY, wx, wy).copy(toId = "") else it } }
+            }
+            is Drag.LineEnd -> {
+                val line = items.firstOrNull { it.id == d.id } ?: return
+                val other = if (d.start) line.toId else line.fromId
+                attachHover = attachTargetAt(wx, wy, exclude = setOf(other))?.id
+                live { list ->
+                    list.map {
+                        if (it.id != d.id) {
+                            it
+                        } else if (d.start) {
+                            val (bx, by) = it.lineEnd()
+                            it.withEnds(wx, wy, bx, by).copy(fromId = "")
+                        } else {
+                            val (ax, ay) = it.lineStart()
+                            it.withEnds(ax, ay, wx, wy).copy(toId = "")
+                        }
                     }
                 }
             }
@@ -338,13 +451,35 @@ class BoardEditor(
             live { list ->
                 list.map {
                     if (it.id == d.id && (it.w < Defaults.MIN_SIZE || it.h < Defaults.MIN_SIZE)) {
-                        it.copy(x = d.startX, y = d.startY, w = Defaults.BOX_W, h = Defaults.BOX_H)
+                        val std = newItem(it.kind, d.startX, d.startY)
+                        it.copy(x = std.x, y = std.y, w = std.w, h = std.h)
                     } else {
                         it
                     }
                 }
             }
             placing = null
+        }
+        if (d is Drag.DrawLine || d is Drag.LineEnd) {
+            val id = if (d is Drag.DrawLine) d.id else (d as Drag.LineEnd).id
+            val hover = attachHover
+            attachHover = null
+            live { list ->
+                list.map {
+                    if (it.id != id) return@map it
+                    when {
+                        d is Drag.LineEnd && d.start -> it.copy(fromId = hover ?: "")
+                        hover != null -> it.copy(toId = hover)
+                        // A line too short to see, ending on nothing, becomes a standard one.
+                        d is Drag.DrawLine && it.w < Defaults.MIN_SIZE -> {
+                            val (ax, ay) = it.lineStart()
+                            it.withEnds(ax, ay, ax + Defaults.LINE_LENGTH, ay)
+                        }
+                        else -> it
+                    }
+                }
+            }
+            if (d is Drag.DrawLine) placing = null
         }
         endLive()
     }
@@ -377,6 +512,13 @@ class BoardEditor(
             ItemKind.Box -> base.copy(w = Defaults.BOX_W, h = Defaults.BOX_H)
             ItemKind.Text -> fitText(base.copy(w = Defaults.TEXT_W, h = Defaults.TEXT_SIZE))
             ItemKind.Photo -> base.copy(w = Defaults.PHOTO_SIZE, h = Defaults.PHOTO_SIZE)
+            ItemKind.Frame -> base.copy(
+                w = Defaults.FRAME_W,
+                h = Defaults.FRAME_H,
+                title = "Frame ${items.count { it.kind == ItemKind.Frame } + 1}",
+            )
+            ItemKind.Line -> base.copy(startHead = false, endHead = lineHeads)
+                .withEnds(wx - Defaults.LINE_LENGTH / 2, wy, wx + Defaults.LINE_LENGTH / 2, wy)
         }
     }
 
@@ -430,7 +572,10 @@ class BoardEditor(
     fun place(kind: ItemKind, wx: Float, wy: Float): Item {
         val item = newItem(kind, wx, wy)
         placing = null
-        if (kind == ItemKind.Box) {
+        if (kind == ItemKind.Frame) {
+            change { listOf(item) + it }
+            pick(item.id)
+        } else if (!kind.hasText) {
             change { it + item }
             pick(item.id)
         } else {
@@ -492,7 +637,7 @@ class BoardEditor(
 
     fun setText(text: String) {
         val id = editingId ?: return
-        items = items.map { if (it.id == id) fitText(it.copy(text = text)) else it }
+        items = routeLines(items.map { if (it.id == id) fitText(it.copy(text = text)) else it })
     }
 
     fun finishEditing() {
@@ -603,6 +748,12 @@ class BoardEditor(
 
     fun setFilled(filled: Boolean) = restyle { if (filled) it.asFilled() else it.asOutline() }
 
+    /** Sets which ends of the selected line have arrowheads. */
+    fun setHeads(start: Boolean, end: Boolean) = restyle { if (it.isLine) it.copy(startHead = start, endHead = end) else it }
+
+    /** Names the selected frame. */
+    fun setTitle(title: String) = restyle { if (it.kind == ItemKind.Frame) it.copy(title = title.trim()) else it }
+
     /** Changes the selected item's look as one undo step. Text is measured again. */
     fun restyle(block: (Item) -> Item) {
         val id = selectedId ?: return
@@ -691,14 +842,30 @@ class BoardEditor(
         val ids = selectedIds
         if (ids.isEmpty()) return
         val step = 24f
+        // Frames bring copies of what sits on them.
+        val withFrames = ids + carriedBy(ids)
+        // Attached lines between copied items come along too.
+        val all = withFrames + items.filter {
+            it.isLine && it.id !in withFrames && (it.fromId.isNotEmpty() || it.toId.isNotEmpty()) &&
+                (it.fromId.isEmpty() || it.fromId in withFrames) && (it.toId.isEmpty() || it.toId in withFrames)
+        }.map { it.id }
+        val newIds = all.associateWith { newId() }
         val copies = LinkedHashSet<String>()
         change { list ->
             buildList {
                 for (it in list) {
                     add(it)
-                    if (it.id in ids) {
-                        val copy = it.copy(id = newId(), x = it.x + step, y = it.y + step, locked = false)
-                        copies += copy.id
+                    if (it.id in all) {
+                        // A copied line stays attached only to items copied with it.
+                        val copy = it.copy(
+                            id = newIds.getValue(it.id),
+                            x = it.x + step,
+                            y = it.y + step,
+                            locked = false,
+                            fromId = newIds[it.fromId] ?: "",
+                            toId = newIds[it.toId] ?: "",
+                        )
+                        if (it.id in ids) copies += copy.id
                         add(copy)
                     }
                 }
@@ -721,19 +888,34 @@ class BoardEditor(
         val group = picked
         if (group.size < 2) return
         val all = com.emilioeh.cudo.model.itemsBounds(group) ?: return
-        val ids = selectedIds
+        val moves = HashMap<String, Pair<Float, Float>>()
+        for (it in group) {
+            if (it.locked) continue
+            val b = it.bounds()
+            moves[it.id] = when (how) {
+                Align.Left -> (all[0] - b[0]) to 0f
+                Align.Center -> ((all[0] + all[2]) / 2 - (b[0] + b[2]) / 2) to 0f
+                Align.Right -> (all[2] - b[2]) to 0f
+                Align.Top -> 0f to (all[1] - b[1])
+                Align.Middle -> 0f to ((all[1] + all[3]) / 2 - (b[1] + b[3]) / 2)
+                Align.Bottom -> 0f to (all[3] - b[3])
+            }
+        }
+        moveAll(moves)
+    }
+
+    /** Moves items by their own amounts as one step. A moved frame brings what sits on it. */
+    private fun moveAll(moves: Map<String, Pair<Float, Float>>) {
+        val all = HashMap(moves)
+        for (f in items) {
+            val m = moves[f.id] ?: continue
+            if (f.kind != ItemKind.Frame) continue
+            for (c in frameContents(f)) if (c.id !in moves) all[c.id] = m
+        }
         change { list ->
             list.map {
-                if (it.id !in ids || it.locked) return@map it
-                val b = it.bounds()
-                when (how) {
-                    Align.Left -> it.moveBy(all[0] - b[0], 0f)
-                    Align.Center -> it.moveBy((all[0] + all[2]) / 2 - (b[0] + b[2]) / 2, 0f)
-                    Align.Right -> it.moveBy(all[2] - b[2], 0f)
-                    Align.Top -> it.moveBy(0f, all[1] - b[1])
-                    Align.Middle -> it.moveBy(0f, (all[1] + all[3]) / 2 - (b[1] + b[3]) / 2)
-                    Align.Bottom -> it.moveBy(0f, all[3] - b[3])
-                }
+                val m = all[it.id]
+                if (m == null || it.locked) it else it.moveBy(m.first, m.second)
             }
         }
     }
@@ -752,18 +934,14 @@ class BoardEditor(
         val end = sorted.maxOf { it.bounds()[hi] }
         val sizes = sorted.map { it.bounds()[hi] - it.bounds()[lo] }
         val gap = (end - start - sizes.sum()) / (sorted.size - 1)
-        val moves = HashMap<String, Float>()
+        val moves = HashMap<String, Pair<Float, Float>>()
         var at = start
         sorted.forEachIndexed { i, it ->
-            moves[it.id] = at - it.bounds()[lo]
+            val m = at - it.bounds()[lo]
+            if (!it.locked) moves[it.id] = if (across) m to 0f else 0f to m
             at += sizes[i] + gap
         }
-        change { list ->
-            list.map {
-                val m = moves[it.id]
-                if (m == null || it.locked) it else if (across) it.moveBy(m, 0f) else it.moveBy(0f, m)
-            }
-        }
+        moveAll(moves)
     }
 
     fun undo() {
@@ -794,6 +972,7 @@ class BoardEditor(
         }
         placing != null -> {
             placing = null
+            attachHover = null
             true
         }
         selectedIds.isNotEmpty() -> {
@@ -812,10 +991,13 @@ class BoardEditor(
     }
 }
 
-/** Screen positions of the selection handles: corners (TL, TR, BR, BL), the top middle, and the turn handle. */
+/**
+ * Screen positions of the selection handles: corners (TL, TR, BR, BL), the top middle, and the
+ * turn handle, which frames and lines don't have. A line's two corners are its start and end.
+ */
 data class Handles(
     val corners: List<Pair<Float, Float>>,
     val topMiddle: Pair<Float, Float>,
-    val rotate: Pair<Float, Float>,
+    val rotate: Pair<Float, Float>?,
 )
 

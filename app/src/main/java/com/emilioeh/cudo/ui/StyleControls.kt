@@ -384,7 +384,17 @@ private fun NumberSlider(
 fun StyleControls(editor: BoardEditor, item: Item, painter: ItemPainter, modifier: Modifier = Modifier) {
     val recent = editor.colorsInUse()
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (item.kind != ItemKind.Text) {
+        if (item.kind == ItemKind.Line) {
+            StyleLabel("Line color")
+            ColorChoices(item.strokeColor, recent, allowNone = false, onPick = { c -> editor.restyle { it.copy(strokeArgb = c) } })
+            NumberSlider(
+                "Line thickness",
+                item.borderWidth,
+                1f..Defaults.MAX_BORDER,
+                onChange = { v -> editor.restyleLive { it.copy(strokeWidth = v) } },
+                onDone = editor::restyleDone,
+            )
+        } else if (item.kind != ItemKind.Text) {
             if (item.kind != ItemKind.Photo) {
                 StyleLabel("Inside")
                 ColorChoices(item.fillColor, recent, allowNone = true, onPick = { c -> editor.restyle { it.copy(fillArgb = c) } })

@@ -126,6 +126,11 @@ fun BoardCanvas(editor: BoardEditor, painter: ItemPainter, modifier: Modifier = 
                 }
             }
         }
+        editor.attachHover?.let { id ->
+            editor.items.firstOrNull { it.id == id }?.let { t ->
+                drawAttachTarget(t.corners().map { (x, y) -> editor.screenX(x) to editor.screenY(y) })
+            }
+        }
         editor.selectBox?.let { b ->
             drawSelectBox(editor.screenX(b[0]), editor.screenY(b[1]), editor.screenX(b[2]), editor.screenY(b[3]))
         }

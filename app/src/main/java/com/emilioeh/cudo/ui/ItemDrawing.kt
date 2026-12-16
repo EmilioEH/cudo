@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -21,6 +22,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
@@ -179,6 +181,53 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
         if (border) fillAndBorder(item, left, top, 0f)
     }
 
+    private fun DrawScope.drawFrame(item: Item, left: Float, top: Float) {
+        if (item.hasFill) {
+            drawRect(Color.Black.copy(alpha = 0.06f), topLeft = Offset(left, top + 3f), size = Size(item.w, item.h))
+        }
+        fillAndBorder(item, left, top, 0f)
+        val l = measurer.measure(
+            text = item.frameTitle(),
+            style = TextStyle(
+                fontSize = Defaults.FRAME_TITLE_SIZE.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (dark) Color(0xFFB9B6C8) else Color(0xFF6B6880),
+            ),
+            constraints = Constraints(maxWidth = max(1, item.w.toInt())),
+            density = unit,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        drawText(l, topLeft = Offset(left, top - Defaults.FRAME_TITLE_SPACE + (Defaults.FRAME_TITLE_SPACE - 6f - l.size.height)))
+    }
+
+    /** A line drawn along the item's own x axis, with arrowheads that point out of its ends. */
+    private fun DrawScope.drawLineItem(item: Item) {
+        val color = ink(item.strokeColor)
+        val bw = max(1f, item.borderWidth)
+        val head = 8f + bw * 3f
+        val half = item.w / 2
+        // Stop the line under the arrowhead, so its end doesn't poke out of the point.
+        val pull = minOf(head * 0.8f, half)
+        val x0 = item.x - half + if (item.startHead) pull else 0f
+        val x1 = item.x + half - if (item.endHead) pull else 0f
+        if (x1 > x0) {
+            drawLine(color, Offset(x0, item.y), Offset(x1, item.y), strokeWidth = bw, cap = StrokeCap.Round)
+        }
+        fun arrow(tipX: Float, dir: Float) {
+            val back = tipX - dir * minOf(head, item.w)
+            val path = Path().apply {
+                moveTo(tipX, item.y)
+                lineTo(back, item.y - head * 0.5f)
+                lineTo(back, item.y + head * 0.5f)
+                close()
+            }
+            drawPath(path, color)
+        }
+        if (item.endHead && item.w > 0f) arrow(item.x + half, 1f)
+        if (item.startHead && item.w > 0f) arrow(item.x - half, -1f)
+    }
+
     fun DrawScope.drawItem(item: Item, showText: Boolean = true, alpha: Float = 1f, border: Boolean = true) {
         val left = item.x - item.w / 2
         val top = item.y - item.h / 2
@@ -204,6 +253,8 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
                 }
                 ItemKind.Box -> fillAndBorder(item, left, top, 3f)
                 ItemKind.Photo -> drawPhoto(item, left, top, alpha, border)
+                ItemKind.Frame -> drawFrame(item, left, top)
+                ItemKind.Line -> drawLineItem(item)
                 ItemKind.Text -> {
                     fillAndBorder(item, left, top, 3f)
                     if (showText && item.text.isNotEmpty()) {
@@ -275,11 +326,13 @@ fun DrawScope.drawSelection(item: Item, corners: List<Pair<Float, Float>>, handl
     }
     drawPath(outline, SelectionColor, style = Stroke(1.5.dp.toPx()))
     if (handles == null) return
-    val (tx, ty) = handles.topMiddle
-    val (rx, ry) = handles.rotate
-    drawLine(SelectionColor, Offset(tx, ty), Offset(rx, ry), strokeWidth = 1.5.dp.toPx())
+    val rotate = handles.rotate
+    if (rotate != null) {
+        val (tx, ty) = handles.topMiddle
+        drawLine(SelectionColor, Offset(tx, ty), Offset(rotate.first, rotate.second), strokeWidth = 1.5.dp.toPx())
+    }
     val r = 7.dp.toPx()
-    for ((x, y) in handles.corners + listOf(handles.rotate)) {
+    for ((x, y) in handles.corners + listOfNotNull(rotate)) {
         drawCircle(Color.White, r, Offset(x, y))
         drawCircle(SelectionColor, r, Offset(x, y), style = Stroke(2.dp.toPx()))
     }
@@ -300,4 +353,15 @@ fun DrawScope.drawGroupBox(l: Float, t: Float, r: Float, b: Float) {
 fun DrawScope.drawSelectBox(l: Float, t: Float, r: Float, b: Float) {
     drawRect(SelectionColor.copy(alpha = 0.10f), topLeft = Offset(l, t), size = Size(r - l, b - t))
     drawRect(SelectionColor, topLeft = Offset(l, t), size = Size(r - l, b - t), style = Stroke(1.5.dp.toPx()))
+}
+
+/** The outline of the item a line end will attach to when the finger lets go. */
+fun DrawScope.drawAttachTarget(corners: List<Pair<Float, Float>>) {
+    val outline = Path().apply {
+        moveTo(corners[0].first, corners[0].second)
+        for (i in 1..3) lineTo(corners[i].first, corners[i].second)
+        close()
+    }
+    drawPath(outline, SelectionColor.copy(alpha = 0.25f), style = Stroke(6.dp.toPx()))
+    drawPath(outline, SelectionColor, style = Stroke(2.dp.toPx()))
 }
