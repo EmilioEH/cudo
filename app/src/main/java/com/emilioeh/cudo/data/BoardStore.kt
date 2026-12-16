@@ -60,7 +60,11 @@ class BoardStore(
     @Synchronized
     fun cleanPhotos(id: String) {
         val board = load(id) ?: return
-        val used = board.items.mapNotNull { item -> item.src.takeIf { it.isNotEmpty() }?.substringBefore('.') }.toSet()
+        // A stitched photo also keeps the screenshots it was made from, so it can be changed later.
+        val used = board.items.flatMap { item -> listOf(item.src) + item.stitch.map { it.src } }
+            .filter { it.isNotEmpty() }
+            .map { it.substringBefore('.') }
+            .toSet()
         photosDir(id).listFiles()?.forEach { f ->
             val stem = f.name.substringBefore('.').substringBefore(ORIGINAL_MARK)
             if (stem !in used) f.delete()

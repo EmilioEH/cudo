@@ -152,8 +152,11 @@ data class Item(
      * false when they leave and arrive from the side. Kept up to date by [routeLines].
      */
     val vertical: Boolean = false,
+    /** Photos made by stitching screenshots: the screenshots and their trims, so it can be changed later. */
+    val stitch: List<StitchPart> = emptyList(),
 ) {
     val isLine get() = kind == ItemKind.Line
+    val isStitch get() = kind == ItemKind.Photo && stitch.isNotEmpty()
 
     /** The inside color as ARGB, or [Look.NONE]. */
     val fillColor: Long
