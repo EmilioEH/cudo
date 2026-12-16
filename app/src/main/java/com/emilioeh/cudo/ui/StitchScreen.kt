@@ -228,7 +228,6 @@ fun StitchScreen(
 
 /** A screenshot's picture for a column [widthPx] wide, and its height over width. */
 @Composable
-@Composable
 private fun picture(part: StitchPart, photos: PhotoSource?, widthPx: Float): Pair<ImageBitmap?, Float> {
     val loaded = photos?.bitmap(part.src, (widthPx * GUESS_RATIO).roundToInt())
     val ratio = loaded?.let { facingRatio(it, part.turns) } ?: GUESS_RATIO
