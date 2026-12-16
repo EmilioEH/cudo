@@ -16,6 +16,7 @@ import com.emilioeh.cudo.model.ItemKind
 import com.emilioeh.cudo.model.Look
 import com.emilioeh.cudo.model.Palette
 import com.emilioeh.cudo.model.Route
+import com.emilioeh.cudo.model.Shape
 import com.emilioeh.cudo.model.itemsBounds
 import com.emilioeh.cudo.model.routeLines
 import java.util.UUID
@@ -105,6 +106,9 @@ class BoardEditor(
 
     /** New lines are straight, curved or angled: whatever was picked last. */
     var lineRoute by mutableStateOf(Route.Straight)
+
+    /** The shape the box tool makes. */
+    var boxShape by mutableStateOf(Shape.Box)
 
     /** The screen size a tap with the frame tool makes. */
     var frameDevice by mutableStateOf(Device.FoldCover)
@@ -579,7 +583,10 @@ class BoardEditor(
         val base = Item(id = newId(), kind = kind, x = wx, y = wy, w = 0f, h = 0f, color = Palette.defaultFor(kind))
         return when (kind) {
             ItemKind.Sticky -> base.copy(w = Defaults.STICKY_SIZE, h = Defaults.STICKY_SIZE)
-            ItemKind.Box -> base.copy(w = Defaults.BOX_W, h = Defaults.BOX_H)
+            ItemKind.Box -> when (boxShape) {
+                Shape.Circle, Shape.Diamond -> base.copy(w = Defaults.BOX_H, h = Defaults.BOX_H, shape = boxShape)
+                else -> base.copy(w = Defaults.BOX_W, h = Defaults.BOX_H, shape = boxShape)
+            }
             ItemKind.Text -> fitText(base.copy(w = Defaults.TEXT_W, h = Defaults.TEXT_SIZE))
             ItemKind.Photo -> base.copy(w = Defaults.PHOTO_SIZE, h = Defaults.PHOTO_SIZE)
             ItemKind.Frame -> base.copy(
@@ -825,6 +832,12 @@ class BoardEditor(
     fun setRoute(route: Route) {
         lineRoute = route
         restyle { if (it.isLine) it.copy(route = route) else it }
+    }
+
+    /** Makes the selected box a box, rounded box, circle or diamond. New boxes follow the same choice. */
+    fun setShape(shape: Shape) {
+        boxShape = shape
+        restyle { if (it.kind == ItemKind.Box) it.copy(shape = shape) else it }
     }
 
     /** Solid, dashed or dotted, for the selected line or border. */

@@ -7,6 +7,7 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 import kotlin.math.sin
 
 /** The kinds of things that sit on a board. */
@@ -34,6 +35,15 @@ enum class Route { Straight, Curved, Angled }
 /** How a line or border is drawn: one solid stroke, dashes or dots. */
 @Serializable
 enum class Dash { Solid, Dashed, Dotted }
+
+/** What a box item looks like: a box, a box with round corners, a circle or a diamond. */
+@Serializable
+enum class Shape(val label: String, val short: String) {
+    Box("Box", "Box"),
+    Rounded("Rounded box", "Rounded"),
+    Circle("Circle", "Circle"),
+    Diamond("Diamond", "Diamond"),
+}
 
 /** Screen sizes a new frame can take, in board units (dp). */
 enum class Device(val label: String, val w: Float, val h: Float) {
@@ -121,6 +131,8 @@ data class Item(
     val route: Route = Route.Straight,
     /** Lines and borders: solid, dashed or dotted. */
     val dash: Dash = Dash.Solid,
+    /** Boxes: box, rounded box, circle or diamond. */
+    val shape: Shape = Shape.Box,
     /**
      * Curved and angled lines attached to an item: true when they leave and arrive up or down,
      * false when they leave and arrive from the side. Kept up to date by [routeLines].
@@ -246,6 +258,15 @@ data class Item(
             val inside = abs(lx) < w / 2 - edge && abs(ly) < h / 2 - edge
             return near && !inside
         }
+        if (kind == ItemKind.Box && (shape == Shape.Circle || shape == Shape.Diamond)) {
+            val inShape = shapeHas(lx, ly, w / 2 + slop, h / 2 + slop)
+            if (!inShape) return false
+            if (hasFill) return true
+            val edge = slop + max(borderWidth, Defaults.BOX_STROKE) * 2
+            val iw = w / 2 - edge
+            val ih = h / 2 - edge
+            return iw <= 0f || ih <= 0f || !shapeHas(lx, ly, iw, ih)
+        }
         val outside = abs(lx) > w / 2 + slop || abs(ly) > h / 2 + slop
         if (outside) return false
         // An outline box is only touchable near its edge, so you can reach what it highlights.
@@ -368,14 +389,26 @@ data class Item(
         val (lx, ly) = toLocal(px, py)
         val hw = w / 2
         val hh = h / 2
-        if (abs(lx) <= hw && abs(ly) <= hh) return x to y
+        val inside = if (kind == ItemKind.Box) shapeHas(lx, ly, hw, hh) else abs(lx) <= hw && abs(ly) <= hh
+        if (inside) return x to y
         val tx = if (abs(lx) > 0.0001f) hw / abs(lx) else Float.MAX_VALUE
         val ty = if (abs(ly) > 0.0001f) hh / abs(ly) else Float.MAX_VALUE
-        val t = min(tx, ty)
+        val t = when {
+            kind == ItemKind.Box && shape == Shape.Circle -> 1f / sqrt((lx / hw) * (lx / hw) + (ly / hh) * (ly / hh))
+            kind == ItemKind.Box && shape == Shape.Diamond -> 1f / (abs(lx) / hw + abs(ly) / hh)
+            else -> min(tx, ty)
+        }
         val len = hypot(lx, ly)
         val ex = lx * t + lx / len * gap
         val ey = ly * t + ly / len * gap
         return toWorld(ex, ey)
+    }
+
+    /** Whether a point (in the item's own frame) is inside a circle or diamond of half sizes [hw], [hh]. */
+    private fun shapeHas(lx: Float, ly: Float, hw: Float, hh: Float): Boolean = when (shape) {
+        Shape.Circle -> (lx / hw) * (lx / hw) + (ly / hh) * (ly / hh) <= 1f
+        Shape.Diamond -> abs(lx) / hw + abs(ly) / hh <= 1f
+        else -> abs(lx) <= hw && abs(ly) <= hh
     }
 
     /**

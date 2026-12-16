@@ -111,6 +111,7 @@ import com.emilioeh.cudo.model.Camera
 import com.emilioeh.cudo.model.Defaults
 import com.emilioeh.cudo.model.Device
 import com.emilioeh.cudo.model.Route
+import com.emilioeh.cudo.model.Shape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TextButton
@@ -543,7 +544,11 @@ private fun CropBar(editor: BoardEditor, modifier: Modifier = Modifier) {
 @Composable
 private fun PlaceHint(editor: BoardEditor, modifier: Modifier = Modifier) {
     val text = when (editor.placing) {
-        ItemKind.Box -> "Drag over what you want to box"
+        ItemKind.Box -> if (editor.boxShape == Shape.Box) {
+            "Drag over what you want to box"
+        } else {
+            "Drag to draw a ${editor.boxShape.label.lowercase()}, or tap for one"
+        }
         ItemKind.Frame -> "Drag to draw a frame, or tap for one at ${editor.frameDevice.label} size"
         ItemKind.Line -> if (editor.lineHeads) {
             "Drag from one item to another to connect them with an arrow"
@@ -639,6 +644,8 @@ private fun ToolBar(vertical: Boolean, current: Tool, onTool: (Tool) -> Unit, ed
             LineToolButton(editor, on = current == Tool.Arrow) { onTool(Tool.Arrow) }
         } else if (tool == Tool.Frame) {
             FrameToolButton(editor, on = current == Tool.Frame) { onTool(Tool.Frame) }
+        } else if (tool == Tool.Box) {
+            ShapeToolButton(editor, on = current == Tool.Box) { onTool(Tool.Box) }
         } else {
             ToolButton(tool, tool == current) { onTool(tool) }
         }
@@ -725,6 +732,56 @@ private fun FrameToolButton(editor: BoardEditor, on: Boolean, onPick: () -> Unit
                 PointerRow(ToolIcons.Frame, d.label, "${d.w} by ${d.h}", chosen = on && editor.frameDevice == d) {
                     editor.frameDevice = d
                     onPick()
+                    open = false
+                }
+            }
+        }
+    }
+}
+
+fun shapeIcon(shape: Shape): ImageVector = when (shape) {
+    Shape.Box -> ToolIcons.Box
+    Shape.Rounded -> ToolIcons.Rounded
+    Shape.Circle -> ToolIcons.Circle
+    Shape.Diamond -> ToolIcons.Diamond
+}
+
+private fun shapeNote(shape: Shape) = when (shape) {
+    Shape.Box -> "Square corners, good for highlighting"
+    Shape.Rounded -> "Soft corners, like a button"
+    Shape.Circle -> "Round, or an oval if you stretch it"
+    Shape.Diamond -> "A decision in a flow chart"
+}
+
+/** The shape tool: shows the shape it draws and opens a menu to pick another. */
+@Composable
+private fun ShapeToolButton(editor: BoardEditor, on: Boolean, onPick: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val shape = editor.boxShape
+    Box {
+        LabeledButton(shapeIcon(shape), shape.short, { open = true }, on = on, description = "${shape.label}. Tap to pick a shape")
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for (s in Shape.entries) {
+                PointerRow(shapeIcon(s), s.label, shapeNote(s), chosen = on && shape == s) {
+                    editor.boxShape = s
+                    onPick()
+                    open = false
+                }
+            }
+        }
+    }
+}
+
+/** Changes the selected box to another shape. */
+@Composable
+private fun ShapeButton(editor: BoardEditor, item: Item) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        LabeledButton(shapeIcon(item.shape), "Shape", { open = true }, description = "Change shape")
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for (s in Shape.entries) {
+                PointerRow(shapeIcon(s), s.label, null, chosen = item.shape == s) {
+                    editor.setShape(s)
                     open = false
                 }
             }
@@ -893,8 +950,9 @@ private fun SelectionControls(
         val actions: @Composable () -> Unit = {
             if (!item.locked) {
                 if (item.kind == ItemKind.Box) {
-                    LabeledButton(ToolIcons.Outline, "Outline", { editor.setFilled(false) }, on = !item.hasFill, description = "Outline box", toggle = true)
-                    LabeledButton(ToolIcons.Filled, "Filled", { editor.setFilled(true) }, on = item.hasFill, description = "Filled box", toggle = true)
+                    ShapeButton(editor, item)
+                    LabeledButton(ToolIcons.Outline, "Outline", { editor.setFilled(false) }, on = !item.hasFill, description = "Outline ${item.shape.label.lowercase()}", toggle = true)
+                    LabeledButton(ToolIcons.Filled, "Filled", { editor.setFilled(true) }, on = item.hasFill, description = "Filled ${item.shape.label.lowercase()}", toggle = true)
                 } else if (item.kind == ItemKind.Photo) {
                     LabeledButton(ToolIcons.Crop, "Crop", editor::startCrop, description = "Crop photo")
                 } else if (item.kind == ItemKind.Frame) {
@@ -1149,7 +1207,7 @@ private fun SidePanel(
                 val picked = editor.picked
                 PanelLabel(
                     when {
-                        selected != null -> kindName(selected.kind)
+                        selected != null -> kindName(selected)
                         picked.size > 1 -> "Several items"
                         else -> "Selection"
                     },
@@ -1192,9 +1250,9 @@ private fun SidePanel(
     }
 }
 
-private fun kindName(kind: ItemKind) = when (kind) {
+private fun kindName(item: Item) = when (item.kind) {
     ItemKind.Sticky -> "Sticky note"
-    ItemKind.Box -> "Box"
+    ItemKind.Box -> item.shape.label
     ItemKind.Text -> "Text"
     ItemKind.Photo -> "Photo"
     ItemKind.Frame -> "Frame"

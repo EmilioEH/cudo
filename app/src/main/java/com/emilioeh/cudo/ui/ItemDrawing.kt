@@ -39,11 +39,13 @@ import com.emilioeh.cudo.model.ItemKind
 import com.emilioeh.cudo.model.Look
 import com.emilioeh.cudo.model.Palette
 import com.emilioeh.cudo.model.Route
+import com.emilioeh.cudo.model.Shape
 import androidx.compose.ui.graphics.StrokeJoin
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 
 fun paletteColor(i: Int) = Color(Palette.argb[Palette.index(i)])
 
@@ -141,7 +143,43 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
         return size
     }
 
+    /** A circle or diamond filling the item's box, pulled in by [inset] on every side. */
+    private fun shapePath(item: Item, left: Float, top: Float, inset: Float): Path = Path().apply {
+        val l = left + inset
+        val t = top + inset
+        val r = left + item.w - inset
+        val b = top + item.h - inset
+        if (item.shape == Shape.Circle) {
+            addOval(androidx.compose.ui.geometry.Rect(l, t, max(l, r), max(t, b)))
+        } else {
+            val cx = (l + r) / 2
+            val cy = (t + b) / 2
+            moveTo(cx, t); lineTo(r, cy); lineTo(cx, b); lineTo(l, cy); close()
+        }
+    }
+
     private fun DrawScope.fillAndBorder(item: Item, left: Float, top: Float, radius: Float) {
+        if (item.kind == ItemKind.Box && (item.shape == Shape.Circle || item.shape == Shape.Diamond)) {
+            fillAndBorderShape(item, left, top)
+            return
+        }
+        val r = if (item.kind == ItemKind.Box && item.shape == Shape.Rounded) min(item.w, item.h) * 0.2f else radius
+        fillAndBorderRect(item, left, top, r)
+    }
+
+    private fun DrawScope.fillAndBorderShape(item: Item, left: Float, top: Float) {
+        if (item.hasFill) drawPath(shapePath(item, left, top, 0f), argbColor(item.fillColor))
+        val bw = item.borderWidth
+        if (bw > 0f) {
+            // Round joins keep a thick diamond's points from poking out past its box.
+            drawPath(shapePath(item, left, top, bw / 2), ink(item.strokeColor), style = strokeFor(item.dash, bw, StrokeJoin.Round))
+        } else if (item.hasFill && (item.fillColor == 0xFFFFFFFF || (dark && item.fillColor == InkBlack))) {
+            val faint = if (item.fillColor == 0xFFFFFFFF) Color(0x221C1B29) else Color(0x33FFFFFF)
+            drawPath(shapePath(item, left, top, 0f), faint, style = Stroke(1.5f))
+        }
+    }
+
+    private fun DrawScope.fillAndBorderRect(item: Item, left: Float, top: Float, radius: Float) {
         val size = Size(item.w, item.h)
         if (item.hasFill) {
             drawRoundRect(argbColor(item.fillColor), topLeft = Offset(left, top), size = size, cornerRadius = CornerRadius(radius))
