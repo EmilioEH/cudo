@@ -81,6 +81,9 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
     /** Where photos come from. Without one, photos show as gray placeholders. */
     var photos: PhotoSource? = null
 
+    /** Screen pixels per board unit while the board is drawn, so photos load at the size they show. */
+    var viewScale = 1f
+
     /** The color to draw lines and letters of [argb] in. */
     fun ink(argb: Long): Color = if (dark && argb == InkBlack) Color(0xFFECEAF4) else Color(argb)
 
@@ -241,7 +244,8 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
     }
 
     private fun DrawScope.drawPhoto(item: Item, left: Float, top: Float, alpha: Float, border: Boolean) {
-        val image = photos?.bitmap(item.src)
+        val shows = max(item.w / item.crop.width.coerceAtLeast(0.01f), item.h / item.crop.height.coerceAtLeast(0.01f)) * viewScale
+        val image = photos?.bitmap(item.src, ceil(shows).toInt().coerceAtLeast(1))
         val radius = item.cornerRadius()
         if (image == null) {
             drawRoundRect(Color(0xFF8A879A).copy(alpha = 0.25f * alpha), topLeft = Offset(left, top), size = Size(item.w, item.h), cornerRadius = CornerRadius(radius))
@@ -404,6 +408,15 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
         }
     }
 
+    /** Whether any part of [item], with its shadow, outline and name, falls in the board area given. */
+    private fun onScreen(item: Item, l: Float, t: Float, r: Float, b: Float): Boolean {
+        val box = item.bounds()
+        // Room for borders, shadows and arrowheads that reach past the item's own edges.
+        val pad = 12f + item.borderWidth + (if (item.isLine) item.borderWidth * 4f + 12f else 0f)
+        val above = if (item.kind == ItemKind.Frame) item.titleSpace() + 4f else 0f
+        return box[2] + pad >= l && box[0] - pad <= r && box[3] + pad >= t && box[1] - pad - above <= b
+    }
+
     /** Draws the items as seen through [camera] on a canvas with the given pixel [density]. */
     fun DrawScope.drawBoard(
         items: List<Item>,
@@ -414,12 +427,22 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
         croppingId: String? = null,
     ) {
         val s = camera.zoom * density
+        viewScale = s
+        // The part of the board on screen. Items wholly outside it are skipped, so a big board
+        // draws only what you can see and loads no photos you can't see.
+        val viewL = camera.centerX - size.width / 2f / s
+        val viewR = camera.centerX + size.width / 2f / s
+        val viewT = camera.centerY - size.height / 2f / s
+        val viewB = camera.centerY + size.height / 2f / s
         withTransform({
             translate(size.width / 2f, size.height / 2f)
             scale(s, s, pivot = Offset.Zero)
             translate(-camera.centerX, -camera.centerY)
         }) {
-            for (item in items) if (item.id != croppingId) drawItem(item, showText = item.id != hideTextOf)
+            for (item in items) {
+                if (item.id == croppingId || !onScreen(item, viewL, viewT, viewR, viewB)) continue
+                drawItem(item, showText = item.id != hideTextOf)
+            }
             // While cropping, the whole picture shows faintly in front of everything, the kept part clearly.
             if (crop != null) {
                 drawItem(crop.first, alpha = 0.35f, border = false)
