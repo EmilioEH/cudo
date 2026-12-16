@@ -116,7 +116,10 @@ fun BoardCanvas(editor: BoardEditor, painter: ItemPainter, modifier: Modifier = 
         } else {
             val picked = editor.picked
             val handles = editor.handles()
+            // A group shows one box around it, not an outline per item.
+            val grouped = editor.pickedGroup != null
             for (item in picked) {
+                if (grouped) break
                 val shape = if (item.isLine) item.lineSamples() else item.corners()
                 val corners = shape.map { (x, y) -> editor.screenX(x) to editor.screenY(y) }
                 drawSelection(
