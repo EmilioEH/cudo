@@ -273,4 +273,14 @@ class BoardEditorTest {
         assertEquals(1f, e.cropDraft.r, 0.01f)
         e.cancelCrop()
     }
+
+    @Test fun croppingAPhotoOffScreenBringsItIntoView() {
+        val far = Item("p", ItemKind.Photo, 3000f, 3000f, 400f, 300f, src = "a.jpg")
+        val e = editor(listOf(far))
+        e.select("p")
+        e.startCrop()
+        assertEquals(3000f, e.camera.value.centerX, 0.01f)
+        assertTrue(e.sy(far.y - 150f) > 0f && e.sy(far.y + 150f) < 2000f)
+        assertEquals(1f, e.camera.value.zoom, 0.001f)
+    }
 }

@@ -452,6 +452,17 @@ class BoardEditor(
         cropBase = item
         cropDraft = item.crop
         croppingId = item.id
+        showWhilePicture(item.withCrop(Crop.FULL))
+    }
+
+    /** Moves the view so the whole picture sits clear of the bars at the top and bottom. */
+    private fun showWhilePicture(full: Item) {
+        val b = full.bounds()
+        val inView = screenX(b[0]) >= width * 0.04f && screenX(b[2]) <= width * 0.96f &&
+            screenY(b[1]) >= height * 0.16f && screenY(b[3]) <= height * 0.80f
+        if (inView) return
+        val fit = cam.fitting(b, width * 0.92f, height * 0.62f, density, margin = 0f)
+        camera.value = fit.copy(zoom = minOf(fit.zoom, cam.zoom), centerY = fit.centerY + height * 0.02f / (minOf(fit.zoom, cam.zoom) * density))
     }
 
     /** Keeps the crop as one undo step. */
