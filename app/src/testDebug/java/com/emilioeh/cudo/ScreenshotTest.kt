@@ -269,16 +269,17 @@ class ScreenshotTest {
     @Config(qualifiers = COVER) @Test fun pointerMenuCover() {
         board(items = notes)
         compose.waitForIdle()
+        // A board opens in Move.
         compose.mainClock.autoAdvance = false
-        compose.onNodeWithContentDescription("Select. Tap to switch").performClick()
+        compose.onNodeWithContentDescription("Move. Tap to switch").performClick()
         compose.mainClock.advanceTimeBy(1_000)
         compose.onNodeWithText("One finger moves the board").assertExists()
         compose.onNodeWithText("One finger draws a box to pick items").assertExists()
-        compose.onNodeWithText("One finger moves the board").performClick()
+        compose.onNodeWithText("One finger draws a box to pick items").performClick()
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("Move. Tap to switch").assertExists()
-        shot("28-move-mode-cover")
+        compose.onNodeWithContentDescription("Select. Tap to switch").assertExists()
+        shot("28-select-mode-cover")
     }
     @Config(qualifiers = COVER) @Test fun flowCover() { board(items = flow); shot("29-flow-cover") }
     @Config(qualifiers = COVER) @Test fun arrowSelectedCover() { board(items = flow, selected = "a1"); shot("30-arrow-selected-cover") }

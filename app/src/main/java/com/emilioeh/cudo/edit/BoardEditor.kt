@@ -86,7 +86,7 @@ class BoardEditor(
     var addMode by mutableStateOf(false)
 
     /** Move: one finger on empty board moves the board instead of drawing a selection box. */
-    var panMode by mutableStateOf(false)
+    var panMode by mutableStateOf(true)
 
     /** The selection box being drawn, in board units: left, top, right, bottom. */
     var selectBox by mutableStateOf<FloatArray?>(null)
