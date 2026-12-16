@@ -6,6 +6,8 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import com.emilioeh.cudo.model.Board
 import com.emilioeh.cudo.model.Camera
@@ -199,7 +201,9 @@ class ScreenshotTest {
         compose.mainClock.autoAdvance = false
         compose.onNodeWithContentDescription("Arrange").performScrollTo().performClick()
         compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("Bring forward").assertExists()
         captureScreenRoboImage("$OUT/24-arrange-menu-cover.png")
+        compose.onNode(isPopup()).captureRoboImage("$OUT/24b-arrange-menu-only.png")
     }
     @Config(qualifiers = COVER) @Test fun alignMenuCover() {
         board(items = notes, picked = listOf("s1", "s2", "hl"))
@@ -207,7 +211,9 @@ class ScreenshotTest {
         compose.mainClock.autoAdvance = false
         compose.onNodeWithContentDescription("Align").performClick()
         compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("Space evenly across").assertExists()
         captureScreenRoboImage("$OUT/25-align-menu-cover.png")
+        compose.onNode(isPopup()).captureRoboImage("$OUT/25b-align-menu-only.png")
     }
     @Config(qualifiers = INNER) @Test fun groupInner() { board(items = notes, picked = listOf("s1", "s2")); shot("26-group-inner") }
     @Config(qualifiers = COVER) @Test fun selectMoreCover() {
