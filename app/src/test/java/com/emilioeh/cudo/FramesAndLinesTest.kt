@@ -245,10 +245,11 @@ class FramesAndLinesTest {
         assertFalse(line.runsVertical())
         val (sx, sy) = line.lineStart()
         val (ex, ey) = line.lineEnd()
-        // Out of the right side of a, into the left side of b.
-        assertEquals(50f, sx, 0.5f)
+        // Out of the right side of a, into the left side of b, with the usual small gap.
+        val gap = Defaults.ATTACH_GAP
+        assertEquals(50f + gap, sx, 0.5f)
         assertEquals(0f, sy, 0.5f)
-        assertEquals(350f, ex, 0.5f)
+        assertEquals(350f - gap, ex, 0.5f)
         assertEquals(300f, ey, 0.5f)
         // Two square corners halfway across.
         val pts = line.linePoints()
