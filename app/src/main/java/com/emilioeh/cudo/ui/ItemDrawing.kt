@@ -284,3 +284,20 @@ fun DrawScope.drawSelection(item: Item, corners: List<Pair<Float, Float>>, handl
         drawCircle(SelectionColor, r, Offset(x, y), style = Stroke(2.dp.toPx()))
     }
 }
+
+/** The dashed outline around several picked items. */
+fun DrawScope.drawGroupBox(l: Float, t: Float, r: Float, b: Float) {
+    val pad = 6.dp.toPx()
+    drawRect(
+        SelectionColor,
+        topLeft = Offset(l - pad, t - pad),
+        size = Size(r - l + 2 * pad, b - t + 2 * pad),
+        style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 5.dp.toPx()))),
+    )
+}
+
+/** The selection box while a finger draws it. */
+fun DrawScope.drawSelectBox(l: Float, t: Float, r: Float, b: Float) {
+    drawRect(SelectionColor.copy(alpha = 0.10f), topLeft = Offset(l, t), size = Size(r - l, b - t))
+    drawRect(SelectionColor, topLeft = Offset(l, t), size = Size(r - l, b - t), style = Stroke(1.5.dp.toPx()))
+}

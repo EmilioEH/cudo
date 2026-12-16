@@ -52,6 +52,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -102,6 +104,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.emilioeh.cudo.edit.Align
 import com.emilioeh.cudo.edit.BoardEditor
 import com.emilioeh.cudo.model.Board
 import com.emilioeh.cudo.model.Camera
@@ -150,6 +153,7 @@ fun BoardScreen(
     onRename: (String) -> Unit,
     onBack: () -> Unit,
     startSelected: String? = null,
+    startPicked: List<String> = emptyList(),
     photosDir: File? = null,
     photoSource: PhotoSource? = null,
 ) {
@@ -158,7 +162,10 @@ fun BoardScreen(
     val photoScope = rememberCoroutineScope()
     val library = remember(board.id, photosDir) { photosDir?.let { PhotoLibrary(it, photoScope) } }
     painter.photos = photoSource ?: library
-    val editor = remember(board.id) { BoardEditor(board.items, camera, painter).apply { select(startSelected) } }
+    val editor = remember(board.id) { BoardEditor(board.items, camera, painter).apply {
+            select(startSelected)
+            if (startPicked.isNotEmpty()) pickAll(startPicked)
+        } }
     val cameraSaver = remember(board.id) { Saver(board.camera) }
     val itemsSaver = remember(board.id) { Saver(board.items) }
     val saveCamera by rememberUpdatedState(onSaveCamera)
@@ -262,6 +269,7 @@ fun BoardScreen(
     BoxWithConstraints(Modifier.fillMaxSize().background(LocalCanvasColors.current.background)) {
         val wide = maxWidth >= WIDE_LAYOUT
         val selected = editor.selected
+        val picked = editor.picked
         val showHint = editor.items.isEmpty() && editor.editingId == null && editor.placing == null && importing == 0
         val cropping = editor.croppingId != null
         if (wide) {
@@ -328,17 +336,21 @@ fun BoardScreen(
                     TopNotes(editor, importing, Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
                     if (cropping) {
                         CropBar(editor, Modifier.align(Alignment.BottomCenter).padding(12.dp))
-                    } else if (selected != null && editor.editingId == null) {
+                    } else if (picked.isNotEmpty() && editor.editingId == null) {
                         Chrome(
                             Modifier.align(Alignment.BottomCenter).padding(12.dp),
                             shape = RoundedCornerShape(22.dp),
                         ) {
-                            SelectionControls(
-                                editor,
-                                selected,
-                                Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                onStyle = { styling = true },
-                            )
+                            if (selected != null) {
+                                SelectionControls(
+                                    editor,
+                                    selected,
+                                    Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                    onStyle = { styling = true },
+                                )
+                            } else {
+                                GroupControls(editor, picked, Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
+                            }
                         }
                     } else if (editor.editingId == null) {
                         ToolBar(
@@ -450,7 +462,7 @@ private fun DoneTyping(editor: BoardEditor, modifier: Modifier = Modifier) {
 @Composable
 private fun EmptyHint(modifier: Modifier = Modifier) {
     Text(
-        "Tap Note or Text to add one, Box to draw a highlight, or Photo to add pictures.\nDrag to move around, pinch to zoom.",
+        "Tap Note or Text to add one, Box to draw a highlight, or Photo to add pictures.\nUse two fingers to move around and pinch to zoom.",
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
@@ -467,6 +479,7 @@ private fun TopNotes(editor: BoardEditor, importing: Int, modifier: Modifier = M
     val text = when {
         importing > 0 -> if (importing == 1) "Adding your photo…" else "Adding $importing photos…"
         editor.croppingId != null -> "Drag a corner or edge to crop. Drag inside to move it."
+        editor.addMode -> "Tap items to add or remove them"
         else -> return
     }
     Chrome(modifier.padding(horizontal = 16.dp)) {
@@ -694,13 +707,14 @@ private fun SelectionControls(
                     LabeledButton(Icons.Filled.Edit, "Edit", { editor.startEditing(item.id) }, description = "Edit text")
                 }
                 if (onStyle != null) LabeledButton(ToolIcons.Style, "Style", onStyle)
-                LabeledButton(ToolIcons.Front, "Front", editor::bringToFront, description = "Bring to front")
-                LabeledButton(ToolIcons.Back, "Back", editor::sendToBack, description = "Send to back")
-                LabeledButton(ToolIcons.Copy, "Copy", editor::duplicate, description = "Duplicate")
+                SelectMoreButton(editor)
+                ArrangeButton(editor)
+                LabeledButton(ToolIcons.Copy, "Duplicate", editor::duplicate)
                 LabeledButton(Icons.Filled.Lock, "Lock", editor::toggleLock)
                 LabeledButton(Icons.Filled.Delete, "Delete", editor::delete)
             } else {
                 LabeledButton(ToolIcons.Unlock, "Unlock", editor::toggleLock)
+                SelectMoreButton(editor)
                 Text(
                     "Locked. Unlock to move or change it.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -717,6 +731,110 @@ private fun SelectionControls(
                 verticalAlignment = Alignment.CenterVertically,
             ) { actions() }
         }
+    }
+}
+
+/** Select more: while it's on, taps add or take away items. */
+@Composable
+private fun SelectMoreButton(editor: BoardEditor) {
+    LabeledButton(
+        ToolIcons.SelectMore,
+        "Select more",
+        { editor.addMode = !editor.addMode },
+        on = editor.addMode,
+        toggle = true,
+    )
+}
+
+/** One Arrange button with the four ways to change what sits in front. */
+@Composable
+private fun ArrangeButton(editor: BoardEditor) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        LabeledButton(ToolIcons.Arrange, "Arrange", { open = true })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            val forward = editor.canBringForward
+            val backward = editor.canSendBackward
+            MenuRow(ToolIcons.ToFront, "Bring to front", forward) { editor.bringToFront(); open = false }
+            // The one-step moves keep the menu open, so a few taps can walk an item through a pile.
+            MenuRow(ToolIcons.Forward, "Bring forward", forward) { editor.bringForward() }
+            MenuRow(ToolIcons.Backward, "Send backward", backward) { editor.sendBackward() }
+            MenuRow(ToolIcons.ToBack, "Send to back", backward) { editor.sendToBack(); open = false }
+        }
+    }
+}
+
+/** Align and even spacing for two or more picked items. */
+@Composable
+private fun AlignButton(editor: BoardEditor, count: Int) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        LabeledButton(ToolIcons.AlignItemsLeft, "Align", { open = true })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            fun pick(how: Align) { editor.align(how); open = false }
+            MenuRow(ToolIcons.AlignItemsLeft, "Align left", true) { pick(Align.Left) }
+            MenuRow(ToolIcons.AlignItemsCenter, "Align centers", true) { pick(Align.Center) }
+            MenuRow(ToolIcons.AlignItemsRight, "Align right", true) { pick(Align.Right) }
+            HorizontalDivider()
+            MenuRow(ToolIcons.AlignItemsTop, "Align top", true) { pick(Align.Top) }
+            MenuRow(ToolIcons.AlignItemsMiddle, "Align middles", true) { pick(Align.Middle) }
+            MenuRow(ToolIcons.AlignItemsBottom, "Align bottom", true) { pick(Align.Bottom) }
+            HorizontalDivider()
+            val three = count >= 3
+            MenuRow(ToolIcons.SpaceAcross, "Space evenly across", three, if (three) null else "Pick 3 or more") {
+                editor.spaceEvenly(across = true); open = false
+            }
+            MenuRow(ToolIcons.SpaceDown, "Space evenly down", three, if (three) null else "Pick 3 or more") {
+                editor.spaceEvenly(across = false); open = false
+            }
+        }
+    }
+}
+
+@Composable
+private fun MenuRow(icon: ImageVector, label: String, enabled: Boolean, note: String? = null, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = {
+            Column {
+                Text(label)
+                if (note != null) Text(note, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp)) },
+        onClick = onClick,
+        enabled = enabled,
+    )
+}
+
+/** Actions for two or more picked items: on the bottom bar of the cover screen, in the side panel inside. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GroupControls(editor: BoardEditor, picked: List<Item>, modifier: Modifier = Modifier, wrap: Boolean = false) {
+    val anyUnlocked = picked.any { !it.locked }
+    val actions: @Composable () -> Unit = {
+        Text(
+            "${picked.size} picked",
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(horizontal = 8.dp),
+        )
+        AlignButton(editor, picked.size)
+        SelectMoreButton(editor)
+        ArrangeButton(editor)
+        LabeledButton(ToolIcons.Copy, "Duplicate", editor::duplicate)
+        if (anyUnlocked) {
+            LabeledButton(Icons.Filled.Lock, "Lock", editor::toggleLock)
+            LabeledButton(Icons.Filled.Delete, "Delete", editor::delete)
+        } else {
+            LabeledButton(ToolIcons.Unlock, "Unlock", editor::toggleLock)
+        }
+    }
+    if (wrap) {
+        FlowRow(modifier, verticalArrangement = Arrangement.Center) { actions() }
+    } else {
+        Row(
+            modifier.horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+        ) { actions() }
     }
 }
 
@@ -816,16 +934,31 @@ private fun SidePanel(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Spacer(Modifier.height(20.dp))
                 val selected = editor.selected
-                PanelLabel(if (selected == null) "Selection" else kindName(selected.kind))
+                val picked = editor.picked
+                PanelLabel(
+                    when {
+                        selected != null -> kindName(selected.kind)
+                        picked.size > 1 -> "Several items"
+                        else -> "Selection"
+                    },
+                )
                 if (editor.croppingId != null) {
                     Text(
                         "Cropping. Tap Done when it looks right, or Cancel to leave it as it was.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                } else if (picked.size > 1) {
+                    GroupControls(editor, picked, wrap = true)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Drag any of them to move them together.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 } else if (selected == null) {
                     Text(
-                        "Nothing selected. Tap an item to change its color, order or lock. " +
+                        "Nothing selected. Tap an item to change it, or drag across empty space to pick several. " +
                             "Long press picks up a locked item.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

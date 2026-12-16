@@ -76,17 +76,207 @@ class BoardEditorTest {
         assertFalse(e.canUndo)
     }
 
-    @Test fun draggingEmptyPaperOrALockedItemMovesTheBoard() {
+    @Test fun draggingEmptyPaperDrawsASelectionBoxAndLeavesTheBoardStill() {
         val locked = Item("a", ItemKind.Box, 0f, 0f, 100f, 100f, filled = true, locked = true)
         val e = editor(listOf(locked))
         e.dragStart(e.sx(0f), e.sy(0f))
-        e.dragTo(e.sx(0f) + 200f, e.sy(0f), 200f, 0f)
+        e.dragTo(e.sx(0f) + 200f, e.sy(0f) + 200f, 200f, 200f)
+        assertTrue(e.selectBox != null)
         e.dragEnd()
+        assertNull(e.selectBox)
         assertEquals(0f, e.items.single().x, 0.01f)
-        assertEquals(-100f, e.camera.value.centerX, 0.01f)
+        assertEquals(0f, e.camera.value.centerX, 0.01f)
         assertNull(e.selectedId)
         e.longPress(e.sx(0f), e.sy(0f))
         assertEquals("a", e.selectedId)
+    }
+
+    @Test fun aSelectionBoxPicksWholeItemsInsideIt() {
+        val a = Item("a", ItemKind.Sticky, 0f, 0f, 100f, 100f)
+        val b = Item("b", ItemKind.Sticky, 200f, 0f, 100f, 100f)
+        val c = Item("c", ItemKind.Sticky, 400f, 0f, 100f, 100f) // only half inside
+        val big = Item("p", ItemKind.Box, 0f, 0f, 2000f, 2000f) // an outline box behind it all
+        val lockedOne = Item("l", ItemKind.Sticky, 200f, 200f, 50f, 50f, locked = true)
+        val e = editor(listOf(big, a, b, c, lockedOne))
+        e.dragStart(e.sx(-80f), e.sy(-80f))
+        e.dragTo(e.sx(400f), e.sy(300f), 0f, 0f)
+        e.dragEnd()
+        assertEquals(setOf("a", "b"), e.selectedIds)
+        assertNull(e.selectedId)
+        assertEquals(listOf("a", "b"), e.picked.map { it.id })
+        assertEquals(1f, e.camera.value.zoom, 0.001f)
+    }
+
+    @Test fun aSecondFingerDropsTheSelectionBox() {
+        val e = editor(listOf(Item("a", ItemKind.Sticky, 0f, 0f, 100f, 100f)))
+        e.dragStart(e.sx(-200f), e.sy(-200f))
+        e.dragTo(e.sx(200f), e.sy(200f), 0f, 0f)
+        e.transform(500f, 1000f, 30f, 0f, 1f)
+        assertNull(e.selectBox)
+        assertTrue(e.selectedIds.isEmpty())
+        e.dragEnd()
+        assertTrue(e.selectedIds.isEmpty())
+    }
+
+    @Test fun selectMoreAddsAndRemovesWithTaps() {
+        val a = Item("a", ItemKind.Sticky, 0f, 0f, 100f, 100f)
+        val b = Item("b", ItemKind.Sticky, 300f, 0f, 100f, 100f)
+        val e = editor(listOf(a, b))
+        e.tap(e.sx(0f), e.sy(0f))
+        e.addMode = true
+        e.tap(e.sx(300f), e.sy(0f))
+        assertEquals(setOf("a", "b"), e.selectedIds)
+        e.tap(e.sx(150f), e.sy(600f)) // a miss keeps the pick
+        assertEquals(setOf("a", "b"), e.selectedIds)
+        assertNull(e.editingId)
+        e.tap(e.sx(0f), e.sy(0f))
+        assertEquals(setOf("b"), e.selectedIds)
+        e.tap(e.sx(300f), e.sy(0f))
+        assertTrue(e.selectedIds.isEmpty())
+        assertFalse(e.addMode)
+    }
+
+    @Test fun selectMoreAddsWithASelectionBoxToo() {
+        val a = Item("a", ItemKind.Sticky, 0f, 0f, 100f, 100f)
+        val b = Item("b", ItemKind.Sticky, 300f, 0f, 100f, 100f)
+        val e = editor(listOf(a, b))
+        e.select("a")
+        e.addMode = true
+        e.dragStart(e.sx(200f), e.sy(-100f))
+        e.dragTo(e.sx(400f), e.sy(100f), 0f, 0f)
+        e.dragEnd()
+        assertEquals(setOf("a", "b"), e.selectedIds)
+    }
+
+    @Test fun draggingOnePickedItemMovesThemAllButLockedOnes() {
+        val a = Item("a", ItemKind.Sticky, 0f, 0f, 100f, 100f)
+        val b = Item("b", ItemKind.Sticky, 300f, 0f, 100f, 100f)
+        val l = Item("l", ItemKind.Sticky, 600f, 0f, 100f, 100f, locked = true)
+        val e = editor(listOf(a, b, l))
+        e.select("a")
+        e.addMode = true
+        e.tap(e.sx(300f), e.sy(0f))
+        e.longPress(e.sx(600f), e.sy(0f))
+        assertEquals(setOf("a", "b", "l"), e.selectedIds)
+        e.dragStart(e.sx(300f), e.sy(0f))
+        e.dragTo(e.sx(350f), e.sy(40f), 0f, 0f)
+        e.dragEnd()
+        assertEquals(listOf(50f, 350f, 600f), e.items.map { it.x })
+        assertEquals(listOf(40f, 40f, 0f), e.items.map { it.y })
+        e.undo()
+        assertEquals(listOf(0f, 300f, 600f), e.items.map { it.x })
+    }
+
+    @Test fun arrangeMovesOneStepOrAllTheWay() {
+        val e = editor(listOf("a", "b", "c", "d").mapIndexed { i, id -> Item(id, ItemKind.Sticky, i * 50f, 0f, 100f, 100f) })
+        e.select("b")
+        assertTrue(e.canBringForward)
+        assertTrue(e.canSendBackward)
+        e.bringForward()
+        assertEquals(listOf("a", "c", "b", "d"), e.items.map { it.id })
+        e.sendBackward()
+        e.sendBackward()
+        assertEquals(listOf("b", "a", "c", "d"), e.items.map { it.id })
+        assertFalse(e.canSendBackward)
+        e.bringToFront()
+        assertEquals(listOf("a", "c", "d", "b"), e.items.map { it.id })
+        assertFalse(e.canBringForward)
+        e.undo()
+        assertEquals(listOf("b", "a", "c", "d"), e.items.map { it.id })
+    }
+
+    @Test fun arrangeKeepsAPickedGroupTogetherInItsOrder() {
+        val e = editor(listOf("a", "b", "c", "d").mapIndexed { i, id -> Item(id, ItemKind.Sticky, i * 150f, 0f, 100f, 100f) })
+        e.select("a")
+        e.addMode = true
+        e.tap(e.sx(150f), e.sy(0f))
+        e.bringForward()
+        assertEquals(listOf("c", "a", "b", "d"), e.items.map { it.id })
+        e.bringToFront()
+        assertEquals(listOf("c", "d", "a", "b"), e.items.map { it.id })
+        e.sendToBack()
+        assertEquals(listOf("a", "b", "c", "d"), e.items.map { it.id })
+    }
+
+    @Test fun duplicateCopiesEveryPickedItemAsOneStep() {
+        val a = Item("a", ItemKind.Sticky, 0f, 0f, 100f, 100f)
+        val b = Item("b", ItemKind.Sticky, 300f, 0f, 100f, 100f, locked = true)
+        val c = Item("c", ItemKind.Sticky, 600f, 0f, 100f, 100f)
+        val e = editor(listOf(a, b, c))
+        e.select("a")
+        e.addMode = true
+        e.longPress(e.sx(300f), e.sy(0f))
+        e.duplicate()
+        assertEquals(5, e.items.size)
+        assertEquals(listOf("a", e.items[1].id, "b", e.items[3].id, "c"), e.items.map { it.id })
+        assertEquals(setOf(e.items[1].id, e.items[3].id), e.selectedIds)
+        assertFalse(e.items[3].locked)
+        assertEquals(324f, e.items[3].x, 0.01f)
+        e.undo()
+        assertEquals(3, e.items.size)
+    }
+
+    @Test fun lockAndDeleteWorkOnTheWholePick() {
+        val a = Item("a", ItemKind.Sticky, 0f, 0f, 100f, 100f)
+        val b = Item("b", ItemKind.Sticky, 300f, 0f, 100f, 100f)
+        val c = Item("c", ItemKind.Sticky, 600f, 0f, 100f, 100f)
+        val e = editor(listOf(a, b, c))
+        e.select("a")
+        e.addMode = true
+        e.tap(e.sx(300f), e.sy(0f))
+        e.toggleLock()
+        assertEquals(listOf(true, true, false), e.items.map { it.locked })
+        e.toggleLock()
+        assertEquals(listOf(false, false, false), e.items.map { it.locked })
+        e.delete()
+        assertEquals(listOf("c"), e.items.map { it.id })
+        assertTrue(e.selectedIds.isEmpty())
+        assertFalse(e.addMode)
+        e.undo()
+        assertEquals(3, e.items.size)
+    }
+
+    @Test fun alignLinesUpEdgesAndMiddles() {
+        val a = Item("a", ItemKind.Sticky, 0f, 0f, 100f, 100f) // x is the middle, so -50..50 each way
+        val b = Item("b", ItemKind.Sticky, 300f, 200f, 200f, 50f) // 200..400, 175..225
+        val e = editor(listOf(a, b))
+        e.select("a")
+        e.addMode = true
+        e.tap(e.sx(300f), e.sy(200f))
+        e.align(com.emilioeh.cudo.edit.Align.Left)
+        assertEquals(listOf(-50f, -50f), e.items.map { it.bounds()[0] })
+        e.align(com.emilioeh.cudo.edit.Align.Right)
+        assertEquals(listOf(150f, 150f), e.items.map { it.bounds()[2] })
+        e.align(com.emilioeh.cudo.edit.Align.Center)
+        assertEquals(listOf(e.items[0].x, e.items[0].x), e.items.map { it.x })
+        e.align(com.emilioeh.cudo.edit.Align.Top)
+        assertEquals(listOf(-50f, -50f), e.items.map { it.bounds()[1] })
+        e.align(com.emilioeh.cudo.edit.Align.Bottom)
+        assertEquals(listOf(50f, 50f), e.items.map { it.bounds()[3] })
+        e.align(com.emilioeh.cudo.edit.Align.Middle)
+        assertEquals(e.items[0].y, e.items[1].y, 0.01f)
+        e.undo()
+        assertEquals(50f, e.items[0].bounds()[3], 0.01f)
+    }
+
+    @Test fun spaceEvenlyMakesTheGapsTheSame() {
+        val a = Item("a", ItemKind.Sticky, 0f, 0f, 100f, 100f) // -50..50
+        val b = Item("b", ItemKind.Sticky, 120f, 300f, 60f, 100f) // ends up between
+        val c = Item("c", ItemKind.Sticky, 550f, 0f, 100f, 100f) // 500..600
+        val e = editor(listOf(c, a, b))
+        e.select("a")
+        e.addMode = true
+        e.tap(e.sx(120f), e.sy(300f))
+        e.spaceEvenly(across = true)
+        assertEquals(setOf("a", "b"), e.selectedIds) // only two picked: nothing happens
+        assertEquals(120f, e.items.first { it.id == "b" }.x, 0.01f)
+        e.tap(e.sx(550f), e.sy(0f))
+        e.spaceEvenly(across = true)
+        // Space from -50 to 600 is 650, items take 260, so each of the two gaps is 195.
+        val bb = e.items.first { it.id == "b" }.bounds()
+        assertEquals(50f + 195f, bb[0], 0.01f)
+        assertEquals(300f, e.items.first { it.id == "b" }.y, 0.01f)
+        assertEquals(550f, e.items.first { it.id == "c" }.x, 0.01f)
     }
 
     @Test fun drawABoxByDragging() {
