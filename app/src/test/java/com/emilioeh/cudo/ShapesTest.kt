@@ -132,9 +132,32 @@ class ShapesTest {
         e.restyleDone()
         assertEquals(30f, e.items.single().corner, 0.01f)
         e.undo()
-        assertEquals(Defaults.BOX_CORNER, e.items.single().corner, 0.01f)
+        assertEquals(Defaults.BOX_CORNER, e.items.single().cornerRadius(), 0.01f)
         // Too round for its height draws as round as it can, a pill.
         assertEquals(40f, e.items.single().copy(corner = 500f).cornerRadius(), 0.01f)
+    }
+
+    @Test fun everyShapeWithCornersCanBeRounded() {
+        val items = listOf(
+            Item("d", ItemKind.Box, 0f, 0f, 100f, 100f, shape = Shape.Diamond),
+            Item("t", ItemKind.Box, 300f, 0f, 100f, 100f, shape = Shape.Triangle),
+            Item("n", ItemKind.Sticky, 600f, 0f, 100f, 100f),
+            Item("p", ItemKind.Photo, 900f, 0f, 100f, 100f),
+            Item("f", ItemKind.Frame, 0f, 600f, 300f, 400f),
+        )
+        assertEquals(4f, items[2].cornerRadius(), 0.01f)
+        assertEquals(0f, items[3].cornerRadius(), 0.01f)
+        assertEquals(0f, items[4].cornerRadius(), 0.01f)
+        val e = editor(items)
+        for (id in listOf("d", "t", "n", "p", "f")) {
+            e.select(id)
+            e.setCornerLive(20f)
+            e.restyleDone()
+            assertEquals(id, 20f, e.items.first { it.id == id }.cornerRadius(), 0.01f)
+        }
+        // A circle has no corners, and neither does a line.
+        assertFalse(Item("c", ItemKind.Box, 0f, 0f, 100f, 100f, shape = Shape.Circle).hasCorners)
+        assertFalse(Item("l", ItemKind.Line, 0f, 0f, 100f, 0f).hasCorners)
     }
 
     @Test fun aRoundedBoxFromTheLastTestBuildOpensAsABoxWithRoundCorners() {

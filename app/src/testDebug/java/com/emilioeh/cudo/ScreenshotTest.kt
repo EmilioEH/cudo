@@ -153,9 +153,9 @@ class ScreenshotTest {
 
     private val shapes = listOf(
         Item("c", ItemKind.Box, -110f, -120f, 140f, 140f, shape = Shape.Circle, filled = true, color = Palette.BLUE),
-        Item("d", ItemKind.Box, 110f, -120f, 150f, 150f, shape = Shape.Diamond, color = Palette.PURPLE, strokeWidth = 4f),
+        Item("d", ItemKind.Box, 110f, -120f, 150f, 150f, shape = Shape.Diamond, color = Palette.PURPLE, strokeWidth = 4f, corner = 18f),
         Item("r", ItemKind.Box, -110f, 90f, 170f, 80f, corner = 28f, filled = true, fillArgb = 0xFF2F9E44, strokeArgb = 0xFF2F9E44),
-        Item("tri", ItemKind.Box, -110f, 250f, 120f, 110f, shape = Shape.Triangle, filled = true, color = Palette.YELLOW),
+        Item("tri", ItemKind.Box, -110f, 250f, 120f, 110f, shape = Shape.Triangle, filled = true, color = Palette.YELLOW, corner = 16f),
         Item("o", ItemKind.Box, 110f, 90f, 160f, 100f, shape = Shape.Circle, color = Palette.RED, dash = Dash.Dashed, strokeWidth = 4f),
         Item("b", ItemKind.Box, 110f, 250f, 160f, 70f, color = Palette.BLACK),
         Item("l1", ItemKind.Line, 0f, 0f, 0f, 0f, fromId = "c", toId = "d"),
@@ -375,6 +375,17 @@ class ScreenshotTest {
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Round corners").assertExists()
         shot("45-round-corners-style-cover")
+    }
+    @Config(qualifiers = COVER) @Test fun roundedPhotoAndNoteCover() {
+        board(items = listOf(
+            Item("ph", ItemKind.Photo, -60f, -80f, 240f, 320f, src = "land.jpg", corner = 28f),
+            Item("nt", ItemKind.Sticky, 150f, 140f, 150f, 150f, text = "Round corners", corner = 24f),
+        ), selected = "nt")
+        compose.waitForIdle()
+        shot("46-rounded-photo-and-note-cover")
+        compose.onNodeWithContentDescription("Style").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Round corners").assertExists()
     }
     @Config(qualifiers = COVER) @Test fun frameExportPicture() {
         var painter: ItemPainter? = null

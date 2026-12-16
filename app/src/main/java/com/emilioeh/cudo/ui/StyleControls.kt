@@ -429,7 +429,7 @@ fun StyleControls(editor: BoardEditor, item: Item, painter: ItemPainter, modifie
                 DashChoices("Border style", item.dash) { d -> editor.setDash(d) }
             }
         }
-        if (item.kind == ItemKind.Box && !item.shape.curvy) {
+        if (item.hasCorners && (item.kind != ItemKind.Text || item.hasFill || item.borderWidth > 0f)) {
             NumberSlider(
                 "Round corners",
                 item.cornerRadius(),

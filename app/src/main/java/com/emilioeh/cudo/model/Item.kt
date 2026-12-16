@@ -145,8 +145,8 @@ data class Item(
     val dash: Dash = Dash.Solid,
     /** Boxes: box, rounded box, circle or diamond. */
     val shape: Shape = Shape.Box,
-    /** Boxes: how round the corners are, on the board's scale. */
-    val corner: Float = Defaults.BOX_CORNER,
+    /** How round the corners are, on the board's scale. Below 0 means the kind's usual corners. */
+    val corner: Float = Defaults.CORNER_AUTO,
     /**
      * Curved and angled lines attached to an item: true when they leave and arrive up or down,
      * false when they leave and arrive from the side. Kept up to date by [routeLines].
@@ -428,8 +428,18 @@ data class Item(
         return t
     }
 
-    /** The corner radius a box is drawn with, kept small enough to fit. */
-    fun cornerRadius(): Float = corner.coerceIn(0f, min(w, h) / 2)
+    /** Whether it has corners to round. Lines and circles don't. */
+    val hasCorners get() = !isLine && !(kind == ItemKind.Box && shape == Shape.Circle)
+
+    /** The corners a kind gets until they're changed: slightly soft on notes, boxes and text, sharp on photos and frames. */
+    private fun usualCorner(): Float = when (kind) {
+        ItemKind.Sticky -> 4f
+        ItemKind.Box, ItemKind.Text -> Defaults.BOX_CORNER
+        else -> 0f
+    }
+
+    /** The corner radius it is drawn with, kept small enough to fit. */
+    fun cornerRadius(): Float = (if (corner < 0f) usualCorner() else corner).coerceIn(0f, min(w, h) / 2)
 
     /** Whether a point (in the item's own frame) is inside a circle or diamond of half sizes [hw], [hh]. */
     private fun shapeHas(lx: Float, ly: Float, hw: Float, hh: Float): Boolean = when (shape) {
@@ -527,6 +537,7 @@ object Defaults {
     const val MIN_SIZE = 24f
     const val BOX_STROKE = 4f
     const val BOX_CORNER = 3f
+    const val CORNER_AUTO = -1f
     const val MAX_CORNER = 60f
     const val STICKY_PADDING = 14f
     const val STICKY_TEXT = 22f

@@ -844,8 +844,8 @@ class BoardEditor(
         restyle { if (it.kind == ItemKind.Box) it.copy(shape = shape) else it }
     }
 
-    /** How round the selected box's corners are. Call [restyleDone] when the slider lets go. */
-    fun setCornerLive(radius: Float) = restyleLive { if (it.kind == ItemKind.Box) it.copy(corner = radius) else it }
+    /** How round the selected items' corners are. Call [restyleDone] when the slider lets go. */
+    fun setCornerLive(radius: Float) = restyleLive { if (it.hasCorners) it.copy(corner = radius) else it }
 
     /** Solid, dashed or dotted, for the selected line or border. */
     fun setDash(dash: Dash) = restyle { it.copy(dash = dash) }
