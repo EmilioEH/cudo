@@ -32,11 +32,17 @@ import androidx.compose.ui.unit.sp
 import com.emilioeh.cudo.edit.Handles
 import com.emilioeh.cudo.edit.TextHeight
 import com.emilioeh.cudo.model.Camera
+import com.emilioeh.cudo.model.Dash
 import com.emilioeh.cudo.model.Defaults
 import com.emilioeh.cudo.model.Item
 import com.emilioeh.cudo.model.ItemKind
+import com.emilioeh.cudo.model.Look
 import com.emilioeh.cudo.model.Palette
+import com.emilioeh.cudo.model.Route
+import androidx.compose.ui.graphics.StrokeJoin
+import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.hypot
 import kotlin.math.max
 
 fun paletteColor(i: Int) = Color(Palette.argb[Palette.index(i)])
@@ -52,6 +58,14 @@ fun fontFamilyOf(i: Int): FontFamily = when (i) {
 }
 
 private val InkBlack = Palette.argb[Palette.BLACK]
+
+/** The stroke for a line or border of width [bw] in the item's dash style. */
+fun strokeFor(dash: Dash, bw: Float, join: StrokeJoin = StrokeJoin.Miter): Stroke = when (dash) {
+    Dash.Solid -> Stroke(bw, join = join)
+    Dash.Dashed -> Stroke(bw, join = join, pathEffect = PathEffect.dashPathEffect(floatArrayOf(bw * 3f + 6f, bw * 2f + 5f)))
+    // Round caps turn tiny dashes into dots.
+    Dash.Dotted -> Stroke(bw, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(0.01f, bw * 2f + 3f)))
+}
 
 /**
  * Lays out and draws items. Text is laid out in board units (1 unit is 1 pixel at density 1)
@@ -139,7 +153,7 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
                 topLeft = Offset(left + bw / 2, top + bw / 2),
                 size = Size(max(0f, item.w - bw), max(0f, item.h - bw)),
                 cornerRadius = CornerRadius(radius + bw / 2),
-                style = Stroke(bw),
+                style = strokeFor(item.dash, bw),
             )
         } else if (item.hasFill) {
             // A faint edge so white on a light board, or black on a dark one, doesn't vanish.
@@ -189,46 +203,86 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
         val l = measurer.measure(
             text = item.frameTitle(),
             style = TextStyle(
-                fontSize = Defaults.FRAME_TITLE_SIZE.sp,
+                fontSize = item.titleSize.sp,
                 fontWeight = FontWeight.Medium,
-                color = if (dark) Color(0xFFB9B6C8) else Color(0xFF6B6880),
+                color = when {
+                    item.titleArgb != Look.AUTO -> ink(item.titleArgb)
+                    dark -> Color(0xFFB9B6C8)
+                    else -> Color(0xFF6B6880)
+                },
             ),
             constraints = Constraints(maxWidth = max(1, item.w.toInt())),
             density = unit,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        drawText(l, topLeft = Offset(left, top - Defaults.FRAME_TITLE_SPACE + (Defaults.FRAME_TITLE_SPACE - 6f - l.size.height)))
+        drawText(l, topLeft = Offset(left, top - 6f - l.size.height))
     }
 
-    /** A line drawn along the item's own x axis, with arrowheads that point out of its ends. */
+    /**
+     * A line on the board: straight, curved or angled, with arrowheads that point out of its
+     * ends along the way the line runs there.
+     */
     private fun DrawScope.drawLineItem(item: Item) {
         val color = ink(item.strokeColor)
         val bw = max(1f, item.borderWidth)
         val head = 8f + bw * 3f
-        val half = item.w / 2
-        // Stop the line under the arrowhead, so its end doesn't poke out of the point.
-        val pull = minOf(head * 0.8f, half)
-        val x0 = item.x - half + if (item.startHead) pull else 0f
-        val x1 = item.x + half - if (item.endHead) pull else 0f
-        if (x1 > x0) {
-            drawLine(color, Offset(x0, item.y), Offset(x1, item.y), strokeWidth = bw, cap = StrokeCap.Round)
+        val pts = item.linePoints().toMutableList()
+        if (item.w <= 0f && pts.size == 2) return
+        val curved = item.route == Route.Curved
+        // Which way each end points: from the point before it.
+        fun dirAt(end: Boolean): Pair<Float, Float> {
+            val tip = if (end) pts.last() else pts.first()
+            val candidates = if (end) pts.asReversed().drop(1) else pts.drop(1)
+            val from = candidates.firstOrNull { abs(it.first - tip.first) + abs(it.second - tip.second) > 0.01f } ?: return 1f to 0f
+            val dx = tip.first - from.first
+            val dy = tip.second - from.second
+            val len = hypot(dx, dy)
+            return dx / len to dy / len
         }
-        fun arrow(tipX: Float, dir: Float) {
-            val back = tipX - dir * minOf(head, item.w)
-            val path = Path().apply {
-                moveTo(tipX, item.y)
-                lineTo(back, item.y - head * 0.5f)
-                lineTo(back, item.y + head * 0.5f)
+        val endDir = dirAt(true)
+        val startDir = dirAt(false)
+        val endTip = pts.last()
+        val startTip = pts.first()
+        // Stop the line under the arrowhead, so its end doesn't poke out of the point.
+        val pull = minOf(head * 0.8f, item.w / 2)
+        if (item.endHead) pts[pts.size - 1] = (endTip.first - endDir.first * pull) to (endTip.second - endDir.second * pull)
+        if (item.startHead) pts[0] = (startTip.first - startDir.first * pull) to (startTip.second - startDir.second * pull)
+        val path = Path().apply {
+            moveTo(pts[0].first, pts[0].second)
+            if (curved && pts.size == 4) {
+                cubicTo(pts[1].first, pts[1].second, pts[2].first, pts[2].second, pts[3].first, pts[3].second)
+            } else {
+                for (i in 1 until pts.size) lineTo(pts[i].first, pts[i].second)
+            }
+        }
+        val stroke = strokeFor(item.dash, bw, StrokeJoin.Round).let {
+            if (item.dash == Dash.Solid) Stroke(bw, cap = StrokeCap.Round, join = StrokeJoin.Round) else it
+        }
+        drawPath(path, color, style = stroke)
+        fun arrow(tip: Pair<Float, Float>, d: Pair<Float, Float>) {
+            val len = minOf(head, item.w)
+            val bx = tip.first - d.first * len
+            val by = tip.second - d.second * len
+            val nx = -d.second * head * 0.5f
+            val ny = d.first * head * 0.5f
+            val tri = Path().apply {
+                moveTo(tip.first, tip.second)
+                lineTo(bx + nx, by + ny)
+                lineTo(bx - nx, by - ny)
                 close()
             }
-            drawPath(path, color)
+            drawPath(tri, color)
         }
-        if (item.endHead && item.w > 0f) arrow(item.x + half, 1f)
-        if (item.startHead && item.w > 0f) arrow(item.x - half, -1f)
+        if (item.endHead && item.w > 0f) arrow(endTip, endDir)
+        if (item.startHead && item.w > 0f) arrow(startTip, startDir)
     }
 
     fun DrawScope.drawItem(item: Item, showText: Boolean = true, alpha: Float = 1f, border: Boolean = true) {
+        if (item.isLine) {
+            drawLineItem(item)
+            return
+        }
         val left = item.x - item.w / 2
         val top = item.y - item.h / 2
         rotate(item.rotation, pivot = Offset(item.x, item.y)) {
@@ -254,7 +308,7 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
                 ItemKind.Box -> fillAndBorder(item, left, top, 3f)
                 ItemKind.Photo -> drawPhoto(item, left, top, alpha, border)
                 ItemKind.Frame -> drawFrame(item, left, top)
-                ItemKind.Line -> drawLineItem(item)
+                ItemKind.Line -> Unit
                 ItemKind.Text -> {
                     fillAndBorder(item, left, top, 3f)
                     if (showText && item.text.isNotEmpty()) {
@@ -310,11 +364,12 @@ fun DrawScope.drawCropFrame(corners: List<Pair<Float, Float>>, handles: List<Pai
 }
 
 /** The outline and handles around the selected item, drawn in screen pixels. */
-fun DrawScope.drawSelection(item: Item, corners: List<Pair<Float, Float>>, handles: Handles?) {
+fun DrawScope.drawSelection(item: Item, corners: List<Pair<Float, Float>>, handles: Handles?, fitCorner: Boolean = false) {
+    // A line's outline follows the line itself: [corners] are points along it.
     val outline = Path().apply {
         moveTo(corners[0].first, corners[0].second)
-        for (i in 1..3) lineTo(corners[i].first, corners[i].second)
-        close()
+        for (i in 1 until corners.size) lineTo(corners[i].first, corners[i].second)
+        if (!item.isLine) close()
     }
     if (item.locked) {
         drawPath(
@@ -335,6 +390,18 @@ fun DrawScope.drawSelection(item: Item, corners: List<Pair<Float, Float>>, handl
     for ((x, y) in handles.corners + listOfNotNull(rotate)) {
         drawCircle(Color.White, r, Offset(x, y))
         drawCircle(SelectionColor, r, Offset(x, y), style = Stroke(2.dp.toPx()))
+    }
+    if (fitCorner && handles.corners.size == 4) {
+        // A frame's bottom-right corner is filled in: a double tap there fits it to what sits on it.
+        val (x, y) = handles.corners[2]
+        drawCircle(SelectionColor, r, Offset(x, y))
+        val a = 3.dp.toPx()
+        val w = 1.5.dp.toPx()
+        drawLine(Color.White, Offset(x - a, y - a), Offset(x + a, y + a), strokeWidth = w, cap = StrokeCap.Round)
+        drawLine(Color.White, Offset(x - a, y + a), Offset(x - a, y + a - a * 0.9f), strokeWidth = w, cap = StrokeCap.Round)
+        drawLine(Color.White, Offset(x - a, y + a), Offset(x - a + a * 0.9f, y + a), strokeWidth = w, cap = StrokeCap.Round)
+        drawLine(Color.White, Offset(x + a, y - a), Offset(x + a, y - a + a * 0.9f), strokeWidth = w, cap = StrokeCap.Round)
+        drawLine(Color.White, Offset(x + a, y - a), Offset(x + a - a * 0.9f, y - a), strokeWidth = w, cap = StrokeCap.Round)
     }
 }
 

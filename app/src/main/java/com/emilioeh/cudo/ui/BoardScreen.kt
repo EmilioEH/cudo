@@ -109,6 +109,12 @@ import com.emilioeh.cudo.edit.BoardEditor
 import com.emilioeh.cudo.model.Board
 import com.emilioeh.cudo.model.Camera
 import com.emilioeh.cudo.model.Defaults
+import com.emilioeh.cudo.model.Device
+import com.emilioeh.cudo.model.Route
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.rememberTextMeasurer
 import com.emilioeh.cudo.model.Item
 import com.emilioeh.cudo.model.ItemKind
 import com.emilioeh.cudo.model.Palette
@@ -180,6 +186,13 @@ fun BoardScreen(
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
             snackbar.showSnackbar(message)
+        }
+    }
+
+    LaunchedEffect(editor.note) {
+        editor.note?.let {
+            tell(it)
+            editor.note = null
         }
     }
 
@@ -388,6 +401,8 @@ fun BoardScreen(
         }
     }
 
+    ExportDialog(editor, board.name, photosDir, photoSource ?: library, ::tell)
+
     if (renaming) {
         RenameDialog(
             current = board.name,
@@ -529,7 +544,7 @@ private fun CropBar(editor: BoardEditor, modifier: Modifier = Modifier) {
 private fun PlaceHint(editor: BoardEditor, modifier: Modifier = Modifier) {
     val text = when (editor.placing) {
         ItemKind.Box -> "Drag over what you want to box"
-        ItemKind.Frame -> "Drag to draw a frame, or tap for a phone-size one"
+        ItemKind.Frame -> "Drag to draw a frame, or tap for one at ${editor.frameDevice.label} size"
         ItemKind.Line -> if (editor.lineHeads) {
             "Drag from one item to another to connect them with an arrow"
         } else {
@@ -593,6 +608,11 @@ private fun TopBar(
             }
         }
         Chrome {
+            IconButton(onClick = { editor.exportTarget = BoardEditor.EXPORT_BOARD }) {
+                Icon(ToolIcons.Export, contentDescription = "Export board")
+            }
+        }
+        Chrome {
             val percent = camera.value.zoomPercent
             Text(
                 "$percent%",
@@ -617,6 +637,8 @@ private fun ToolBar(vertical: Boolean, current: Tool, onTool: (Tool) -> Unit, ed
             PointerButton(editor, on = current == Tool.Select) { onTool(Tool.Select) }
         } else if (tool == Tool.Arrow) {
             LineToolButton(editor, on = current == Tool.Arrow) { onTool(Tool.Arrow) }
+        } else if (tool == Tool.Frame) {
+            FrameToolButton(editor, on = current == Tool.Frame) { onTool(Tool.Frame) }
         } else {
             ToolButton(tool, tool == current) { onTool(tool) }
         }
@@ -688,6 +710,49 @@ private fun LineToolButton(editor: BoardEditor, on: Boolean, onPick: () -> Unit)
             }
             PointerRow(ToolIcons.Arrow, "Arrow", "Points from one item to another", chosen = on && heads) { choose(true) }
             PointerRow(ToolIcons.Line, "Line", "A plain line, no arrowhead", chosen = on && !heads) { choose(false) }
+        }
+    }
+}
+
+/** The frame tool: opens a menu of screen sizes. A tap on the board makes a frame that size. */
+@Composable
+private fun FrameToolButton(editor: BoardEditor, on: Boolean, onPick: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        LabeledButton(ToolIcons.Frame, "Frame", { open = true }, on = on, description = "Frame. Tap to pick a screen size")
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for (d in Device.entries) {
+                PointerRow(ToolIcons.Frame, d.label, "${d.w} by ${d.h}", chosen = on && editor.frameDevice == d) {
+                    editor.frameDevice = d
+                    onPick()
+                    open = false
+                }
+            }
+        }
+    }
+}
+
+/** Straight, curved or angled, for the selected line. */
+@Composable
+private fun RouteButton(editor: BoardEditor, item: Item) {
+    var open by remember { mutableStateOf(false) }
+    val icon = when (item.route) {
+        Route.Straight -> ToolIcons.RouteStraight
+        Route.Curved -> ToolIcons.RouteCurved
+        Route.Angled -> ToolIcons.RouteAngled
+    }
+    Box {
+        LabeledButton(icon, "Type", { open = true }, description = "Line type")
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            @Composable
+            fun row(i: ImageVector, route: Route, note: String) =
+                PointerRow(i, route.name, note, chosen = item.route == route) {
+                    editor.setRoute(route)
+                    open = false
+                }
+            row(ToolIcons.RouteStraight, Route.Straight, "The shortest way across")
+            row(ToolIcons.RouteCurved, Route.Curved, "A smooth bend")
+            row(ToolIcons.RouteAngled, Route.Angled, "Square corners, like a flow chart")
         }
     }
 }
@@ -835,6 +900,7 @@ private fun SelectionControls(
                 } else if (item.kind == ItemKind.Frame) {
                     var naming by remember { mutableStateOf(false) }
                     LabeledButton(Icons.Filled.Edit, "Name", { naming = true }, description = "Name frame")
+                    LabeledButton(ToolIcons.Export, "Export", { editor.exportTarget = item.id }, description = "Export frame")
                     if (naming) {
                         RenameDialog(
                             current = item.frameTitle(),
@@ -848,6 +914,7 @@ private fun SelectionControls(
                     }
                 } else if (item.kind == ItemKind.Line) {
                     EndsButton(editor, item)
+                    RouteButton(editor, item)
                 } else {
                     LabeledButton(Icons.Filled.Edit, "Edit", { editor.startEditing(item.id) }, description = "Edit text")
                 }
@@ -1144,5 +1211,98 @@ private fun PanelLabel(text: String) {
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(bottom = 6.dp),
+    )
+}
+
+/** Export the board or a frame as a picture or PDF, then save it to the phone or share it. */
+@Composable
+private fun ExportDialog(
+    editor: BoardEditor,
+    boardName: String,
+    photosDir: File?,
+    photos: PhotoSource?,
+    tell: (String) -> Unit,
+) {
+    val target = editor.exportTarget ?: return
+    val frame = if (target == BoardEditor.EXPORT_BOARD) null else editor.items.firstOrNull { it.id == target }
+    val job = remember(target) {
+        if (frame != null) Exporter.frameJob(editor.items, frame) else Exporter.boardJob(editor.items, boardName)
+    }
+    if (job == null) {
+        LaunchedEffect(target) {
+            editor.exportTarget = null
+            tell("There's nothing on the board to export yet.")
+        }
+        return
+    }
+    val context = LocalContext.current
+    val measurer = rememberTextMeasurer(cacheSize = 16)
+    val painter = remember(measurer) { ItemPainter(measurer) }
+    var format by remember { mutableStateOf(ExportFormat.PNG) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun run(share: Boolean) {
+        busy = true
+        scope.launch {
+            val source = ExportPhotos(photosDir, photos)
+            painter.photos = source
+            val (saved, shareIntent) = withContext(Dispatchers.IO) {
+                source.load(job, if (format == ExportFormat.PDF) 2f else Exporter.scaleFor(job.area))
+                if (share) {
+                    val intent = Exporter.share(context, painter, job, format)
+                    (intent != null) to intent
+                } else {
+                    Exporter.saveToPhone(context, painter, job, format) to null
+                }
+            }
+            busy = false
+            editor.exportTarget = null
+            when {
+                !saved -> tell("The export didn't work. Try again, or try a smaller part of the board.")
+                shareIntent != null -> context.startActivity(shareIntent)
+                format == ExportFormat.PDF -> tell("Saved to Downloads, in the Cudo folder.")
+                else -> tell("Saved to your photos, in the Cudo album.")
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) editor.exportTarget = null },
+        title = { Text(if (frame != null) "Export frame" else "Export board") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    if (frame != null) "${frame.frameTitle()} and everything on it." else "Everything on the board.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (f in ExportFormat.entries) {
+                        FilterChip(
+                            selected = format == f,
+                            onClick = { format = f },
+                            label = { Text(f.label) },
+                            enabled = !busy,
+                        )
+                    }
+                }
+                Text(
+                    when (format) {
+                        ExportFormat.PNG -> "Sharpest for screens and text."
+                        ExportFormat.JPG -> "Smaller file, good for photos."
+                        ExportFormat.PDF -> "One page, good for printing."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (busy) Text("Working on it…", style = MaterialTheme.typography.bodyMedium)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { run(share = false) }, enabled = !busy) { Text("Save to phone") }
+        },
+        dismissButton = {
+            TextButton(onClick = { run(share = true) }, enabled = !busy) { Text("Share") }
+        },
     )
 }

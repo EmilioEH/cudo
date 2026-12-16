@@ -7,12 +7,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.emilioeh.cudo.model.Camera
 import com.emilioeh.cudo.model.Crop
+import com.emilioeh.cudo.model.Dash
 import com.emilioeh.cudo.model.Defaults
+import com.emilioeh.cudo.model.Device
 import com.emilioeh.cudo.model.History
 import com.emilioeh.cudo.model.Item
 import com.emilioeh.cudo.model.ItemKind
 import com.emilioeh.cudo.model.Look
 import com.emilioeh.cudo.model.Palette
+import com.emilioeh.cudo.model.Route
+import com.emilioeh.cudo.model.itemsBounds
 import com.emilioeh.cudo.model.routeLines
 import java.util.UUID
 import kotlin.math.abs
@@ -63,6 +67,7 @@ class BoardEditor(
     val camera: MutableState<Camera>,
     private val textHeight: TextHeight,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
     var items by mutableStateOf(initial)
         private set
@@ -97,6 +102,21 @@ class BoardEditor(
 
     /** The line tool makes arrows when true and plain lines when false. */
     var lineHeads by mutableStateOf(true)
+
+    /** New lines are straight, curved or angled: whatever was picked last. */
+    var lineRoute by mutableStateOf(Route.Straight)
+
+    /** The screen size a tap with the frame tool makes. */
+    var frameDevice by mutableStateOf(Device.FoldCover)
+
+    /** A short message for the screen to show, such as why nothing happened. The screen clears it. */
+    var note by mutableStateOf<String?>(null)
+
+    /** What the export dialog is for: a frame's id, [EXPORT_BOARD] for the whole board, or null when it's closed. */
+    var exportTarget by mutableStateOf<String?>(null)
+
+    private var lastCornerTap = 0L
+    private var lastCornerFrame: String? = null
 
     /** The item a line end would attach to if the finger let go now. */
     var attachHover by mutableStateOf<String?>(null)
@@ -228,6 +248,41 @@ class BoardEditor(
         return out
     }
 
+    /** The frame whose bottom-right corner is under the screen point: the picked one first. */
+    private fun frameCornerAt(sx: Float, sy: Float): Item? {
+        val touch = HANDLE_TOUCH_DP * density
+        fun near(f: Item): Boolean {
+            val (x, y) = f.toWorld(f.w / 2, f.h / 2)
+            return hypot(screenX(x) - sx, screenY(y) - sy) <= touch
+        }
+        selected?.let { if (it.kind == ItemKind.Frame && !it.locked && near(it)) return it }
+        return items.lastOrNull { it.kind == ItemKind.Frame && !it.locked && near(it) }
+    }
+
+    /**
+     * Fits the frame around what sits on it, with a little room to spare. Says so when nothing
+     * sits on it. True when it changed.
+     */
+    fun fitFrame(id: String): Boolean {
+        if (editingId != null) finishEditing()
+        val frame = items.firstOrNull { it.id == id && it.kind == ItemKind.Frame && !it.locked } ?: return false
+        val b = itemsBounds(frameContents(frame))
+        if (b == null) {
+            note = "Nothing sits on this frame yet, so there's nothing to fit it to."
+            return false
+        }
+        val pad = Defaults.FIT_PAD
+        val fitted = frame.copy(
+            x = (b[0] + b[2]) / 2,
+            y = (b[1] + b[3]) / 2,
+            w = b[2] - b[0] + 2 * pad,
+            h = b[3] - b[1] + 2 * pad,
+        )
+        if (fitted == frame) return false
+        updateItem(id) { fitted }
+        return true
+    }
+
     /** Where the selected item's handles are on screen. */
     fun handles(): Handles? {
         val item = selected ?: return null
@@ -276,6 +331,21 @@ class BoardEditor(
         if (kind != null) {
             place(kind, worldX(sx), worldY(sy))
             return
+        }
+        // Two quick taps on a frame's bottom-right corner fit it to what sits on it.
+        val corner = if (addMode) null else frameCornerAt(sx, sy)
+        if (corner != null) {
+            val now = clock()
+            if (lastCornerFrame == corner.id && now - lastCornerTap <= DOUBLE_TAP_MS) {
+                lastCornerFrame = null
+                pick(corner.id)
+                fitFrame(corner.id)
+                return
+            }
+            lastCornerFrame = corner.id
+            lastCornerTap = now
+        } else {
+            lastCornerFrame = null
         }
         val hit = itemAt(sx, sy)
         if (addMode) {
@@ -513,11 +583,11 @@ class BoardEditor(
             ItemKind.Text -> fitText(base.copy(w = Defaults.TEXT_W, h = Defaults.TEXT_SIZE))
             ItemKind.Photo -> base.copy(w = Defaults.PHOTO_SIZE, h = Defaults.PHOTO_SIZE)
             ItemKind.Frame -> base.copy(
-                w = Defaults.FRAME_W,
-                h = Defaults.FRAME_H,
+                w = frameDevice.w,
+                h = frameDevice.h,
                 title = "Frame ${items.count { it.kind == ItemKind.Frame } + 1}",
             )
-            ItemKind.Line -> base.copy(startHead = false, endHead = lineHeads)
+            ItemKind.Line -> base.copy(startHead = false, endHead = lineHeads, route = lineRoute)
                 .withEnds(wx - Defaults.LINE_LENGTH / 2, wy, wx + Defaults.LINE_LENGTH / 2, wy)
         }
     }
@@ -750,6 +820,15 @@ class BoardEditor(
 
     /** Sets which ends of the selected line have arrowheads. */
     fun setHeads(start: Boolean, end: Boolean) = restyle { if (it.isLine) it.copy(startHead = start, endHead = end) else it }
+
+    /** Makes the selected line straight, curved or angled. New lines follow the same choice. */
+    fun setRoute(route: Route) {
+        lineRoute = route
+        restyle { if (it.isLine) it.copy(route = route) else it }
+    }
+
+    /** Solid, dashed or dotted, for the selected line or border. */
+    fun setDash(dash: Dash) = restyle { it.copy(dash = dash) }
 
     /** Names the selected frame. */
     fun setTitle(title: String) = restyle { if (it.kind == ItemKind.Frame) it.copy(title = title.trim()) else it }
@@ -988,6 +1067,10 @@ class BoardEditor(
     companion object {
         const val HANDLE_TOUCH_DP = 24f
         const val ROTATE_REACH_DP = 30f
+        /** The longest gap between two taps that still counts as a double tap. */
+        const val DOUBLE_TAP_MS = 400L
+        /** [exportTarget] value for exporting the whole board. */
+        const val EXPORT_BOARD = ""
     }
 }
 

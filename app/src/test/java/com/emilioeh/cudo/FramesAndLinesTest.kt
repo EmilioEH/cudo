@@ -5,7 +5,11 @@ import com.emilioeh.cudo.edit.Align
 import com.emilioeh.cudo.edit.BoardEditor
 import com.emilioeh.cudo.edit.TextHeight
 import com.emilioeh.cudo.model.Camera
+import com.emilioeh.cudo.model.Dash
 import com.emilioeh.cudo.model.Defaults
+import com.emilioeh.cudo.model.Route
+import com.emilioeh.cudo.model.exportBounds
+import com.emilioeh.cudo.model.Device
 import com.emilioeh.cudo.model.Item
 import com.emilioeh.cudo.model.ItemKind
 import com.emilioeh.cudo.model.routeLines
@@ -18,8 +22,9 @@ import org.junit.Test
 class FramesAndLinesTest {
     private val lineHeight = TextHeight { it.text.lines().size * it.fontSize * 1.25f }
     private var ids = 0
+    private var now = 1_000L
     private fun editor(items: List<Item> = emptyList()) =
-        BoardEditor(items, mutableStateOf(Camera()), lineHeight, newId = { "n${++ids}" }).apply {
+        BoardEditor(items, mutableStateOf(Camera()), lineHeight, newId = { "n${++ids}" }, clock = { now }).apply {
             viewport(1000f, 2000f, 2f)
         }
 
@@ -39,8 +44,8 @@ class FramesAndLinesTest {
         val frame = e.items.first()
         assertEquals(ItemKind.Frame, frame.kind)
         assertEquals("Frame 1", frame.title)
-        assertEquals(Defaults.FRAME_W, frame.w, 0.01f)
-        assertEquals(Defaults.FRAME_H, frame.h, 0.01f)
+        assertEquals(Device.FoldCover.w, frame.w, 0.01f)
+        assertEquals(Device.FoldCover.h, frame.h, 0.01f)
         assertEquals(frame.id, e.selectedId)
         assertNull(e.placing)
         // The note in front of it is still what a tap in the middle reaches.
@@ -181,5 +186,142 @@ class FramesAndLinesTest {
         assertEquals(50f + Defaults.ATTACH_GAP, out.lineStart().second, 0.5f)
         assertEquals(350f - Defaults.ATTACH_GAP, out.lineEnd().second, 0.5f)
         assertEquals(0f, out.lineStart().first, 0.5f)
+    }
+
+    @Test fun theFrameToolMakesTheScreenSizePicked() {
+        val e = editor()
+        e.frameDevice = Device.IPhone
+        e.placing = ItemKind.Frame
+        e.tap(e.screenX(0f), e.screenY(0f))
+        val frame = e.items.single()
+        assertEquals(Device.IPhone.w, frame.w, 0.01f)
+        assertEquals(Device.IPhone.h, frame.h, 0.01f)
+    }
+
+    @Test fun twoQuickTapsOnAFramesBottomRightCornerFitItToWhatSitsOnIt() {
+        val frame = Item("f", ItemKind.Frame, 0f, 0f, 400f, 600f, title = "Home")
+        val e = editor(listOf(frame, note("a", -50f, -100f), note("b", 60f, 100f)))
+        val cx = e.screenX(200f)
+        val cy = e.screenY(300f)
+        e.tap(cx, cy)
+        assertEquals(400f, e.items.first { it.id == "f" }.w, 0.01f)
+        now += 250
+        e.tap(cx, cy)
+        val fitted = e.items.first { it.id == "f" }
+        val pad = Defaults.FIT_PAD
+        // The notes run from -100 to 110 across and -150 to 150 down.
+        assertEquals(210f + 2 * pad, fitted.w, 0.01f)
+        assertEquals(300f + 2 * pad, fitted.h, 0.01f)
+        assertEquals(5f, fitted.x, 0.01f)
+        assertEquals(0f, fitted.y, 0.01f)
+        assertEquals("f", e.selectedId)
+        e.undo()
+        assertEquals(400f, e.items.first { it.id == "f" }.w, 0.01f)
+    }
+
+    @Test fun slowTapsOnTheCornerDontFitTheFrame() {
+        val frame = Item("f", ItemKind.Frame, 0f, 0f, 400f, 600f)
+        val e = editor(listOf(frame, note("a", 0f, 0f)))
+        e.tap(e.screenX(200f), e.screenY(300f))
+        now += 900
+        e.tap(e.screenX(200f), e.screenY(300f))
+        assertEquals(400f, e.items.first { it.id == "f" }.w, 0.01f)
+    }
+
+    @Test fun fittingAnEmptyFrameSaysWhyNothingChanged() {
+        val e = editor(listOf(Item("f", ItemKind.Frame, 0f, 0f, 400f, 600f)))
+        assertFalse(e.fitFrame("f"))
+        assertTrue(e.note!!.startsWith("Nothing sits on this frame"))
+        assertEquals(400f, e.items.single().w, 0.01f)
+    }
+
+    @Test fun curvedAndAngledLinesAttachAtTheFacingSides() {
+        val items = listOf(
+            note("a", 0f, 0f),
+            note("b", 400f, 300f),
+            Item("l", ItemKind.Line, 0f, 0f, 0f, 0f, fromId = "a", toId = "b", route = Route.Angled),
+        )
+        val line = routeLines(items).first { it.id == "l" }
+        assertFalse(line.runsVertical())
+        val (sx, sy) = line.lineStart()
+        val (ex, ey) = line.lineEnd()
+        // Out of the right side of a, into the left side of b.
+        assertEquals(50f, sx, 0.5f)
+        assertEquals(0f, sy, 0.5f)
+        assertEquals(350f, ex, 0.5f)
+        assertEquals(300f, ey, 0.5f)
+        // Two square corners halfway across.
+        val pts = line.linePoints()
+        assertEquals(4, pts.size)
+        assertEquals(200f, pts[1].first, 0.5f)
+        assertEquals(0f, pts[1].second, 0.5f)
+        assertEquals(200f, pts[2].first, 0.5f)
+        assertEquals(300f, pts[2].second, 0.5f)
+    }
+
+    @Test fun anAngledLineIsPickedUpAlongItsCornersNotTheStraightCut() {
+        val items = routeLines(listOf(
+            note("a", 0f, 0f),
+            note("b", 400f, 300f),
+            Item("l", ItemKind.Line, 0f, 0f, 0f, 0f, fromId = "a", toId = "b", route = Route.Angled),
+        ))
+        val line = items.first { it.id == "l" }
+        assertTrue(line.contains(200f, 150f, 6f))
+        assertFalse(line.contains(120f, 90f, 6f))
+    }
+
+    @Test fun aCurvedLinePassesThroughTheMiddleAndBends() {
+        val line = Item("l", ItemKind.Line, 200f, 150f, 500f, 0f, rotation = 36.8699f, route = Route.Curved)
+        val pts = line.lineSamples()
+        val mid = pts[pts.size / 2]
+        assertEquals(200f, mid.first, 1f)
+        assertEquals(150f, mid.second, 1f)
+        // A quarter of the way along it sits off the straight cut.
+        val q = pts[pts.size / 4]
+        val straightY = q.first * 0.75f
+        assertTrue(kotlin.math.abs(q.second - straightY) > 5f)
+    }
+
+    @Test fun typeAndDashChangeTheSelectedLineAndNewLinesFollowTheType() {
+        val e = editor(listOf(note("a", 0f, 0f), note("b", 400f, 0f), Item("l", ItemKind.Line, 0f, 0f, 0f, 0f, fromId = "a", toId = "b")))
+        e.select("l")
+        e.setRoute(Route.Curved)
+        e.setDash(Dash.Dotted)
+        val line = e.items.first { it.id == "l" }
+        assertEquals(Route.Curved, line.route)
+        assertEquals(Dash.Dotted, line.dash)
+        assertEquals(Route.Curved, e.lineRoute)
+        e.placing = ItemKind.Line
+        e.drag(0f, 0f, 400f, 0f)
+        assertEquals(Route.Curved, e.items.last().route)
+    }
+
+    @Test fun aBorderCanBeDashed() {
+        val e = editor(listOf(Item("x", ItemKind.Box, 0f, 0f, 100f, 100f)))
+        e.select("x")
+        e.setDash(Dash.Dashed)
+        assertEquals(Dash.Dashed, e.items.single().dash)
+        e.undo()
+        assertEquals(Dash.Solid, e.items.single().dash)
+    }
+
+    @Test fun aBiggerFrameNameIsEasierToGrab() {
+        val small = Item("f", ItemKind.Frame, 0f, 0f, 400f, 600f, title = "Home")
+        val big = small.copy(titleSize = 48f)
+        // 40 units above the top edge: past a small name, on a big one.
+        assertFalse(small.contains(-180f, -340f, 0f))
+        assertTrue(big.contains(-180f, -340f, 0f))
+    }
+
+    @Test fun theBoardExportTakesInEveryItemAndFrameNames() {
+        val items = listOf(
+            Item("f", ItemKind.Frame, 0f, 0f, 400f, 600f, title = "Home"),
+            note("a", 500f, 0f),
+        )
+        val b = exportBounds(items, pad = 10f)!!
+        assertEquals(-210f, b[0], 0.01f)
+        assertEquals(560f, b[2], 0.01f)
+        assertEquals(-300f - items[0].titleSpace() - 10f, b[1], 0.01f)
+        assertEquals(310f, b[3], 0.01f)
     }
 }
