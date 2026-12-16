@@ -255,7 +255,7 @@ object ToolIcons {
 
     /** A curved connector between two dots. */
     val RouteCurved = icon("RouteCurved") {
-        line { moveTo(5f, 18f); cubicTo(12f, 18f, 12f, 6f, 19f, 6f) }
+        line { moveTo(5f, 18f); curveTo(12f, 18f, 12f, 6f, 19f, 6f) }
         solid { dot(4f, 18f, 2.2f); dot(20f, 6f, 2.2f) }
     }
 
