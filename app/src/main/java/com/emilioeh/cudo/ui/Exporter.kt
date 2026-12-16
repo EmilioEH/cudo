@@ -4,7 +4,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.os.Environment
@@ -24,6 +23,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.FileProvider
 import com.emilioeh.cudo.data.BoardStore
+import com.emilioeh.cudo.data.PhotoFiles
+import com.emilioeh.cudo.data.Stitcher
+import com.emilioeh.cudo.model.Crop
 import com.emilioeh.cudo.model.Item
 import com.emilioeh.cudo.model.ItemKind
 import com.emilioeh.cudo.model.exportBounds
@@ -39,8 +41,14 @@ enum class ExportFormat(val label: String, val ext: String, val mime: String) {
     PDF("PDF", "pdf", "application/pdf"),
 }
 
-/** What to export: the whole board, or one frame and what sits on it. */
-data class ExportJob(val items: List<Item>, val area: Rect, val name: String)
+/** A photo exported on its own: its kept full-size file, cut as its crop says. */
+data class PhotoExport(val file: File, val crop: Crop)
+
+/**
+ * What to export: the whole board, one frame and what sits on it, or one photo. A [photo] is
+ * written straight from its file for pictures, so it keeps every pixel it has.
+ */
+data class ExportJob(val items: List<Item>, val area: Rect, val name: String, val photo: PhotoExport? = null)
 
 object Exporter {
     /** Pictures are drawn up to 3 times board size, so a frame the size of a phone comes out sharp. */
@@ -48,6 +56,9 @@ object Exporter {
 
     /** No side of a picture goes past this many pixels, so big boards still fit in memory. */
     const val MAX_SIDE = 4096
+
+    /** A photo exported on its own keeps up to this many pixels, like a stitch's full-size picture. */
+    private const val MAX_PHOTO_PIXELS = 40_000_000L
 
     /** PDF pages can't be bigger than this many points on a side. */
     private const val MAX_PDF_SIDE = 14_000f
@@ -63,6 +74,17 @@ object Exporter {
         val area = Rect(frame.x - frame.w / 2, frame.y - frame.h / 2, frame.x + frame.w / 2, frame.y + frame.h / 2)
         return ExportJob(items, area, frame.frameTitle())
     }
+
+    /** One photo on its own, at full size, as it shows on the board but not turned. */
+    fun photoJob(item: Item, dir: File?): ExportJob {
+        val area = Rect(item.x - item.w / 2, item.y - item.h / 2, item.x + item.w / 2, item.y + item.h / 2)
+        val name = if (item.isStitch) "Stitch" else "Photo"
+        val file = dir?.let { Stitcher.sourceFile(it, item.src) }?.takeIf { it.isFile }
+        return ExportJob(listOf(item.copy(rotation = 0f)), area, name, file?.let { PhotoExport(it, item.crop) })
+    }
+
+    /** True when the job's picture comes straight from a photo file and needs nothing drawn. */
+    fun fromFile(job: ExportJob, format: ExportFormat) = job.photo != null && format != ExportFormat.PDF
 
     /** How much bigger than board size a picture of [area] is drawn. */
     fun scaleFor(area: Rect): Float {
@@ -95,6 +117,11 @@ object Exporter {
 
     /** Writes the job as a picture or a one-page PDF. */
     fun write(painter: ItemPainter, job: ExportJob, format: ExportFormat, out: OutputStream) {
+        val photo = job.photo
+        if (photo != null && fromFile(job, format)) {
+            writePhoto(photo, format, out)
+            return
+        }
         when (format) {
             ExportFormat.PNG, ExportFormat.JPG -> {
                 val bmp = render(painter, job).asAndroidBitmap()
@@ -116,6 +143,41 @@ object Exporter {
                     doc.close()
                 }
             }
+        }
+    }
+
+    /** A photo's file as a picture, the right way up, cut as its crop says. */
+    private fun writePhoto(photo: PhotoExport, format: ExportFormat, out: OutputStream) {
+        val (w, h) = PhotoFiles.size(photo.file) ?: error("Can't read the photo")
+        val c = photo.crop
+        val left = (c.l * w).roundToInt().coerceIn(0, w - 1)
+        val top = (c.t * h).roundToInt().coerceIn(0, h - 1)
+        val right = (c.r * w).roundToInt().coerceIn(left + 1, w)
+        val bottom = (c.b * h).roundToInt().coerceIn(top + 1, h)
+        var sample = 1
+        while ((right - left).toLong() * (bottom - top) / (sample.toLong() * sample) > MAX_PHOTO_PIXELS) sample *= 2
+        val cut = if (photo.crop == Crop.FULL) {
+            null
+        } else {
+            // The crop in the shrunk picture's pixels.
+            android.graphics.Rect(left / sample, top / sample, (right / sample).coerceAtLeast(left / sample + 1), (bottom / sample).coerceAtLeast(top / sample + 1))
+        }
+        var picture = PhotoFiles.decode(photo.file, sample, cut) ?: error("Can't read the photo")
+        try {
+            if (format == ExportFormat.JPG && picture.hasAlpha()) {
+                // JPG has no see-through parts, so they go white rather than black.
+                val flat = Bitmap.createBitmap(picture.width, picture.height, Bitmap.Config.ARGB_8888)
+                android.graphics.Canvas(flat).apply {
+                    drawColor(android.graphics.Color.WHITE)
+                    drawBitmap(picture, 0f, 0f, null)
+                }
+                picture.recycle()
+                picture = flat
+            }
+            val how = if (format == ExportFormat.PNG) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+            picture.compress(how, if (format == ExportFormat.PNG) 100 else 92, out)
+        } finally {
+            picture.recycle()
         }
     }
 
@@ -201,12 +263,12 @@ class ExportPhotos(private val dir: File?, private val fallback: PhotoSource?) :
     }
 
     private fun decode(file: File, need: Int): ImageBitmap? = try {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, bounds)
+        // Read the right way up: a camera original may be stored sideways.
+        val (w, h) = PhotoFiles.size(file) ?: (0 to 0)
         var sample = 1
-        val longest = max(bounds.outWidth, bounds.outHeight)
+        val longest = max(w, h)
         while (longest / (sample * 2) >= need) sample *= 2
-        BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+        PhotoFiles.decode(file, sample)?.asImageBitmap()
     } catch (e: OutOfMemoryError) {
         null
     }

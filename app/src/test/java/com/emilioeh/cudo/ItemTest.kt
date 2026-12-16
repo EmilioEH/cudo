@@ -48,11 +48,21 @@ class ItemTest {
         assertEquals(before.second, after.second, 0.01f)
     }
 
-    @Test fun resizingTextGrowsTheLetters() {
+    @Test fun resizingTextChangesOnlyItsWidth() {
         val text = Item("t", ItemKind.Text, 0f, 0f, 200f, 30f, fontSize = 24f)
-        val r = text.resizeCorner(1, 1, 300f, 30f)
-        assertEquals(2f, r.w / text.w, 0.01f)
-        assertEquals(48f, r.fontSize, 0.01f)
+        val r = text.resizeCorner(1, 1, 300f, 300f)
+        assertEquals(400f, r.w, 0.01f)
+        assertEquals(30f, r.h, 0.01f)
+        assertEquals(24f, r.fontSize, 0.01f)
+        // The left edge stays where it was.
+        assertEquals(-100f, r.bounds()[0], 0.01f)
+    }
+
+    @Test fun textNeverGetsNarrowerThanOneLetter() {
+        val text = Item("t", ItemKind.Text, 0f, 0f, 200f, 30f, fontSize = 40f)
+        val r = text.resizeCorner(1, 1, -200f, 0f)
+        assertEquals(40f, r.w, 0.01f)
+        assertEquals(40f, r.fontSize, 0.01f)
     }
 
     @Test fun turningSnapsToStraight() {

@@ -109,6 +109,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.emilioeh.cudo.edit.Align
 import com.emilioeh.cudo.edit.BoardEditor
+import com.emilioeh.cudo.data.Stitcher
+import com.emilioeh.cudo.model.StitchPart
 import com.emilioeh.cudo.model.Board
 import com.emilioeh.cudo.model.Camera
 import com.emilioeh.cudo.model.Defaults
@@ -138,7 +140,7 @@ enum class Tool(val label: String, val icon: ImageVector, val kind: ItemKind?, v
     Box("Box", ToolIcons.Box, ItemKind.Box),
     Arrow("Arrow", ToolIcons.Arrow, ItemKind.Line),
     Photo("Photo", ToolIcons.Photo, null),
-    More("More", ToolIcons.More, null, "Stitching and collages come in a later test build."),
+    More("More", ToolIcons.More, null),
     ;
 
     val ready get() = coming.isEmpty()
@@ -220,6 +222,72 @@ fun BoardScreen(
         }
     }
 
+    // Stitching: the screen opens when the editor asks, after picking screenshots if it needs them.
+    var stitchParts by remember { mutableStateOf<List<StitchPart>?>(null) }
+    var stitching by remember { mutableStateOf(false) }
+    var stitchAdding by remember { mutableStateOf(0) }
+    var stitchAcross by remember { mutableStateOf(false) }
+    fun closeStitch() {
+        editor.stitchAsk = null
+        stitchParts = null
+    }
+    val stitchPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS)) { uris ->
+        val dir = photosDir
+        if (dir == null || uris.isEmpty()) {
+            if (stitchParts == null) closeStitch()
+        } else {
+            if (stitchParts == null) stitchParts = emptyList()
+            stitchAdding = uris.size
+            scope.launch {
+                val added = withContext(Dispatchers.IO) { uris.mapNotNull { importer.import(it, dir) } }
+                stitchAdding = 0
+                val now = (stitchParts ?: emptyList()) + added.map { StitchPart(it.src) }
+                stitchParts = now
+                when (val failed = uris.size - added.size) {
+                    0 -> Unit
+                    1 -> tell(if (uris.size == 1) "That screenshot couldn't be added." else "One screenshot couldn't be added.")
+                    else -> tell("$failed screenshots couldn't be added.")
+                }
+                if (now.isEmpty()) closeStitch()
+            }
+        }
+    }
+    val pickScreenshots = { stitchPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    LaunchedEffect(editor.stitchAsk) {
+        val ask = editor.stitchAsk
+        if (ask != null && stitchParts == null) {
+            stitchAcross = ask.across
+            when {
+                !ask.fromPhone -> stitchParts = ask.parts
+                photosDir == null -> {
+                    tell("Photos can't be added here.")
+                    closeStitch()
+                }
+                else -> pickScreenshots()
+            }
+        }
+    }
+    fun finishStitch() {
+        val ask = editor.stitchAsk ?: return
+        val parts = stitchParts ?: return
+        val dir = photosDir
+        if (dir == null) {
+            tell("Photos can't be stitched here.")
+            return
+        }
+        stitching = true
+        scope.launch {
+            val photo = withContext(Dispatchers.IO) { Stitcher.stitch(dir, parts, stitchAcross) }
+            stitching = false
+            if (photo == null) {
+                tell("Those screenshots couldn't be stitched.")
+            } else {
+                editor.finishStitch(photo, ask, parts, stitchAcross)
+                closeStitch()
+            }
+        }
+    }
+
     fun flushAll() {
         cameraSaver.flush(camera.value, saveCamera)
         itemsSaver.flush(editor.items, saveItems)
@@ -257,6 +325,7 @@ fun BoardScreen(
         onBack()
     }
     BackHandler { if (!editor.back()) leave() }
+    BackHandler(enabled = editor.stitchAsk != null && stitchParts != null) { if (!stitching) closeStitch() }
 
     val onTool: (Tool) -> Unit = { tool ->
         when {
@@ -389,6 +458,27 @@ fun BoardScreen(
                 }
                 DoneTyping(editor, Modifier.align(Alignment.BottomCenter))
             }
+        }
+        val ask = editor.stitchAsk
+        val parts = stitchParts
+        if (ask != null && parts != null) {
+            StitchScreen(
+                parts = parts,
+                photos = photoSource ?: library,
+                onChange = { stitchParts = it },
+                onCancel = { closeStitch() },
+                onDone = { finishStitch() },
+                onAdd = if (photosDir != null) pickScreenshots else null,
+                working = stitching,
+                adding = stitchAdding,
+                snackbar = snackbar,
+                editing = ask.editing != null,
+                across = stitchAcross,
+                onAcross = { across ->
+                    stitchAcross = across
+                    stitchParts = parts.map { it.untrimmed() }
+                },
+            )
         }
     }
 
@@ -669,6 +759,8 @@ private fun ToolBar(vertical: Boolean, current: Tool, onTool: (Tool) -> Unit, ed
             FrameToolButton(editor, on = current == Tool.Frame) { onTool(Tool.Frame) }
         } else if (tool == Tool.Box) {
             ShapeToolButton(editor, on = current == Tool.Box) { onTool(Tool.Box) }
+        } else if (tool == Tool.More) {
+            MoreToolButton(editor)
         } else {
             ToolButton(tool, tool == current) { onTool(tool) }
         }
@@ -791,6 +883,22 @@ private fun ShapeToolButton(editor: BoardEditor, on: Boolean, onPick: () -> Unit
                     open = false
                 }
             }
+        }
+    }
+}
+
+/** More tools: stitching screenshots, and collages. */
+@Composable
+private fun MoreToolButton(editor: BoardEditor) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        LabeledButton(ToolIcons.More, "More", { open = true }, description = "More tools")
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            PointerRow(ToolIcons.Stitch, "Stitch screenshots", "Join them into one picture", chosen = false) {
+                open = false
+                editor.stitchFromPhone()
+            }
+            MenuRow(ToolIcons.Collage, "Collage", enabled = false, note = "Comes in the next test build") {}
         }
     }
 }
@@ -978,6 +1086,8 @@ private fun SelectionControls(
                     LabeledButton(ToolIcons.Filled, "Filled", { editor.setFilled(true) }, on = item.hasFill, description = "Filled ${item.shape.label.lowercase()}", toggle = true)
                 } else if (item.kind == ItemKind.Photo) {
                     LabeledButton(ToolIcons.Crop, "Crop", editor::startCrop, description = "Crop photo")
+                    if (item.isStitch) LabeledButton(ToolIcons.Stitch, "Edit stitch", editor::editStitch)
+                    LabeledButton(ToolIcons.Export, "Export", { editor.exportTarget = item.id }, description = if (item.isStitch) "Export stitch" else "Export photo")
                 } else if (item.kind == ItemKind.Frame) {
                     var naming by remember { mutableStateOf(false) }
                     LabeledButton(Icons.Filled.Edit, "Name", { naming = true }, description = "Name frame")
@@ -1106,10 +1216,13 @@ private fun GroupControls(editor: BoardEditor, picked: List<Item>, modifier: Mod
     val anyUnlocked = picked.any { !it.locked }
     val actions: @Composable () -> Unit = {
         Text(
-            "${picked.size} picked",
+            if (editor.pickedGroup != null) "Group of ${picked.size}" else "${picked.size} picked",
             style = MaterialTheme.typography.labelLarge,
             modifier = Modifier.padding(horizontal = 8.dp),
         )
+        if (editor.canStitchPicked) LabeledButton(ToolIcons.Stitch, "Stitch", editor::stitchPicked, description = "Stitch picked photos")
+        if (editor.canGroup) LabeledButton(ToolIcons.Group, "Group", editor::group, description = "Group picked items")
+        if (editor.canUngroup) LabeledButton(ToolIcons.Ungroup, "Ungroup", editor::ungroup, description = "Ungroup picked items")
         AlignButton(editor, picked.size)
         SelectMoreButton(editor)
         ArrangeButton(editor)
@@ -1305,9 +1418,15 @@ private fun ExportDialog(
     tell: (String) -> Unit,
 ) {
     val target = editor.exportTarget ?: return
-    val frame = if (target == BoardEditor.EXPORT_BOARD) null else editor.items.firstOrNull { it.id == target }
+    val picked = if (target == BoardEditor.EXPORT_BOARD) null else editor.items.firstOrNull { it.id == target }
+    val photo = picked?.takeIf { it.kind == ItemKind.Photo }
+    val frame = picked?.takeIf { it.kind == ItemKind.Frame }
     val job = remember(target) {
-        if (frame != null) Exporter.frameJob(editor.items, frame) else Exporter.boardJob(editor.items, boardName)
+        when {
+            photo != null -> Exporter.photoJob(photo, photosDir)
+            frame != null -> Exporter.frameJob(editor.items, frame)
+            else -> Exporter.boardJob(editor.items, boardName)
+        }
     }
     if (job == null) {
         LaunchedEffect(target) {
@@ -1329,7 +1448,9 @@ private fun ExportDialog(
             val source = ExportPhotos(photosDir, photos)
             painter.photos = source
             val (saved, shareIntent) = withContext(Dispatchers.IO) {
-                source.load(job, if (format == ExportFormat.PDF) 2f else Exporter.scaleFor(job.area))
+                if (!Exporter.fromFile(job, format)) {
+                    source.load(job, if (format == ExportFormat.PDF) 2f else Exporter.scaleFor(job.area))
+                }
                 if (share) {
                     val intent = Exporter.share(context, painter, job, format)
                     (intent != null) to intent
@@ -1350,11 +1471,24 @@ private fun ExportDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) editor.exportTarget = null },
-        title = { Text(if (frame != null) "Export frame" else "Export board") },
+        title = {
+            Text(
+                when {
+                    photo?.isStitch == true -> "Export stitch"
+                    photo != null -> "Export photo"
+                    frame != null -> "Export frame"
+                    else -> "Export board"
+                },
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    if (frame != null) "${frame.frameTitle()} and everything on it." else "Everything on the board.",
+                    when {
+                        photo != null -> "The picture at full size, cut as it shows on the board."
+                        frame != null -> "${frame.frameTitle()} and everything on it."
+                        else -> "Everything on the board."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -5,6 +5,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performScrollTo
@@ -20,6 +22,12 @@ import com.emilioeh.cudo.ui.BoardScreen
 import com.emilioeh.cudo.ui.BoardsScreen
 import com.emilioeh.cudo.ui.CudoTheme
 import com.emilioeh.cudo.ui.PhotoSource
+import com.emilioeh.cudo.ui.StitchScreen
+import com.emilioeh.cudo.model.StitchPart
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.emilioeh.cudo.model.Crop
 import com.emilioeh.cudo.model.Dash
 import com.emilioeh.cudo.model.Route
@@ -85,7 +93,34 @@ class ScreenshotTest {
         override val version = 0
         private val made = HashMap<String, ImageBitmap>()
         override fun bitmap(src: String, need: Int): ImageBitmap? = made.getOrPut(src) {
-            if (src == "screen.png") phoneScreen() else landscape()
+            when {
+                src == "screen.png" -> phoneScreen()
+                src.startsWith("chat") -> chatScreen(src.filter { it.isDigit() }.toIntOrNull() ?: 1)
+                else -> landscape()
+            }
+        }
+
+        /** A chat screenshot: the same header and typing bar every time, different messages. */
+        private fun chatScreen(n: Int): ImageBitmap {
+            val bmp = android.graphics.Bitmap.createBitmap(540, 1170, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(bmp)
+            val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            c.drawColor(0xFFF4F6F8.toInt())
+            p.color = 0xFF2F6FED.toInt(); c.drawRect(0f, 0f, 540f, 150f, p)
+            p.color = 0xFFFFFFFF.toInt(); p.textSize = 40f; c.drawText("Team chat", 40f, 110f, p)
+            p.textSize = 30f
+            for (i in 0 until 7) {
+                val mine = (i + n) % 2 == 0
+                val top = 190f + i * 125f
+                p.color = if (mine) 0xFF2F6FED.toInt() else 0xFFFFFFFF.toInt()
+                val l = if (mine) 170f else 30f
+                c.drawRoundRect(l, top, l + 340f, top + 95f, 30f, 30f, p)
+                p.color = if (mine) 0xFFFFFFFF.toInt() else 0xFF1B1F24.toInt()
+                c.drawText("Message ${(n - 1) * 7 + i + 1}", l + 30f, top + 58f, p)
+            }
+            p.color = 0xFFFFFFFF.toInt(); c.drawRect(0f, 1060f, 540f, 1170f, p)
+            p.color = 0xFFCED4DA.toInt(); c.drawRoundRect(30f, 1080f, 510f, 1150f, 35f, 35f, p)
+            return bmp.asImageBitmap()
         }
 
         private fun phoneScreen(): ImageBitmap {
@@ -400,6 +435,107 @@ class ScreenshotTest {
         compose.waitForIdle()
         shot("47-items-at-the-edges-cover")
     }
+    private val stitchParts = listOf(
+        StitchPart("chat1.png", 0f, 0.9f),
+        StitchPart("chat2.png", 0.13f, 0.9f),
+        StitchPart("chat3.png", 0.13f, 1f),
+    )
+
+    private fun stitchScreen(dark: Boolean = false, across: Boolean = false) = compose.setContent {
+        CudoTheme(dark = dark) {
+            var parts by remember { mutableStateOf(stitchParts) }
+            var sideways by remember { mutableStateOf(across) }
+            StitchScreen(
+                parts, fakePhotos, { parts = it }, {}, {}, onAdd = {}, working = false,
+                across = sideways,
+                onAcross = { a -> sideways = a; parts = parts.map { it.untrimmed() } },
+            )
+        }
+    }
+
+    @Config(qualifiers = COVER) @Test fun stitchAcrossCover() {
+        stitchScreen()
+        compose.onNodeWithText("Side by side").performClick()
+        compose.onNodeWithContentDescription("Trim right of screenshot 1").assertExists()
+        compose.onNodeWithText("Drag the bars to trim the sides that repeat. Tap a screenshot to crop it.").assertExists()
+        shot("54-stitch-across-cover")
+    }
+    @Config(qualifiers = COVER) @Test fun stitchAcrossPreviewCover() {
+        stitchScreen(across = true)
+        compose.onNodeWithText("Preview").performClick()
+        shot("55-stitch-across-preview-cover")
+    }
+    @Config(qualifiers = COVER) @Test fun stitchTurnCover() {
+        stitchScreen()
+        compose.onNodeWithContentDescription("Turn screenshot 1").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Turn screenshot 1").assertExists()
+        shot("58-stitch-turned-cover")
+    }
+    @Config(qualifiers = COVER) @Test fun stitchCropCover() {
+        stitchScreen()
+        compose.onNodeWithContentDescription("Crop screenshot 2").performScrollTo().performClick()
+        compose.onNodeWithText("Reset").assertExists()
+        compose.onNodeWithContentDescription("Crop box").performTouchInput {
+            swipe(androidx.compose.ui.geometry.Offset(2f, 2f), androidx.compose.ui.geometry.Offset(width * 0.2f, height * 0.15f))
+        }
+        shot("59-stitch-crop-cover")
+        // The crop's Done sits over the stitch screen's own.
+        compose.onAllNodesWithText("Done")[1].performClick()
+        compose.onNodeWithText("Reset").assertDoesNotExist()
+        shot("60-stitch-after-crop-cover")
+    }
+    @Config(qualifiers = INNER) @Test fun stitchAcrossInner() {
+        stitchScreen(across = true)
+        shot("56-stitch-across-inner")
+    }
+    @Config(qualifiers = COVER) @Test fun exportStitchCover() {
+        board(items = listOf(
+            Item("st", ItemKind.Photo, 0f, 0f, 200f, 433f, src = "chat1.png", stitch = stitchParts),
+        ), selected = "st")
+        compose.waitForIdle()
+        shot("57-stitch-selected-cover")
+        compose.onNodeWithContentDescription("Export stitch").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("The picture at full size, cut as it shows on the board.").assertExists()
+        compose.onNodeWithText("Save to phone").assertExists()
+    }
+
+    @Config(qualifiers = COVER) @Test fun stitchCover() {
+        stitchScreen()
+        compose.onNodeWithContentDescription("Trim bottom of screenshot 1").assertExists()
+        shot("48-stitch-cover")
+    }
+    @Config(qualifiers = INNER) @Test fun stitchInnerDark() { stitchScreen(dark = true); shot("49-stitch-inner-dark") }
+    @Config(qualifiers = COVER) @Test fun stitchPreviewCover() {
+        stitchScreen()
+        compose.onNodeWithText("Preview").performClick()
+        shot("50-stitch-preview-cover")
+    }
+    @Config(qualifiers = COVER) @Test fun stitchMoveAndRemoveCover() {
+        stitchScreen()
+        compose.onNodeWithContentDescription("Move screenshot 1 down").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Remove screenshot 1").performScrollTo().performClick()
+        compose.onNodeWithText("Screenshot 1 of 2").assertExists()
+        shot("51-stitch-changed-cover")
+    }
+    @Config(qualifiers = COVER) @Test fun stitchFromBoardCover() {
+        val shots = listOf(
+            Item("c1", ItemKind.Photo, -100f, 0f, 160f, 347f, src = "chat1.png"),
+            Item("c2", ItemKind.Photo, 100f, 60f, 160f, 347f, src = "chat2.png"),
+        )
+        board(items = shots, picked = listOf("c1", "c2"))
+        shot("52-two-photos-picked-cover")
+        compose.onNodeWithContentDescription("Stitch picked photos").performClick()
+        compose.onNodeWithText("Screenshot 1 of 2").assertExists()
+        shot("53-stitch-from-board-cover")
+    }
+    @Config(qualifiers = COVER) @Test fun moreMenuCover() {
+        board()
+        compose.onNodeWithContentDescription("More tools").performScrollTo().performClick()
+        compose.onNodeWithText("Stitch screenshots").assertExists()
+        compose.onNodeWithText("Comes in the next test build").assertExists()
+    }
+
     @Config(qualifiers = COVER) @Test fun frameExportPicture() {
         var painter: ItemPainter? = null
         compose.setContent {
@@ -423,5 +559,33 @@ class ScreenshotTest {
         java.io.File("$OUT/40-board-export.png").outputStream().use {
             Exporter.render(p, board).asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
         }
+    }
+
+    private val playButton = listOf(
+        Item("ring", ItemKind.Box, 60f, 60f, 200f, 200f, filled = true, color = Palette.RED, shape = Shape.Circle, group = "g"),
+        Item("tri", ItemKind.Box, 75f, 60f, 90f, 110f, filled = true, color = Palette.BLACK, shape = Shape.Triangle, rotation = 90f, group = "g"),
+        Item("note", ItemKind.Text, 60f, -110f, 360f, 46f, fontSize = 32f, text = "05:00", align = 1),
+    )
+
+    /** Center lines the text up in the middle of its box, not at its left edge. */
+    @Config(qualifiers = COVER) @Test fun centeredTextCover() {
+        board(items = playButton, selected = "note")
+        shot("61-centered-text-cover")
+    }
+
+    /** Tapping one shape of a group picks the whole group, with corners to size it. */
+    @Config(qualifiers = COVER) @Test fun groupedCover() {
+        board(items = playButton, selected = "ring")
+        compose.onNodeWithText("Group of 2").assertExists()
+        compose.onNodeWithContentDescription("Ungroup picked items").assertExists()
+        shot("62-grouped-cover")
+    }
+
+    /** Two loose shapes picked together offer Group. */
+    @Config(qualifiers = COVER) @Test fun groupButtonCover() {
+        board(items = playButton.map { it.copy(group = "") }, picked = listOf("ring", "tri"))
+        compose.onNodeWithContentDescription("Group picked items").performClick()
+        compose.onNodeWithText("Group of 2").assertExists()
+        shot("63-group-made-cover")
     }
 }

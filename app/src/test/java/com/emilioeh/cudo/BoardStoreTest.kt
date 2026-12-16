@@ -162,6 +162,17 @@ class BoardStoreTest {
         assertEquals(setOf("keep.jpg", "keep-original.heic"), dir.list()!!.toSet())
     }
 
+    @Test fun screenshotsInAStitchAreKeptSoItCanBeChangedLater() {
+        val s = store()
+        val b = s.create()
+        val dir = s.photosDir(b.id).apply { mkdirs() }
+        listOf("joined.png", "a.png", "a-original.png", "b.png", "gone.png").forEach { File(dir, it).writeText("x") }
+        val parts = listOf(com.emilioeh.cudo.model.StitchPart("a.png"), com.emilioeh.cudo.model.StitchPart("b.png", 0.2f))
+        s.updateItems(b.id, listOf(Item("p", ItemKind.Photo, 0f, 0f, 10f, 10f, src = "joined.png", stitch = parts)))
+        s.cleanPhotos(b.id)
+        assertEquals(setOf("joined.png", "a.png", "a-original.png", "b.png"), dir.list()!!.toSet())
+    }
+
     @Test fun copiedBoardsBringTheirPhotos() {
         val s = store()
         val b = s.create()
