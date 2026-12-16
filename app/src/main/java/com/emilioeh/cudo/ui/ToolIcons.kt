@@ -74,6 +74,41 @@ object ToolIcons {
         }
     }
 
+    val Rounded = icon("Rounded") {
+        line {
+            moveTo(9f, 5f); lineTo(15f, 5f)
+            arcTo(5f, 5f, 0f, isMoreThanHalf = false, isPositiveArc = true, x1 = 20f, y1 = 10f)
+            lineTo(20f, 14f)
+            arcTo(5f, 5f, 0f, isMoreThanHalf = false, isPositiveArc = true, x1 = 15f, y1 = 19f)
+            lineTo(9f, 19f)
+            arcTo(5f, 5f, 0f, isMoreThanHalf = false, isPositiveArc = true, x1 = 4f, y1 = 14f)
+            lineTo(4f, 10f)
+            arcTo(5f, 5f, 0f, isMoreThanHalf = false, isPositiveArc = true, x1 = 9f, y1 = 5f)
+            close()
+        }
+    }
+
+    val Circle = icon("Circle") {
+        line {
+            moveTo(12f, 4f)
+            arcTo(8f, 8f, 0f, isMoreThanHalf = true, isPositiveArc = true, x1 = 12f, y1 = 20f)
+            arcTo(8f, 8f, 0f, isMoreThanHalf = true, isPositiveArc = true, x1 = 12f, y1 = 4f)
+            close()
+        }
+    }
+
+    val Triangle = icon("Triangle") {
+        line { moveTo(12f, 4f); lineTo(21f, 20f); lineTo(3f, 20f); close() }
+    }
+
+    val Corners = icon("Corners") {
+        line { moveTo(5f, 20f); lineTo(5f, 12f); arcTo(7f, 7f, 0f, isMoreThanHalf = false, isPositiveArc = true, x1 = 12f, y1 = 5f); lineTo(20f, 5f) }
+    }
+
+    val Diamond = icon("Diamond") {
+        line { moveTo(12f, 3f); lineTo(21f, 12f); lineTo(12f, 21f); lineTo(3f, 12f); close() }
+    }
+
     val Arrow = icon("Arrow") {
         line {
             moveTo(5f, 19f); lineTo(19f, 5f)

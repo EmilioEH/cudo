@@ -61,6 +61,7 @@ import com.emilioeh.cudo.model.Item
 import com.emilioeh.cudo.model.ItemKind
 import com.emilioeh.cudo.model.Look
 import com.emilioeh.cudo.model.Palette
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 private val Rainbow = listOf(
@@ -427,6 +428,15 @@ fun StyleControls(editor: BoardEditor, item: Item, painter: ItemPainter, modifie
                 )
                 DashChoices("Border style", item.dash) { d -> editor.setDash(d) }
             }
+        }
+        if (item.hasCorners && (item.kind != ItemKind.Text || item.hasFill || item.borderWidth > 0f)) {
+            NumberSlider(
+                "Round corners",
+                item.cornerRadius(),
+                0f..min(Defaults.MAX_CORNER, (min(item.w, item.h) / 2).roundToInt().toFloat()).coerceAtLeast(1f),
+                onChange = { v -> editor.setCornerLive(v) },
+                onDone = editor::restyleDone,
+            )
         }
         if (item.kind == ItemKind.Frame) {
             StyleLabel("Name color")

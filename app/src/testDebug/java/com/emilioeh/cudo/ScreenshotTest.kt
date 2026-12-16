@@ -5,6 +5,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onNodeWithText
@@ -21,6 +23,7 @@ import com.emilioeh.cudo.ui.PhotoSource
 import com.emilioeh.cudo.model.Crop
 import com.emilioeh.cudo.model.Dash
 import com.emilioeh.cudo.model.Route
+import com.emilioeh.cudo.model.Shape
 import com.emilioeh.cudo.ui.Exporter
 import com.emilioeh.cudo.ui.ItemPainter
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -147,6 +150,17 @@ class ScreenshotTest {
         Item("a2", ItemKind.Line, 0f, 0f, 0f, 0f, color = Palette.RED, fromId = "s", toId = "e", route = Route.Angled, dash = Dash.Dashed, strokeWidth = 3f),
         Item("t", ItemKind.Text, 30f, -235f, 300f, 34f, fontSize = 26f, bold = true, text = "Sign in flow"),
     ))
+
+    private val shapes = listOf(
+        Item("c", ItemKind.Box, -110f, -120f, 140f, 140f, shape = Shape.Circle, filled = true, color = Palette.BLUE),
+        Item("d", ItemKind.Box, 110f, -120f, 150f, 150f, shape = Shape.Diamond, color = Palette.PURPLE, strokeWidth = 4f, corner = 18f),
+        Item("r", ItemKind.Box, -110f, 90f, 170f, 80f, corner = 28f, filled = true, fillArgb = 0xFF2F9E44, strokeArgb = 0xFF2F9E44),
+        Item("tri", ItemKind.Box, -110f, 250f, 120f, 110f, shape = Shape.Triangle, filled = true, color = Palette.YELLOW, corner = 16f),
+        Item("o", ItemKind.Box, 110f, 90f, 160f, 100f, shape = Shape.Circle, color = Palette.RED, dash = Dash.Dashed, strokeWidth = 4f),
+        Item("b", ItemKind.Box, 110f, 250f, 160f, 70f, color = Palette.BLACK),
+        Item("l1", ItemKind.Line, 0f, 0f, 0f, 0f, fromId = "c", toId = "d"),
+        Item("l2", ItemKind.Line, 0f, 0f, 0f, 0f, fromId = "d", toId = "o", route = Route.Curved),
+    )
 
     private fun list(items: List<Board>, dark: Boolean = false) = compose.setContent {
         CudoTheme(dark = dark) {
@@ -323,6 +337,55 @@ class ScreenshotTest {
         compose.waitForIdle()
         compose.onNodeWithText("Line style").assertExists()
         shot("38-line-style-sheet-cover")
+    }
+    @Config(qualifiers = COVER) @Test fun shapesCover() { board(items = shapes); shot("41-shapes-cover") }
+    @Config(qualifiers = INNER) @Test fun shapesInnerDark() { board(dark = true, items = shapes, selected = "c"); shot("42-circle-selected-inner-dark") }
+    @Config(qualifiers = COVER) @Test fun shapeMenuCover() {
+        board(items = shapes)
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Box. Tap to pick a shape").performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("A decision in a flow chart").assertExists()
+        compose.onNodeWithText("Triangle").assertExists()
+        compose.onAllNodesWithText("Rounded box").assertCountEquals(0)
+        compose.onNodeWithText("Circle").performClick()
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithText("Drag to draw a circle, or tap for one").assertExists()
+        compose.onNodeWithContentDescription("Circle. Tap to pick a shape").assertExists()
+        shot("43-shape-picked-cover")
+    }
+    @Config(qualifiers = COVER) @Test fun changeShapeCover() {
+        board(items = shapes, selected = "b")
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Change shape").performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("Diamond").performClick()
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Outline diamond").assertExists()
+        shot("44-box-changed-to-diamond-cover")
+    }
+    @Config(qualifiers = COVER) @Test fun roundCornersCover() {
+        board(items = shapes, selected = "r")
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Style").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Round corners").assertExists()
+        shot("45-round-corners-style-cover")
+    }
+    @Config(qualifiers = COVER) @Test fun roundedPhotoAndNoteCover() {
+        board(items = listOf(
+            Item("ph", ItemKind.Photo, -60f, -80f, 240f, 320f, src = "land.jpg", corner = 28f),
+            Item("nt", ItemKind.Sticky, 150f, 140f, 150f, 150f, text = "Round corners", corner = 24f),
+        ), selected = "nt")
+        compose.waitForIdle()
+        shot("46-rounded-photo-and-note-cover")
+        compose.onNodeWithContentDescription("Style").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Round corners").assertExists()
     }
     @Config(qualifiers = COVER) @Test fun frameExportPicture() {
         var painter: ItemPainter? = null

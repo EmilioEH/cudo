@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -39,11 +40,13 @@ import com.emilioeh.cudo.model.ItemKind
 import com.emilioeh.cudo.model.Look
 import com.emilioeh.cudo.model.Palette
 import com.emilioeh.cudo.model.Route
+import com.emilioeh.cudo.model.Shape
 import androidx.compose.ui.graphics.StrokeJoin
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 
 fun paletteColor(i: Int) = Color(Palette.argb[Palette.index(i)])
 
@@ -141,7 +144,76 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
         return size
     }
 
-    private fun DrawScope.fillAndBorder(item: Item, left: Float, top: Float, radius: Float) {
+    /** A circle or diamond filling the item's box, pulled in by [inset] on every side. */
+    private fun shapePath(item: Item, left: Float, top: Float, inset: Float): Path = Path().apply {
+        val l = left + inset
+        val t = top + inset
+        val r = left + item.w - inset
+        val b = top + item.h - inset
+        if (item.shape == Shape.Circle) {
+            addOval(androidx.compose.ui.geometry.Rect(l, t, max(l, r), max(t, b)))
+        } else if (item.shape == Shape.Triangle) {
+            // Pulled in from the slanted sides as well, so a thick border stays inside the box.
+            val cx = (left + left + item.w) / 2
+            val a = item.w / 2
+            val side = hypot(a, item.h)
+            val topY = top + inset * side / a
+            val baseY = top + item.h - inset
+            val halfBase = max(0f, (a * (item.h - inset) - inset * side) / item.h)
+            roundedPolygon(listOf(Offset(cx, min(topY, baseY)), Offset(cx + halfBase, baseY), Offset(cx - halfBase, baseY)), item.cornerRadius())
+        } else {
+            val cx = (l + r) / 2
+            val cy = (t + b) / 2
+            roundedPolygon(listOf(Offset(cx, t), Offset(r, cy), Offset(cx, b), Offset(l, cy)), item.cornerRadius())
+        }
+    }
+
+    /** Joins the points into a closed shape, each corner rounded to [radius] where the sides are long enough. */
+    private fun Path.roundedPolygon(points: List<Offset>, radius: Float) {
+        val n = points.size
+        for (i in 0 until n) {
+            val v = points[i]
+            val p = points[(i + n - 1) % n]
+            val q = points[(i + 1) % n]
+            val toP = p - v
+            val toQ = q - v
+            val lp = toP.getDistance()
+            val lq = toQ.getDistance()
+            var cut = 0f
+            if (radius > 0f && lp > 0f && lq > 0f) {
+                val cos = ((toP.x * toQ.x + toP.y * toQ.y) / (lp * lq)).coerceIn(-1f, 1f)
+                val half = kotlin.math.acos(cos) / 2
+                cut = min(radius / kotlin.math.tan(half), min(lp, lq) / 2)
+            }
+            val a = if (lp > 0f) v + toP * (cut / lp) else v
+            val b = if (lq > 0f) v + toQ * (cut / lq) else v
+            if (i == 0) moveTo(a.x, a.y) else lineTo(a.x, a.y)
+            if (cut > 0f) quadraticTo(v.x, v.y, b.x, b.y)
+        }
+        close()
+    }
+
+    private fun DrawScope.fillAndBorder(item: Item, left: Float, top: Float) {
+        if (item.kind == ItemKind.Box && item.shape.curvy) {
+            fillAndBorderShape(item, left, top)
+            return
+        }
+        fillAndBorderRect(item, left, top, item.cornerRadius())
+    }
+
+    private fun DrawScope.fillAndBorderShape(item: Item, left: Float, top: Float) {
+        if (item.hasFill) drawPath(shapePath(item, left, top, 0f), argbColor(item.fillColor))
+        val bw = item.borderWidth
+        if (bw > 0f) {
+            // Round joins keep a thick diamond's points from poking out past its box.
+            drawPath(shapePath(item, left, top, bw / 2), ink(item.strokeColor), style = strokeFor(item.dash, bw, StrokeJoin.Round))
+        } else if (item.hasFill && (item.fillColor == 0xFFFFFFFF || (dark && item.fillColor == InkBlack))) {
+            val faint = if (item.fillColor == 0xFFFFFFFF) Color(0x221C1B29) else Color(0x33FFFFFF)
+            drawPath(shapePath(item, left, top, 0f), faint, style = Stroke(1.5f))
+        }
+    }
+
+    private fun DrawScope.fillAndBorderRect(item: Item, left: Float, top: Float, radius: Float) {
         val size = Size(item.w, item.h)
         if (item.hasFill) {
             drawRoundRect(argbColor(item.fillColor), topLeft = Offset(left, top), size = size, cornerRadius = CornerRadius(radius))
@@ -170,9 +242,22 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
 
     private fun DrawScope.drawPhoto(item: Item, left: Float, top: Float, alpha: Float, border: Boolean) {
         val image = photos?.bitmap(item.src)
+        val radius = item.cornerRadius()
         if (image == null) {
-            drawRect(Color(0xFF8A879A).copy(alpha = 0.25f * alpha), topLeft = Offset(left, top), size = Size(item.w, item.h))
+            drawRoundRect(Color(0xFF8A879A).copy(alpha = 0.25f * alpha), topLeft = Offset(left, top), size = Size(item.w, item.h), cornerRadius = CornerRadius(radius))
+        } else if (radius > 0f) {
+            val round = Path().apply {
+                addRoundRect(androidx.compose.ui.geometry.RoundRect(left, top, left + item.w, top + item.h, CornerRadius(radius)))
+            }
+            clipPath(round) { drawPhotoImage(item, image, left, top, alpha) }
         } else {
+            drawPhotoImage(item, image, left, top, alpha)
+        }
+        if (border) fillAndBorder(item, left, top)
+    }
+
+    private fun DrawScope.drawPhotoImage(item: Item, image: androidx.compose.ui.graphics.ImageBitmap, left: Float, top: Float, alpha: Float) {
+        run {
             val c = item.crop
             val sx = (c.l * image.width).toInt().coerceIn(0, image.width - 1)
             val sy = (c.t * image.height).toInt().coerceIn(0, image.height - 1)
@@ -192,14 +277,13 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
                 )
             }
         }
-        if (border) fillAndBorder(item, left, top, 0f)
     }
 
     private fun DrawScope.drawFrame(item: Item, left: Float, top: Float) {
         if (item.hasFill) {
-            drawRect(Color.Black.copy(alpha = 0.06f), topLeft = Offset(left, top + 3f), size = Size(item.w, item.h))
+            drawRoundRect(Color.Black.copy(alpha = 0.06f), topLeft = Offset(left, top + 3f), size = Size(item.w, item.h), cornerRadius = CornerRadius(item.cornerRadius()))
         }
-        fillAndBorder(item, left, top, 0f)
+        fillAndBorder(item, left, top)
         val l = measurer.measure(
             text = item.frameTitle(),
             style = TextStyle(
@@ -293,10 +377,10 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
                             Color.Black.copy(alpha = 0.10f),
                             topLeft = Offset(left + 1f, top + 4f),
                             size = Size(item.w, item.h),
-                            cornerRadius = CornerRadius(4f),
+                            cornerRadius = CornerRadius(item.cornerRadius()),
                         )
                     }
-                    fillAndBorder(item, left, top, 4f)
+                    fillAndBorder(item, left, top)
                     if (showText && item.text.isNotEmpty()) {
                         val pad = Defaults.STICKY_PADDING
                         val l = layout(item, item.text, stickyFont(item), item.w - 2 * pad, textInk(item))
@@ -305,12 +389,12 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
                         }
                     }
                 }
-                ItemKind.Box -> fillAndBorder(item, left, top, 3f)
+                ItemKind.Box -> fillAndBorder(item, left, top)
                 ItemKind.Photo -> drawPhoto(item, left, top, alpha, border)
                 ItemKind.Frame -> drawFrame(item, left, top)
                 ItemKind.Line -> Unit
                 ItemKind.Text -> {
-                    fillAndBorder(item, left, top, 3f)
+                    fillAndBorder(item, left, top)
                     if (showText && item.text.isNotEmpty()) {
                         val l = layout(item, item.text, item.fontSize, item.w, textInk(item))
                         drawText(l, topLeft = Offset(left, top))

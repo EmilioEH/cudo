@@ -7,6 +7,7 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 import kotlin.math.sin
 
 /** The kinds of things that sit on a board. */
@@ -34,6 +35,27 @@ enum class Route { Straight, Curved, Angled }
 /** How a line or border is drawn: one solid stroke, dashes or dots. */
 @Serializable
 enum class Dash { Solid, Dashed, Dotted }
+
+/** What a box item looks like: a box, a box with round corners, a circle or a diamond. */
+@Serializable
+enum class Shape(val label: String, val short: String) {
+    Box("Box", "Box"),
+    Circle("Circle", "Circle"),
+    Diamond("Diamond", "Diamond"),
+    Triangle("Triangle", "Triangle"),
+
+    /** Only in boards from test build 0.1.17. Opens as a box with round corners. */
+    Rounded("Rounded box", "Rounded"),
+    ;
+
+    /** Drawn as an outline path rather than a box. */
+    val curvy get() = this == Circle || this == Diamond || this == Triangle
+
+    companion object {
+        /** The shapes offered in menus. */
+        val picks = listOf(Box, Circle, Diamond, Triangle)
+    }
+}
 
 /** Screen sizes a new frame can take, in board units (dp). */
 enum class Device(val label: String, val w: Float, val h: Float) {
@@ -121,6 +143,10 @@ data class Item(
     val route: Route = Route.Straight,
     /** Lines and borders: solid, dashed or dotted. */
     val dash: Dash = Dash.Solid,
+    /** Boxes: box, rounded box, circle or diamond. */
+    val shape: Shape = Shape.Box,
+    /** How round the corners are, on the board's scale. Below 0 means the kind's usual corners. */
+    val corner: Float = Defaults.CORNER_AUTO,
     /**
      * Curved and angled lines attached to an item: true when they leave and arrive up or down,
      * false when they leave and arrive from the side. Kept up to date by [routeLines].
@@ -246,6 +272,15 @@ data class Item(
             val inside = abs(lx) < w / 2 - edge && abs(ly) < h / 2 - edge
             return near && !inside
         }
+        if (kind == ItemKind.Box && shape.curvy) {
+            val inShape = shapeHas(lx, ly, w / 2 + slop, h / 2 + slop)
+            if (!inShape) return false
+            if (hasFill) return true
+            val edge = slop + max(borderWidth, Defaults.BOX_STROKE) * 2
+            val iw = w / 2 - edge
+            val ih = h / 2 - edge
+            return iw <= 0f || ih <= 0f || !shapeHas(lx, ly, iw, ih)
+        }
         val outside = abs(lx) > w / 2 + slop || abs(ly) > h / 2 + slop
         if (outside) return false
         // An outline box is only touchable near its edge, so you can reach what it highlights.
@@ -368,14 +403,51 @@ data class Item(
         val (lx, ly) = toLocal(px, py)
         val hw = w / 2
         val hh = h / 2
-        if (abs(lx) <= hw && abs(ly) <= hh) return x to y
+        val inside = if (kind == ItemKind.Box) shapeHas(lx, ly, hw, hh) else abs(lx) <= hw && abs(ly) <= hh
+        if (inside) return x to y
         val tx = if (abs(lx) > 0.0001f) hw / abs(lx) else Float.MAX_VALUE
         val ty = if (abs(ly) > 0.0001f) hh / abs(ly) else Float.MAX_VALUE
-        val t = min(tx, ty)
+        val t = when {
+            kind == ItemKind.Box && shape == Shape.Circle -> 1f / sqrt((lx / hw) * (lx / hw) + (ly / hh) * (ly / hh))
+            kind == ItemKind.Box && shape == Shape.Diamond -> 1f / (abs(lx) / hw + abs(ly) / hh)
+            kind == ItemKind.Box && shape == Shape.Triangle -> triangleReach(lx, ly, hw, hh)
+            else -> min(tx, ty)
+        }
         val len = hypot(lx, ly)
         val ex = lx * t + lx / len * gap
         val ey = ly * t + ly / len * gap
         return toWorld(ex, ey)
+    }
+
+    /** How far along (lx, ly) from the middle the triangle's edge is, as a multiple of (lx, ly). */
+    private fun triangleReach(lx: Float, ly: Float, hw: Float, hh: Float): Float {
+        var t = Float.MAX_VALUE
+        if (ly > 0.0001f) t = min(t, hh / ly)
+        val side = abs(lx) - hw * ly / (2 * hh)
+        if (side > 0.0001f) t = min(t, (hw / 2) / side)
+        return t
+    }
+
+    /** Whether it has corners to round. Lines and circles don't. */
+    val hasCorners get() = !isLine && !(kind == ItemKind.Box && shape == Shape.Circle)
+
+    /** The corners a kind gets until they're changed: slightly soft on notes, boxes and text, sharp on photos and frames. */
+    private fun usualCorner(): Float = when (kind) {
+        ItemKind.Sticky -> 4f
+        ItemKind.Box, ItemKind.Text -> Defaults.BOX_CORNER
+        else -> 0f
+    }
+
+    /** The corner radius it is drawn with, kept small enough to fit. */
+    fun cornerRadius(): Float = (if (corner < 0f) usualCorner() else corner).coerceIn(0f, min(w, h) / 2)
+
+    /** Whether a point (in the item's own frame) is inside a circle or diamond of half sizes [hw], [hh]. */
+    private fun shapeHas(lx: Float, ly: Float, hw: Float, hh: Float): Boolean = when (shape) {
+        Shape.Circle -> (lx / hw) * (lx / hw) + (ly / hh) * (ly / hh) <= 1f
+        Shape.Diamond -> abs(lx) / hw + abs(ly) / hh <= 1f
+        // Point at the top middle, base along the bottom.
+        Shape.Triangle -> ly <= hh && ly >= -hh && abs(lx) <= hw * (ly + hh) / (2 * hh)
+        else -> abs(lx) <= hw && abs(ly) <= hh
     }
 
     /**
@@ -464,6 +536,9 @@ object Defaults {
     const val MAX_TEXT = 200f
     const val MIN_SIZE = 24f
     const val BOX_STROKE = 4f
+    const val BOX_CORNER = 3f
+    const val CORNER_AUTO = -1f
+    const val MAX_CORNER = 60f
     const val STICKY_PADDING = 14f
     const val STICKY_TEXT = 22f
     const val STICKY_BORDER = 3f
