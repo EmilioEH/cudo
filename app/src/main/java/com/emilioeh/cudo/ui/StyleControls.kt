@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -332,21 +333,24 @@ private fun Pill(label: String, on: Boolean, onClick: () -> Unit, textStyle: Tex
 }
 
 @Composable
-private fun IconPill(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
-    Box(
+private fun IconPill(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit, short: String = label) {
+    val tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    Row(
         Modifier
             .padding(end = 6.dp, bottom = 6.dp)
-            .size(42.dp)
+            .height(42.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics {
+            .semantics(mergeDescendants = true) {
                 contentDescription = label
                 selected = on
-            },
-        contentAlignment = Alignment.Center,
+            }
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = tint)
+        Text(short, style = MaterialTheme.typography.labelLarge, color = tint, modifier = Modifier.padding(start = 6.dp).clearAndSetSemantics { })
     }
 }
 
@@ -438,9 +442,9 @@ fun StyleControls(editor: BoardEditor, item: Item, painter: ItemPainter, modifie
                 Spacer(Modifier.width(8.dp))
                 val icons = listOf(ToolIcons.AlignLeft, ToolIcons.AlignCenter, ToolIcons.AlignRight)
                 for (i in 0..2) {
-                    IconPill(icons[i], "Align ${Look.alignNames[i].lowercase()}", item.textAlign == i) {
+                    IconPill(icons[i], "Align ${Look.alignNames[i].lowercase()}", item.textAlign == i, {
                         editor.restyle { it.copy(align = i) }
-                    }
+                    }, short = Look.alignNames[i])
                 }
             }
             if (sticky) {

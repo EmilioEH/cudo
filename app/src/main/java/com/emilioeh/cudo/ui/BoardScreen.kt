@@ -79,6 +79,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -107,10 +109,10 @@ import kotlin.math.roundToInt
 /** Width where the inner screen layout (side panel, tools down the side) takes over. */
 val WIDE_LAYOUT = 600.dp
 
-enum class Tool(val label: String, val icon: ImageVector, val kind: ItemKind?, val coming: String = "") {
+enum class Tool(val label: String, val icon: ImageVector, val kind: ItemKind?, val coming: String = "", val short: String = label) {
     Select("Select", ToolIcons.Select, null),
     Frame("Frame", ToolIcons.Frame, null, "Frames come in a later test build."),
-    Sticky("Sticky note", ToolIcons.Sticky, ItemKind.Sticky),
+    Sticky("Sticky note", ToolIcons.Sticky, ItemKind.Sticky, short = "Note"),
     Text("Text", ToolIcons.Text, ItemKind.Text),
     Box("Box", ToolIcons.Box, ItemKind.Box),
     Arrow("Arrow", ToolIcons.Arrow, null, "Arrows come in a later test build."),
@@ -501,23 +503,45 @@ private fun ToolBar(vertical: Boolean, current: Tool, onTool: (Tool) -> Unit, mo
 
 @Composable
 private fun ToolButton(tool: Tool, selected: Boolean, onClick: () -> Unit) {
-    Box(
+    LabeledButton(tool.icon, tool.short, onClick, on = selected, dim = !tool.ready, description = tool.label)
+}
+
+/** An icon with its name written under it, so every button says what it does. */
+@Composable
+private fun LabeledButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    on: Boolean = false,
+    dim: Boolean = false,
+    description: String = label,
+    toggle: Boolean = false,
+) {
+    val tint = if (on) MaterialTheme.colorScheme.primary else LocalCanvasColors.current.chromeContent
+    Column(
         Modifier
-            .size(44.dp)
+            .widthIn(min = 56.dp)
+            .height(54.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+            .background(if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics {
-                contentDescription = tool.label
-                this.selected = selected
-            },
-        contentAlignment = Alignment.Center,
+            .semantics(mergeDescendants = true) {
+                contentDescription = description
+                if (toggle || on) this.selected = on
+            }
+            .padding(horizontal = 4.dp)
+            .alpha(if (dim) 0.4f else 1f),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        Icon(
-            tool.icon,
-            contentDescription = null,
-            modifier = Modifier.size(22.dp).alpha(if (tool.ready) 1f else 0.4f),
-            tint = if (selected) MaterialTheme.colorScheme.primary else LocalCanvasColors.current.chromeContent,
+        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = tint)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            fontSize = 11.sp,
+            maxLines = 1,
+            color = tint,
+            modifier = Modifier.padding(top = 3.dp).clearAndSetSemantics { },
         )
     }
 }
@@ -564,19 +588,19 @@ private fun SelectionControls(
         val actions: @Composable () -> Unit = {
             if (!item.locked) {
                 if (item.kind == ItemKind.Box) {
-                    Toggle(ToolIcons.Outline, "Outline box", !item.hasFill) { editor.setFilled(false) }
-                    Toggle(ToolIcons.Filled, "Filled box", item.hasFill) { editor.setFilled(true) }
+                    LabeledButton(ToolIcons.Outline, "Outline", { editor.setFilled(false) }, on = !item.hasFill, description = "Outline box", toggle = true)
+                    LabeledButton(ToolIcons.Filled, "Filled", { editor.setFilled(true) }, on = item.hasFill, description = "Filled box", toggle = true)
                 } else {
-                    Action(Icons.Filled.Edit, "Edit text") { editor.startEditing(item.id) }
+                    LabeledButton(Icons.Filled.Edit, "Edit", { editor.startEditing(item.id) }, description = "Edit text")
                 }
-                if (onStyle != null) Action(ToolIcons.Style, "Style", onStyle)
-                Action(ToolIcons.Front, "Bring to front", editor::bringToFront)
-                Action(ToolIcons.Back, "Send to back", editor::sendToBack)
-                Action(ToolIcons.Copy, "Duplicate", editor::duplicate)
-                Action(Icons.Filled.Lock, "Lock", editor::toggleLock)
-                Action(Icons.Filled.Delete, "Delete", editor::delete)
+                if (onStyle != null) LabeledButton(ToolIcons.Style, "Style", onStyle)
+                LabeledButton(ToolIcons.Front, "Front", editor::bringToFront, description = "Bring to front")
+                LabeledButton(ToolIcons.Back, "Back", editor::sendToBack, description = "Send to back")
+                LabeledButton(ToolIcons.Copy, "Copy", editor::duplicate, description = "Duplicate")
+                LabeledButton(Icons.Filled.Lock, "Lock", editor::toggleLock)
+                LabeledButton(Icons.Filled.Delete, "Delete", editor::delete)
             } else {
-                Action(ToolIcons.Unlock, "Unlock", editor::toggleLock)
+                LabeledButton(ToolIcons.Unlock, "Unlock", editor::toggleLock)
                 Text(
                     "Locked. Unlock to move or change it.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -623,36 +647,6 @@ private fun MoreColorsQuick(onClick: () -> Unit) {
         ) {
             Box(Modifier.size(10.dp).clip(CircleShape).background(Color.White))
         }
-    }
-}
-
-@Composable
-private fun Toggle(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .size(40.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics {
-                contentDescription = label
-                selected = on
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            modifier = Modifier.size(22.dp),
-            tint = if (on) MaterialTheme.colorScheme.primary else LocalCanvasColors.current.chromeContent,
-        )
-    }
-}
-
-@Composable
-private fun Action(icon: ImageVector, label: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick) {
-        Icon(icon, contentDescription = label, modifier = Modifier.size(22.dp))
     }
 }
 
