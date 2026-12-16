@@ -118,6 +118,18 @@ class ScreenshotTest {
         Item("crop", ItemKind.Photo, 160f, 300f, 240f, 84f, src = "land.jpg", crop = Crop(0f, 0.3f, 1f, 0.65f)),
     )
 
+    private val flow = com.emilioeh.cudo.model.routeLines(listOf(
+        Item("f1", ItemKind.Frame, -90f, 40f, 170f, 340f, title = "Home"),
+        Item("f2", ItemKind.Frame, 150f, 40f, 170f, 340f, title = "Player"),
+        Item("p1", ItemKind.Box, -90f, -40f, 130f, 90f, filled = true, color = Palette.BLUE),
+        Item("b1", ItemKind.Box, -90f, 140f, 120f, 44f, filled = true, color = Palette.BLACK),
+        Item("p2", ItemKind.Box, 150f, -20f, 130f, 130f, filled = true, color = Palette.PURPLE),
+        Item("s", ItemKind.Sticky, 150f, 260f, 120f, 90f, text = "Tap plays the song"),
+        Item("a1", ItemKind.Line, 0f, 0f, 0f, 0f, fromId = "b1", toId = "p2"),
+        Item("a2", ItemKind.Line, 0f, 0f, 0f, 0f, color = Palette.RED, fromId = "s", toId = "b1", strokeWidth = 4f),
+        Item("t", ItemKind.Text, 30f, -235f, 300f, 34f, fontSize = 26f, bold = true, text = "Play flow"),
+    ))
+
     private fun list(items: List<Board>, dark: Boolean = false) = compose.setContent {
         CudoTheme(dark = dark) {
             BoardsScreen(items, now, SnackbarHostState(), {}, {}, { _, _ -> }, {}, {})
@@ -235,5 +247,23 @@ class ScreenshotTest {
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Move. Tap to switch").assertExists()
         shot("28-move-mode-cover")
+    }
+    @Config(qualifiers = COVER) @Test fun flowCover() { board(items = flow); shot("29-flow-cover") }
+    @Config(qualifiers = COVER) @Test fun arrowSelectedCover() { board(items = flow, selected = "a1"); shot("30-arrow-selected-cover") }
+    @Config(qualifiers = COVER) @Test fun frameSelectedCover() { board(items = flow, selected = "f2"); shot("31-frame-selected-cover") }
+    @Config(qualifiers = INNER) @Test fun flowInnerDark() { board(dark = true, items = flow, selected = "a2"); shot("32-flow-inner-dark") }
+    @Config(qualifiers = COVER) @Test fun arrowToolMenuCover() {
+        board(items = flow)
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Arrow. Tap to pick arrow or line").performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("A plain line, no arrowhead").assertExists()
+        compose.onNodeWithText("A plain line, no arrowhead").performClick()
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Line. Tap to pick arrow or line").assertExists()
+        compose.onNodeWithText("Drag from one item to another to connect them with a line").assertExists()
+        shot("33-line-tool-cover")
     }
 }

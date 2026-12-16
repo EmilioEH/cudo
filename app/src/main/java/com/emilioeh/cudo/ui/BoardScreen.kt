@@ -705,6 +705,7 @@ private fun EndsButton(editor: BoardEditor, item: Item) {
     Box {
         LabeledButton(icon, "Ends", { open = true }, description = "Arrowheads")
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            @Composable
             fun row(i: ImageVector, label: String, start: Boolean, end: Boolean) =
                 PointerRow(i, label, null, chosen = item.startHead == start && item.endHead == end) {
                     editor.setHeads(start, end)
