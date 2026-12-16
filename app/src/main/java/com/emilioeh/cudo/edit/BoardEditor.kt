@@ -70,7 +70,7 @@ class BoardEditor(
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
-    var items by mutableStateOf(initial)
+    var items by mutableStateOf(routeLines(initial))
         private set
     /** Every picked item. One item is the usual case; a selection box or Select more picks several. */
     var selectedIds by mutableStateOf<Set<String>>(emptySet())
