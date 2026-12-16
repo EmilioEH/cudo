@@ -17,6 +17,8 @@ import com.emilioeh.cudo.model.Look
 import com.emilioeh.cudo.model.Palette
 import com.emilioeh.cudo.model.Route
 import com.emilioeh.cudo.model.Shape
+import com.emilioeh.cudo.model.StitchMath
+import com.emilioeh.cudo.model.StitchPart
 import com.emilioeh.cudo.model.itemsBounds
 import com.emilioeh.cudo.model.routeLines
 import java.util.UUID
@@ -24,6 +26,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sqrt
 
 /** How tall an item's wrapped text is, in board units, at its font, size and width. */
@@ -56,6 +59,18 @@ enum class Align { Left, Center, Right, Top, Middle, Bottom }
 
 /** A picture that was just added to the board's photos folder, with its size in pixels. */
 data class NewPhoto(val src: String, val width: Int, val height: Int)
+
+/**
+ * A stitch to open: the screenshots to start from, and what it's for. [fromPhone] means pick
+ * screenshots from the phone first. [replacing] are photos on the board the stitch takes the
+ * place of; [editing] is a stitched photo being changed.
+ */
+data class StitchAsk(
+    val parts: List<StitchPart>,
+    val fromPhone: Boolean = false,
+    val replacing: List<String> = emptyList(),
+    val editing: String? = null,
+)
 
 /**
  * Everything that happens on an open board: its items, what's selected or being typed in,
@@ -113,6 +128,9 @@ class BoardEditor(
 
     /** The shape the box tool makes. */
     var boxShape by mutableStateOf(Shape.Box)
+
+    /** A stitch waiting to be opened by the screen, or null. The screen clears it. */
+    var stitchAsk by mutableStateOf<StitchAsk?>(null)
 
     /** The screen size a tap with the frame tool makes. */
     var frameDevice by mutableStateOf(Device.FoldCover)
@@ -803,6 +821,82 @@ class BoardEditor(
         // Empty text goes away. An empty sticky stays: it's still a note to fill in later.
         val after = items.filterNot { it.id == id && it.kind == ItemKind.Text && it.text.isBlank() }
         commit(before, after)
+    }
+
+    // ---- stitching
+
+    /** Asks the screen to pick screenshots from the phone to stitch. */
+    fun stitchFromPhone() {
+        if (editingId != null) finishEditing()
+        if (croppingId != null) cancelCrop()
+        placing = null
+        stitchAsk = StitchAsk(emptyList(), fromPhone = true)
+    }
+
+    /** Whether the picked items can be stitched: two or more photos, none of them locked. */
+    val canStitchPicked: Boolean
+        get() = picked.let { p -> p.size >= 2 && p.all { it.kind == ItemKind.Photo && !it.locked } }
+
+    /** Opens the stitch screen with the picked photos, top to bottom as they sit on the board. */
+    fun stitchPicked() {
+        if (!canStitchPicked) return
+        val ordered = StitchMath.order(picked)
+        // A photo that's already a stitch brings its own screenshots and trims.
+        val parts = ordered.flatMap { item ->
+            item.stitch.ifEmpty { listOf(StitchPart(item.src, item.crop.t, item.crop.b)) }
+        }
+        stitchAsk = StitchAsk(parts, replacing = ordered.map { it.id })
+    }
+
+    /** Opens the stitch screen to change the selected stitched photo. */
+    fun editStitch() {
+        val item = selected ?: return
+        if (!item.isStitch || item.locked) return
+        stitchAsk = StitchAsk(item.stitch, editing = item.id)
+    }
+
+    /**
+     * Puts a finished stitch on the board, as one undo step. Changing a stitch keeps the photo's
+     * place, top edge and width. Stitching photos from the board puts it where the first one was
+     * and takes them off. A new one goes in the middle of the screen, as wide as a phone screen.
+     */
+    fun finishStitch(photo: NewPhoto, ask: StitchAsk, parts: List<StitchPart>): Item? {
+        if (photo.width <= 0 || photo.height <= 0) return null
+        val aspect = photo.height.toFloat() / photo.width
+        val editing = ask.editing?.let { id -> items.firstOrNull { it.id == id } }
+        if (editing != null) {
+            val top = editing.y - editing.h / 2
+            val h = editing.w * aspect
+            val changed = editing.copy(src = photo.src, stitch = parts, crop = Crop.FULL, h = h, y = top + h / 2)
+            updateItem(editing.id) { changed }
+            pick(editing.id)
+            return changed
+        }
+        val replaced = items.filter { it.id in ask.replacing }
+        val first = replaced.minWithOrNull(compareBy({ it.y - it.h / 2 }, { it.x }))
+        val w = first?.w ?: Defaults.STITCH_WIDTH
+        val h = w * aspect
+        val x = first?.x ?: cam.centerX
+        val y = if (first != null) first.y - first.h / 2 + h / 2 else cam.centerY - min(h, height / (cam.zoom * density) * 0.4f) / 2 + h / 2
+        val made = Item(
+            id = newId(),
+            kind = ItemKind.Photo,
+            x = x,
+            y = y,
+            w = w,
+            h = h,
+            color = Palette.defaultFor(ItemKind.Photo),
+            src = photo.src,
+            stitch = parts,
+        )
+        val gone = replaced.map { it.id }.toSet()
+        change { list ->
+            val at = list.indexOfFirst { it.id in gone }
+            val kept = list.filterNot { it.id in gone }
+            if (at < 0) kept + made else kept.toMutableList().apply { add(at.coerceAtMost(size), made) }
+        }
+        pick(made.id)
+        return made
     }
 
     // ---- cropping

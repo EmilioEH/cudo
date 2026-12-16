@@ -549,6 +549,8 @@ object Defaults {
     /** New photos fit in a square this big. */
     const val PHOTO_SIZE = 360f
     const val PHOTO_GAP = 24f
+    /** How wide a new stitch is on the board: about a phone screen. */
+    const val STITCH_WIDTH = 200f
     const val FRAME_BORDER = 1.5f
     const val FRAME_TITLE_SIZE = 15f
     const val MIN_TITLE = 10f
