@@ -117,13 +117,24 @@ fun BoardCanvas(editor: BoardEditor, painter: ItemPainter, modifier: Modifier = 
             val picked = editor.picked
             val handles = editor.handles()
             for (item in picked) {
-                val corners = item.corners().map { (x, y) -> editor.screenX(x) to editor.screenY(y) }
-                drawSelection(item, corners, if (picked.size == 1) handles else null)
+                val shape = if (item.isLine) item.lineSamples() else item.corners()
+                val corners = shape.map { (x, y) -> editor.screenX(x) to editor.screenY(y) }
+                drawSelection(
+                    item,
+                    corners,
+                    if (picked.size == 1) handles else null,
+                    fitCorner = picked.size == 1 && item.kind == com.emilioeh.cudo.model.ItemKind.Frame,
+                )
             }
             if (picked.size > 1) {
                 com.emilioeh.cudo.model.itemsBounds(picked)?.let { b ->
                     drawGroupBox(editor.screenX(b[0]), editor.screenY(b[1]), editor.screenX(b[2]), editor.screenY(b[3]))
                 }
+            }
+        }
+        editor.attachHover?.let { id ->
+            editor.items.firstOrNull { it.id == id }?.let { t ->
+                drawAttachTarget(t.corners().map { (x, y) -> editor.screenX(x) to editor.screenY(y) })
             }
         }
         editor.selectBox?.let { b ->

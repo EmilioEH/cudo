@@ -19,6 +19,12 @@ import com.emilioeh.cudo.ui.BoardsScreen
 import com.emilioeh.cudo.ui.CudoTheme
 import com.emilioeh.cudo.ui.PhotoSource
 import com.emilioeh.cudo.model.Crop
+import com.emilioeh.cudo.model.Dash
+import com.emilioeh.cudo.model.Route
+import com.emilioeh.cudo.ui.Exporter
+import com.emilioeh.cudo.ui.ItemPainter
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -117,6 +123,30 @@ class ScreenshotTest {
         Item("t", ItemKind.Text, -90f, -205f, 260f, 34f, fontSize = 26f, bold = true, text = "Player, before"),
         Item("crop", ItemKind.Photo, 160f, 300f, 240f, 84f, src = "land.jpg", crop = Crop(0f, 0.3f, 1f, 0.65f)),
     )
+
+    private val flow = com.emilioeh.cudo.model.routeLines(listOf(
+        Item("f1", ItemKind.Frame, -90f, 40f, 170f, 340f, title = "Home"),
+        Item("f2", ItemKind.Frame, 150f, 40f, 170f, 340f, title = "Player"),
+        Item("p1", ItemKind.Box, -90f, -40f, 130f, 90f, filled = true, color = Palette.BLUE),
+        Item("b1", ItemKind.Box, -90f, 140f, 120f, 44f, filled = true, color = Palette.BLACK),
+        Item("p2", ItemKind.Box, 150f, -20f, 130f, 130f, filled = true, color = Palette.PURPLE),
+        Item("s", ItemKind.Sticky, 150f, 260f, 120f, 90f, text = "Tap plays the song"),
+        Item("a1", ItemKind.Line, 0f, 0f, 0f, 0f, fromId = "b1", toId = "p2"),
+        Item("a2", ItemKind.Line, 0f, 0f, 0f, 0f, color = Palette.RED, fromId = "s", toId = "b1", strokeWidth = 4f),
+        Item("t", ItemKind.Text, 30f, -235f, 300f, 34f, fontSize = 26f, bold = true, text = "Play flow"),
+    ))
+
+    private val routes = com.emilioeh.cudo.model.routeLines(listOf(
+        Item("f1", ItemKind.Frame, -90f, 60f, 170f, 300f, title = "Sign in", titleSize = 26f, titleArgb = 0xFF1F4FA8),
+        Item("f2", ItemKind.Frame, 150f, 60f, 170f, 300f, title = "Home", dash = Dash.Dashed, strokeArgb = 0xFF8A879A, strokeWidth = 2f),
+        Item("b1", ItemKind.Box, -90f, 140f, 120f, 44f, filled = true, color = Palette.BLACK),
+        Item("p2", ItemKind.Box, 150f, -10f, 130f, 110f, filled = true, color = Palette.PURPLE),
+        Item("s", ItemKind.Sticky, 150f, 160f, 120f, 90f, text = "Tap opens home"),
+        Item("e", ItemKind.Box, -90f, 0f, 120f, 44f, color = Palette.RED, dash = Dash.Dotted, strokeWidth = 4f),
+        Item("a1", ItemKind.Line, 0f, 0f, 0f, 0f, fromId = "b1", toId = "p2", route = Route.Curved),
+        Item("a2", ItemKind.Line, 0f, 0f, 0f, 0f, color = Palette.RED, fromId = "s", toId = "e", route = Route.Angled, dash = Dash.Dashed, strokeWidth = 3f),
+        Item("t", ItemKind.Text, 30f, -235f, 300f, 34f, fontSize = 26f, bold = true, text = "Sign in flow"),
+    ))
 
     private fun list(items: List<Board>, dark: Boolean = false) = compose.setContent {
         CudoTheme(dark = dark) {
@@ -235,5 +265,87 @@ class ScreenshotTest {
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Move. Tap to switch").assertExists()
         shot("28-move-mode-cover")
+    }
+    @Config(qualifiers = COVER) @Test fun flowCover() { board(items = flow); shot("29-flow-cover") }
+    @Config(qualifiers = COVER) @Test fun arrowSelectedCover() { board(items = flow, selected = "a1"); shot("30-arrow-selected-cover") }
+    @Config(qualifiers = COVER) @Test fun frameSelectedCover() { board(items = flow, selected = "f2"); shot("31-frame-selected-cover") }
+    @Config(qualifiers = INNER) @Test fun flowInnerDark() { board(dark = true, items = flow, selected = "a2"); shot("32-flow-inner-dark") }
+    @Config(qualifiers = COVER) @Test fun arrowToolMenuCover() {
+        board(items = flow)
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Arrow. Tap to pick arrow or line").performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("A plain line, no arrowhead").assertExists()
+        compose.onNodeWithText("A plain line, no arrowhead").performClick()
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Line. Tap to pick arrow or line").assertExists()
+        compose.onNodeWithText("Drag from one item to another to connect them with a line").assertExists()
+        shot("33-line-tool-cover")
+    }
+
+    @Config(qualifiers = COVER) @Test fun routesCover() { board(items = routes); shot("34-curved-angled-dashed-cover") }
+    @Config(qualifiers = COVER) @Test fun frameNameStyledCover() { board(items = routes, selected = "f1"); shot("35-frame-name-styled-cover") }
+    @Config(qualifiers = COVER) @Test fun deviceMenuCover() {
+        board(items = routes)
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Frame. Tap to pick a screen size").performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("iPhone").assertExists()
+        compose.onNodeWithText("iPhone").performClick()
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithText("Drag to draw a frame, or tap for one at iPhone size").assertExists()
+        shot("36-device-picked-cover")
+    }
+    @Config(qualifiers = COVER) @Test fun exportDialogCover() {
+        board(items = routes)
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Export board").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Save to phone").assertExists()
+        compose.onNodeWithText("Everything on the board.").assertExists()
+        captureScreenRoboImage("$OUT/37-export-dialog-cover.png")
+    }
+    @Config(qualifiers = COVER) @Test fun lineStyleSheetCover() {
+        board(items = routes, selected = "a2")
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Line type").performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("Square corners, like a flow chart").assertExists()
+        compose.onNodeWithText("Curved").performClick()
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Style").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Line style").assertExists()
+        shot("38-line-style-sheet-cover")
+    }
+    @Config(qualifiers = COVER) @Test fun frameExportPicture() {
+        var painter: ItemPainter? = null
+        compose.setContent {
+            val m = rememberTextMeasurer()
+            painter = androidx.compose.runtime.remember(m) { ItemPainter(m) }
+        }
+        compose.waitForIdle()
+        val p = painter!!
+        p.photos = fakePhotos
+        val frame = routes.first { it.id == "f1" }
+        val job = Exporter.frameJob(routes, frame)
+        val image = Exporter.render(p, job).asAndroidBitmap()
+        // A 170 by 300 frame comes out at 3 times size.
+        org.junit.Assert.assertEquals(510, image.width)
+        org.junit.Assert.assertEquals(900, image.height)
+        java.io.File(OUT).mkdirs()
+        java.io.File("$OUT/39-frame-export.png").outputStream().use {
+            image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
+        val board = Exporter.boardJob(routes, "Sign in flow")!!
+        java.io.File("$OUT/40-board-export.png").outputStream().use {
+            Exporter.render(p, board).asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
     }
 }

@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.emilioeh.cudo.edit.BoardEditor
+import com.emilioeh.cudo.model.Dash
 import com.emilioeh.cudo.model.Defaults
 import com.emilioeh.cudo.model.Item
 import com.emilioeh.cudo.model.ItemKind
@@ -384,7 +385,18 @@ private fun NumberSlider(
 fun StyleControls(editor: BoardEditor, item: Item, painter: ItemPainter, modifier: Modifier = Modifier) {
     val recent = editor.colorsInUse()
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (item.kind != ItemKind.Text) {
+        if (item.kind == ItemKind.Line) {
+            StyleLabel("Line color")
+            ColorChoices(item.strokeColor, recent, allowNone = false, onPick = { c -> editor.restyle { it.copy(strokeArgb = c) } })
+            NumberSlider(
+                "Line thickness",
+                item.borderWidth,
+                1f..Defaults.MAX_BORDER,
+                onChange = { v -> editor.restyleLive { it.copy(strokeWidth = v) } },
+                onDone = editor::restyleDone,
+            )
+            DashChoices("Line style", item.dash) { d -> editor.setDash(d) }
+        } else if (item.kind != ItemKind.Text) {
             if (item.kind != ItemKind.Photo) {
                 StyleLabel("Inside")
                 ColorChoices(item.fillColor, recent, allowNone = true, onPick = { c -> editor.restyle { it.copy(fillArgb = c) } })
@@ -413,7 +425,26 @@ fun StyleControls(editor: BoardEditor, item: Item, painter: ItemPainter, modifie
                     onChange = { v -> editor.restyleLive { it.copy(strokeWidth = v) } },
                     onDone = editor::restyleDone,
                 )
+                DashChoices("Border style", item.dash) { d -> editor.setDash(d) }
             }
+        }
+        if (item.kind == ItemKind.Frame) {
+            StyleLabel("Name color")
+            ColorChoices(
+                item.titleArgb,
+                recent,
+                allowNone = false,
+                onPick = { c -> editor.restyle { it.copy(titleArgb = c) } },
+                auto = item.titleArgb == Look.AUTO,
+                onAuto = { editor.restyle { it.copy(titleArgb = Look.AUTO) } },
+            )
+            NumberSlider(
+                "Name size",
+                item.titleSize,
+                Defaults.MIN_TITLE..Defaults.MAX_TITLE,
+                onChange = { v -> editor.restyleLive { it.copy(titleSize = v) } },
+                onDone = editor::restyleDone,
+            )
         }
         if (item.kind.hasText) {
             val sticky = item.kind == ItemKind.Sticky
@@ -466,6 +497,18 @@ fun StyleControls(editor: BoardEditor, item: Item, painter: ItemPainter, modifie
                     onDone = editor::restyleDone,
                 )
             }
+        }
+    }
+}
+
+/** Solid, dashed or dotted, for a line or a border. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DashChoices(label: String, value: Dash, onPick: (Dash) -> Unit) {
+    StyleLabel(label)
+    FlowRow {
+        for (d in Dash.entries) {
+            Pill(d.name, on = value == d, onClick = { onPick(d) })
         }
     }
 }

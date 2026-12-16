@@ -4,17 +4,45 @@ import kotlinx.serialization.Serializable
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/** The kinds of things that sit on a board. Frames and arrows join in later test builds. */
+/** The kinds of things that sit on a board. */
 @Serializable
 enum class ItemKind {
-    Sticky, Box, Text, Photo;
+    Sticky, Box, Text, Photo,
+
+    /** A named area, like a phone screen, that carries what sits on it when it moves. */
+    Frame,
+
+    /** An arrow or a plain line. Its ends can stay attached to items. */
+    Line;
 
     /** Whether you can type in it. */
     val hasText get() = this == Sticky || this == Text
+
+    /** Whether it can turn. Frames stay upright and lines turn by their ends. */
+    val turns get() = this != Frame && this != Line
+}
+
+/** How a line gets from one end to the other. */
+@Serializable
+enum class Route { Straight, Curved, Angled }
+
+/** How a line or border is drawn: one solid stroke, dashes or dots. */
+@Serializable
+enum class Dash { Solid, Dashed, Dotted }
+
+/** Screen sizes a new frame can take, in board units (dp). */
+enum class Device(val label: String, val w: Float, val h: Float) {
+    FoldCover("Fold cover screen", 412f, 960f),
+    FoldInner("Fold inner screen", 750f, 832f),
+    Android("Android phone", 412f, 915f),
+    IPhone("iPhone", 393f, 852f),
+    Tablet("Tablet", 800f, 1280f),
+    Computer("Computer", 1440f, 900f),
 }
 
 /** The part of a photo that shows, as fractions of the whole picture (0 to 1). */
@@ -75,13 +103,39 @@ data class Item(
     val src: String = "",
     /** Photos: the part of the picture that shows. */
     val crop: Crop = Crop.FULL,
+    /** Lines: the item the start is attached to, or empty. */
+    val fromId: String = "",
+    /** Lines: the item the end is attached to, or empty. */
+    val toId: String = "",
+    /** Lines: an arrowhead at the start. */
+    val startHead: Boolean = false,
+    /** Lines: an arrowhead at the end. */
+    val endHead: Boolean = true,
+    /** Frames: the name shown above it. */
+    val title: String = "",
+    /** Frames: how big the name is, in board units. */
+    val titleSize: Float = Defaults.FRAME_TITLE_SIZE,
+    /** Frames: the name's color as ARGB, or [Look.AUTO] for gray. */
+    val titleArgb: Long = Look.AUTO,
+    /** Lines: straight, curved or angled. */
+    val route: Route = Route.Straight,
+    /** Lines and borders: solid, dashed or dotted. */
+    val dash: Dash = Dash.Solid,
+    /**
+     * Curved and angled lines attached to an item: true when they leave and arrive up or down,
+     * false when they leave and arrive from the side. Kept up to date by [routeLines].
+     */
+    val vertical: Boolean = false,
 ) {
+    val isLine get() = kind == ItemKind.Line
+
     /** The inside color as ARGB, or [Look.NONE]. */
     val fillColor: Long
         get() = when {
             fillArgb != Look.AUTO -> fillArgb
             kind == ItemKind.Sticky -> Palette.argb[Palette.index(color)]
             kind == ItemKind.Box && filled -> Palette.argb[Palette.index(color)]
+            kind == ItemKind.Frame -> Palette.argb[Palette.WHITE]
             else -> Look.NONE
         }
 
@@ -90,6 +144,8 @@ data class Item(
         get() = when {
             strokeArgb != Look.AUTO -> strokeArgb
             kind == ItemKind.Box && !filled -> Palette.argb[Palette.index(color)]
+            kind == ItemKind.Line -> Palette.argb[Palette.index(color)]
+            kind == ItemKind.Frame -> Look.FRAME_EDGE
             else -> Look.NONE
         }
 
@@ -99,6 +155,8 @@ data class Item(
             strokeColor == Look.NONE -> 0f
             strokeWidth >= 0f -> strokeWidth
             kind == ItemKind.Box || kind == ItemKind.Photo -> Defaults.BOX_STROKE
+            kind == ItemKind.Line -> Defaults.LINE_STROKE
+            kind == ItemKind.Frame -> Defaults.FRAME_BORDER
             else -> Defaults.STICKY_BORDER
         }
 
@@ -124,7 +182,8 @@ data class Item(
             ItemKind.Sticky -> fillColor
             ItemKind.Box -> if (hasFill) fillColor else strokeColor
             ItemKind.Text -> inkColor
-            ItemKind.Photo -> strokeColor
+            ItemKind.Photo, ItemKind.Line -> strokeColor
+            ItemKind.Frame -> fillColor
         }
 
     /** Sets [mainColor]. */
@@ -133,6 +192,8 @@ data class Item(
         ItemKind.Box -> if (hasFill) copy(fillArgb = argb) else copy(strokeArgb = argb, strokeWidth = borderWidthOr(Defaults.BOX_STROKE))
         ItemKind.Text -> copy(textArgb = argb)
         ItemKind.Photo -> copy(strokeArgb = argb, strokeWidth = borderWidthOr(Defaults.BOX_STROKE))
+        ItemKind.Line -> copy(strokeArgb = argb)
+        ItemKind.Frame -> copy(fillArgb = argb)
     }
 
     private fun borderWidthOr(fallback: Float) = if (strokeWidth >= 0f && strokeWidth > 0f) strokeWidth else fallback
@@ -171,6 +232,20 @@ data class Item(
     /** True when the board point is on the item, with [slop] board units to spare around it. */
     fun contains(px: Float, py: Float, slop: Float = 0f): Boolean {
         val (lx, ly) = toLocal(px, py)
+        if (isLine) {
+            if (route == Route.Straight) return abs(lx) <= w / 2 + slop && abs(ly) <= borderWidth / 2 + slop + Defaults.LINE_TOUCH
+            return distanceToLine(px, py) <= borderWidth / 2 + slop + Defaults.LINE_TOUCH
+        }
+        if (kind == ItemKind.Frame) {
+            // A frame is picked up by its name or its edge, so what sits on it stays easy to reach.
+            val onTitle = lx >= -w / 2 - slop && lx <= -w / 2 + titleWidth() + slop &&
+                ly >= -h / 2 - titleSpace() - slop && ly <= -h / 2
+            if (onTitle) return true
+            val edge = slop + Defaults.FRAME_EDGE_TOUCH
+            val near = abs(lx) <= w / 2 + edge && abs(ly) <= h / 2 + edge
+            val inside = abs(lx) < w / 2 - edge && abs(ly) < h / 2 - edge
+            return near && !inside
+        }
         val outside = abs(lx) > w / 2 + slop || abs(ly) > h / 2 + slop
         if (outside) return false
         // An outline box is only touchable near its edge, so you can reach what it highlights.
@@ -189,11 +264,119 @@ data class Item(
 
     /** The smallest upright rectangle around the item: left, top, right, bottom. */
     fun bounds(): FloatArray {
-        val cs = corners()
+        val cs = if (isLine) lineSamples() else corners()
         return floatArrayOf(cs.minOf { it.first }, cs.minOf { it.second }, cs.maxOf { it.first }, cs.maxOf { it.second })
     }
 
     fun moveBy(dx: Float, dy: Float) = copy(x = x + dx, y = y + dy)
+
+    /** About how wide a frame's name is, for touching it. */
+    fun titleWidth(): Float = minOf(w, max(80f, frameTitle().length * titleSize * 0.6f + 16f))
+
+    /** Room above a frame for its name. */
+    fun titleSpace(): Float = titleSize + 11f
+
+    fun frameTitle() = title.ifBlank { "Frame" }
+
+    /** True when the whole rectangle of the item, inside included, covers the board point. */
+    fun covers(px: Float, py: Float, slop: Float = 0f): Boolean {
+        if (isLine) return false
+        val (lx, ly) = toLocal(px, py)
+        return abs(lx) <= w / 2 + slop && abs(ly) <= h / 2 + slop
+    }
+
+    /** Lines: where the start is on the board. */
+    fun lineStart(): Pair<Float, Float> = toWorld(-w / 2, 0f)
+
+    /** Lines: where the end is on the board. */
+    fun lineEnd(): Pair<Float, Float> = toWorld(w / 2, 0f)
+
+    /**
+     * Lines: whether a curved or angled line leaves and arrives up or down. Unattached lines
+     * go by their own shape; attached ones by the sides they're attached to.
+     */
+    fun runsVertical(): Boolean {
+        if (fromId.isEmpty() && toId.isEmpty()) {
+            val (ax, ay) = lineStart()
+            val (bx, by) = lineEnd()
+            return abs(by - ay) > abs(bx - ax)
+        }
+        return vertical
+    }
+
+    /**
+     * Lines: the points that shape the line on the board, start first. Straight lines give their
+     * two ends, angled lines the corners between, and curved lines the four points of one curve.
+     */
+    fun linePoints(): List<Pair<Float, Float>> {
+        val a = lineStart()
+        val b = lineEnd()
+        val (ax, ay) = a
+        val (bx, by) = b
+        val down = runsVertical()
+        return when (route) {
+            Route.Straight -> listOf(a, b)
+            Route.Angled -> if (down) {
+                if (abs(bx - ax) < 0.5f) listOf(a, b) else ((ay + by) / 2).let { m -> listOf(a, ax to m, bx to m, b) }
+            } else {
+                if (abs(by - ay) < 0.5f) listOf(a, b) else ((ax + bx) / 2).let { m -> listOf(a, m to ay, m to by, b) }
+            }
+            Route.Curved -> if (down) {
+                val k = (by - ay) / 2
+                listOf(a, ax to ay + k, bx to by - k, b)
+            } else {
+                val k = (bx - ax) / 2
+                listOf(a, ax + k to ay, bx - k to by, b)
+            }
+        }
+    }
+
+    /** Lines: points along the line close enough together to stand in for it, start first. */
+    fun lineSamples(): List<Pair<Float, Float>> {
+        val p = linePoints()
+        if (route != Route.Curved) return p
+        val n = 24
+        return (0..n).map { i ->
+            val t = i / n.toFloat()
+            val u = 1 - t
+            val x = u * u * u * p[0].first + 3 * u * u * t * p[1].first + 3 * u * t * t * p[2].first + t * t * t * p[3].first
+            val y = u * u * u * p[0].second + 3 * u * u * t * p[1].second + 3 * u * t * t * p[2].second + t * t * t * p[3].second
+            x to y
+        }
+    }
+
+    /** Lines: how far the board point is from the line. */
+    fun distanceToLine(px: Float, py: Float): Float {
+        val s = lineSamples()
+        var best = Float.MAX_VALUE
+        for (i in 0 until s.size - 1) best = min(best, segmentDistance(px, py, s[i], s[i + 1]))
+        return if (s.size == 1) hypot(px - s[0].first, py - s[0].second) else best
+    }
+
+    /** Lines: the same line running from ([ax], [ay]) to ([bx], [by]). */
+    fun withEnds(ax: Float, ay: Float, bx: Float, by: Float): Item {
+        val len = hypot(bx - ax, by - ay)
+        val deg = if (len < 0.001f) rotation else Math.toDegrees(atan2((by - ay).toDouble(), (bx - ax).toDouble())).toFloat()
+        return copy(x = (ax + bx) / 2, y = (ay + by) / 2, w = len, h = 0f, rotation = deg)
+    }
+
+    /**
+     * Where a line coming from the board point ([px], [py]) meets this item's edge, a little
+     * gap outside it. The middle of the item when the point is inside it.
+     */
+    fun edgeToward(px: Float, py: Float, gap: Float = Defaults.ATTACH_GAP): Pair<Float, Float> {
+        val (lx, ly) = toLocal(px, py)
+        val hw = w / 2
+        val hh = h / 2
+        if (abs(lx) <= hw && abs(ly) <= hh) return x to y
+        val tx = if (abs(lx) > 0.0001f) hw / abs(lx) else Float.MAX_VALUE
+        val ty = if (abs(ly) > 0.0001f) hh / abs(ly) else Float.MAX_VALUE
+        val t = min(tx, ty)
+        val len = hypot(lx, ly)
+        val ex = lx * t + lx / len * gap
+        val ey = ly * t + ly / len * gap
+        return toWorld(ex, ey)
+    }
 
     /**
      * True when the whole item sits inside the box (left, top, right, bottom). Whole items only,
@@ -255,11 +438,20 @@ data class Item(
 
     /** Turns the item so its top points at the board point, snapping to straight angles nearby. */
     fun rotateToward(px: Float, py: Float): Item {
+        if (!kind.turns) return this
         var deg = Math.toDegrees(atan2((py - y).toDouble(), (px - x).toDouble())).toFloat() + 90f
         deg = ((deg % 360f) + 360f) % 360f
         for (snap in listOf(0f, 90f, 180f, 270f, 360f)) if (abs(deg - snap) < 5f) deg = snap % 360f
         return copy(rotation = deg)
     }
+}
+
+private fun segmentDistance(px: Float, py: Float, a: Pair<Float, Float>, b: Pair<Float, Float>): Float {
+    val dx = b.first - a.first
+    val dy = b.second - a.second
+    val len2 = dx * dx + dy * dy
+    val t = if (len2 < 0.0001f) 0f else (((px - a.first) * dx + (py - a.second) * dy) / len2).coerceIn(0f, 1f)
+    return hypot(px - (a.first + t * dx), py - (a.second + t * dy))
 }
 
 object Defaults {
@@ -279,6 +471,20 @@ object Defaults {
     /** New photos fit in a square this big. */
     const val PHOTO_SIZE = 360f
     const val PHOTO_GAP = 24f
+    const val FRAME_BORDER = 1.5f
+    const val FRAME_TITLE_SIZE = 15f
+    const val MIN_TITLE = 10f
+    const val MAX_TITLE = 72f
+    /** Room left around what sits on a frame when it fits itself to it. */
+    const val FIT_PAD = 24f
+    const val FRAME_EDGE_TOUCH = 10f
+    const val LINE_STROKE = 3f
+    /** Extra room around a line for a finger. */
+    const val LINE_TOUCH = 10f
+    /** A tap with the arrow tool makes one this long. */
+    const val LINE_LENGTH = 160f
+    /** Space between an attached end and the item's edge. */
+    const val ATTACH_GAP = 6f
 }
 
 /** Style values shared by items: color sentinels and the font list. */
@@ -287,6 +493,8 @@ object Look {
     const val AUTO = 1L
     /** No color at all. */
     const val NONE = 0L
+    /** The thin gray edge around frames. */
+    const val FRAME_EDGE = 0xFFC9C6D6
 
     val fonts = listOf("Sans", "Serif", "Mono", "Script")
     val alignNames = listOf("Left", "Center", "Right")
@@ -336,6 +544,8 @@ object Palette {
         ItemKind.Box -> RED
         ItemKind.Text -> BLACK
         ItemKind.Photo -> WHITE
+        ItemKind.Frame -> WHITE
+        ItemKind.Line -> BLACK
     }
 }
 
@@ -351,4 +561,65 @@ fun itemsBounds(items: List<Item>): FloatArray? {
         l = min(l, bb[0]); t = min(t, bb[1]); r = max(r, bb[2]); b = max(b, bb[3])
     }
     return floatArrayOf(l, t, r, b)
+}
+
+/**
+ * Puts every attached line end back on the edge of the item it's attached to, aimed at the
+ * other end. An end whose item is gone stays where it is and lets go.
+ */
+fun routeLines(items: List<Item>): List<Item> {
+    if (items.none { it.isLine && (it.fromId.isNotEmpty() || it.toId.isNotEmpty()) }) return items
+    val targets = HashMap<String, Item>(items.size)
+    for (it in items) if (!it.isLine) targets[it.id] = it
+    return items.map { line ->
+        if (!line.isLine || (line.fromId.isEmpty() && line.toId.isEmpty())) return@map line
+        val from = targets[line.fromId]
+        val to = targets[line.toId]
+        var (ax, ay) = line.lineStart()
+        var (bx, by) = line.lineEnd()
+        var vertical = line.vertical
+        if (line.route == Route.Straight) {
+            when {
+                from != null && to != null -> {
+                    val a = from.edgeToward(to.x, to.y)
+                    val b = to.edgeToward(from.x, from.y)
+                    ax = a.first; ay = a.second; bx = b.first; by = b.second
+                }
+                from != null -> from.edgeToward(bx, by).let { ax = it.first; ay = it.second }
+                to != null -> to.edgeToward(ax, ay).let { bx = it.first; by = it.second }
+            }
+        } else if (from != null || to != null) {
+            // Curved and angled lines leave and arrive at the middle of the sides that face each other.
+            val fb = from?.bounds() ?: floatArrayOf(ax, ay, ax, ay)
+            val tb = to?.bounds() ?: floatArrayOf(bx, by, bx, by)
+            val gapX = max(tb[0] - fb[2], fb[0] - tb[2])
+            val gapY = max(tb[1] - fb[3], fb[1] - tb[3])
+            vertical = gapY > gapX
+            if (from != null) sideMiddle(fb, tb, vertical).let { ax = it.first; ay = it.second }
+            if (to != null) sideMiddle(tb, fb, vertical).let { bx = it.first; by = it.second }
+        }
+        val moved = line.withEnds(ax, ay, bx, by)
+        moved.copy(fromId = if (from == null) "" else line.fromId, toId = if (to == null) "" else line.toId, vertical = vertical)
+    }
+}
+
+/** The middle of the side of [b] (left, top, right, bottom) that faces [other], a little gap outside it. */
+private fun sideMiddle(b: FloatArray, other: FloatArray, vertical: Boolean): Pair<Float, Float> {
+    val cx = (b[0] + b[2]) / 2
+    val cy = (b[1] + b[3]) / 2
+    val ox = (other[0] + other[2]) / 2
+    val oy = (other[1] + other[3]) / 2
+    val gap = Defaults.ATTACH_GAP
+    return if (vertical) {
+        cx to if (oy >= cy) b[3] + gap else b[1] - gap
+    } else {
+        (if (ox >= cx) b[2] + gap else b[0] - gap) to cy
+    }
+}
+
+/** What an export takes in, in board units (left, top, right, bottom): the items and frame names. */
+fun exportBounds(items: List<Item>, pad: Float = 32f): FloatArray? {
+    val b = itemsBounds(items) ?: return null
+    for (it in items) if (it.kind == ItemKind.Frame) b[1] = min(b[1], it.y - it.h / 2 - it.titleSpace())
+    return floatArrayOf(b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad)
 }

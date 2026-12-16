@@ -225,4 +225,52 @@ object ToolIcons {
             moveTo(18f, 9f); lineTo(21f, 12f); lineTo(18f, 15f)
         }
     }
+
+    /** A plain line, for the line tool. */
+    val Line = icon("Line") { line { moveTo(5f, 19f); lineTo(19f, 5f) } }
+
+    /** A line with an arrowhead at the right. */
+    val EndsEnd = icon("EndsEnd") { line { moveTo(3f, 12f); lineTo(20f, 12f); moveTo(15f, 7f); lineTo(20f, 12f); lineTo(15f, 17f) } }
+
+    /** A line with an arrowhead at the left. */
+    val EndsStart = icon("EndsStart") { line { moveTo(4f, 12f); lineTo(21f, 12f); moveTo(9f, 7f); lineTo(4f, 12f); lineTo(9f, 17f) } }
+
+    /** A line with arrowheads at both ends. */
+    val EndsBoth = icon("EndsBoth") {
+        line {
+            moveTo(4f, 12f); lineTo(20f, 12f)
+            moveTo(15f, 7f); lineTo(20f, 12f); lineTo(15f, 17f)
+            moveTo(9f, 7f); lineTo(4f, 12f); lineTo(9f, 17f)
+        }
+    }
+
+    /** A line with no arrowheads. */
+    val EndsNone = icon("EndsNone") { line { moveTo(3f, 12f); lineTo(21f, 12f) } }
+
+    /** A straight connector between two dots. */
+    val RouteStraight = icon("RouteStraight") {
+        line { moveTo(6f, 18f); lineTo(18f, 6f) }
+        solid { dot(5f, 19f, 2.2f); dot(19f, 5f, 2.2f) }
+    }
+
+    /** A curved connector between two dots. */
+    val RouteCurved = icon("RouteCurved") {
+        line { moveTo(5f, 18f); curveTo(12f, 18f, 12f, 6f, 19f, 6f) }
+        solid { dot(4f, 18f, 2.2f); dot(20f, 6f, 2.2f) }
+    }
+
+    /** A connector with square corners between two dots. */
+    val RouteAngled = icon("RouteAngled") {
+        line { moveTo(5f, 18f); lineTo(12f, 18f); lineTo(12f, 6f); lineTo(19f, 6f) }
+        solid { dot(4f, 18f, 2.2f); dot(20f, 6f, 2.2f) }
+    }
+
+    /** A tray with an arrow coming out of it, for export. */
+    val Export = icon("Export") {
+        line {
+            moveTo(12f, 15f); lineTo(12f, 3.5f)
+            moveTo(7.5f, 8f); lineTo(12f, 3.5f); lineTo(16.5f, 8f)
+            moveTo(4.5f, 13f); lineTo(4.5f, 20f); lineTo(19.5f, 20f); lineTo(19.5f, 13f)
+        }
+    }
 }

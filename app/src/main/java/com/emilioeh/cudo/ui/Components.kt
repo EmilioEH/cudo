@@ -52,6 +52,7 @@ fun RenameDialog(
     current: String,
     onDismiss: () -> Unit,
     onRename: (String) -> Unit,
+    title: String = "Rename board",
 ) {
     var value by remember { mutableStateOf(TextFieldValue(current, TextRange(0, current.length))) }
     val focus = remember { FocusRequester() }
@@ -59,7 +60,7 @@ fun RenameDialog(
     val save = { if (clean != null) onRename(clean) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Rename board") },
+        title = { Text(title) },
         text = {
             OutlinedTextField(
                 value = value,
