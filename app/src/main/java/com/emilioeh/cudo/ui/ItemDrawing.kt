@@ -151,6 +151,15 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
         val b = top + item.h - inset
         if (item.shape == Shape.Circle) {
             addOval(androidx.compose.ui.geometry.Rect(l, t, max(l, r), max(t, b)))
+        } else if (item.shape == Shape.Triangle) {
+            // Pulled in from the slanted sides as well, so a thick border stays inside the box.
+            val cx = (left + left + item.w) / 2
+            val a = item.w / 2
+            val side = hypot(a, item.h)
+            val topY = top + inset * side / a
+            val baseY = top + item.h - inset
+            val halfBase = max(0f, (a * (item.h - inset) - inset * side) / item.h)
+            moveTo(cx, min(topY, baseY)); lineTo(cx + halfBase, baseY); lineTo(cx - halfBase, baseY); close()
         } else {
             val cx = (l + r) / 2
             val cy = (t + b) / 2
@@ -159,11 +168,11 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
     }
 
     private fun DrawScope.fillAndBorder(item: Item, left: Float, top: Float, radius: Float) {
-        if (item.kind == ItemKind.Box && (item.shape == Shape.Circle || item.shape == Shape.Diamond)) {
+        if (item.kind == ItemKind.Box && item.shape.curvy) {
             fillAndBorderShape(item, left, top)
             return
         }
-        val r = if (item.kind == ItemKind.Box && item.shape == Shape.Rounded) min(item.w, item.h) * 0.2f else radius
+        val r = if (item.kind == ItemKind.Box) item.cornerRadius() else radius
         fillAndBorderRect(item, left, top, r)
     }
 

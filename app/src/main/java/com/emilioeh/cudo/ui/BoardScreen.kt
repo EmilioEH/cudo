@@ -740,17 +740,17 @@ private fun FrameToolButton(editor: BoardEditor, on: Boolean, onPick: () -> Unit
 }
 
 fun shapeIcon(shape: Shape): ImageVector = when (shape) {
-    Shape.Box -> ToolIcons.Box
-    Shape.Rounded -> ToolIcons.Rounded
+    Shape.Box, Shape.Rounded -> ToolIcons.Box
     Shape.Circle -> ToolIcons.Circle
     Shape.Diamond -> ToolIcons.Diamond
+    Shape.Triangle -> ToolIcons.Triangle
 }
 
 private fun shapeNote(shape: Shape) = when (shape) {
-    Shape.Box -> "Square corners, good for highlighting"
-    Shape.Rounded -> "Soft corners, like a button"
+    Shape.Box, Shape.Rounded -> "Round its corners in Style"
     Shape.Circle -> "Round, or an oval if you stretch it"
     Shape.Diamond -> "A decision in a flow chart"
+    Shape.Triangle -> "Point it any way by turning it"
 }
 
 /** The shape tool: shows the shape it draws and opens a menu to pick another. */
@@ -761,7 +761,7 @@ private fun ShapeToolButton(editor: BoardEditor, on: Boolean, onPick: () -> Unit
     Box {
         LabeledButton(shapeIcon(shape), shape.short, { open = true }, on = on, description = "${shape.label}. Tap to pick a shape")
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (s in Shape.entries) {
+            for (s in Shape.picks) {
                 PointerRow(shapeIcon(s), s.label, shapeNote(s), chosen = on && shape == s) {
                     editor.boxShape = s
                     onPick()
@@ -779,7 +779,7 @@ private fun ShapeButton(editor: BoardEditor, item: Item) {
     Box {
         LabeledButton(shapeIcon(item.shape), "Shape", { open = true }, description = "Change shape")
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (s in Shape.entries) {
+            for (s in Shape.picks) {
                 PointerRow(shapeIcon(s), s.label, null, chosen = item.shape == s) {
                     editor.setShape(s)
                     open = false

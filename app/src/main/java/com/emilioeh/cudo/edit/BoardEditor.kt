@@ -63,6 +63,10 @@ data class NewPhoto(val src: String, val width: Int, val height: Int)
  * board area is and how many pixels make a dp.
  */
 @Stable
+/** A rounded box from test build 0.1.17 opens as a box with round corners, which replaced it. */
+internal fun upgrade(item: Item): Item =
+    if (item.shape == Shape.Rounded) item.copy(shape = Shape.Box, corner = kotlin.math.min(item.w, item.h) * 0.2f) else item
+
 class BoardEditor(
     initial: List<Item>,
     val camera: MutableState<Camera>,
@@ -70,7 +74,7 @@ class BoardEditor(
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
-    var items by mutableStateOf(routeLines(initial))
+    var items by mutableStateOf(routeLines(initial.map(::upgrade)))
         private set
     /** Every picked item. One item is the usual case; a selection box or Select more picks several. */
     var selectedIds by mutableStateOf<Set<String>>(emptySet())
@@ -584,7 +588,7 @@ class BoardEditor(
         return when (kind) {
             ItemKind.Sticky -> base.copy(w = Defaults.STICKY_SIZE, h = Defaults.STICKY_SIZE)
             ItemKind.Box -> when (boxShape) {
-                Shape.Circle, Shape.Diamond -> base.copy(w = Defaults.BOX_H, h = Defaults.BOX_H, shape = boxShape)
+                Shape.Circle, Shape.Diamond, Shape.Triangle -> base.copy(w = Defaults.BOX_H, h = Defaults.BOX_H, shape = boxShape)
                 else -> base.copy(w = Defaults.BOX_W, h = Defaults.BOX_H, shape = boxShape)
             }
             ItemKind.Text -> fitText(base.copy(w = Defaults.TEXT_W, h = Defaults.TEXT_SIZE))
@@ -839,6 +843,9 @@ class BoardEditor(
         boxShape = shape
         restyle { if (it.kind == ItemKind.Box) it.copy(shape = shape) else it }
     }
+
+    /** How round the selected box's corners are. Call [restyleDone] when the slider lets go. */
+    fun setCornerLive(radius: Float) = restyleLive { if (it.kind == ItemKind.Box) it.copy(corner = radius) else it }
 
     /** Solid, dashed or dotted, for the selected line or border. */
     fun setDash(dash: Dash) = restyle { it.copy(dash = dash) }

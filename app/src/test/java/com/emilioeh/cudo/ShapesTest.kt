@@ -35,11 +35,16 @@ class ShapesTest {
         assertEquals(Shape.Circle, made.shape)
         // A circle starts round, not stretched like a box.
         assertEquals(made.w, made.h, 0.01f)
-        e.boxShape = Shape.Rounded
+        e.boxShape = Shape.Box
         e.placing = ItemKind.Box
         e.tap(e.screenX(600f), e.screenY(0f))
-        assertEquals(Shape.Rounded, e.items.last().shape)
+        assertEquals(Shape.Box, e.items.last().shape)
         assertEquals(Defaults.BOX_W, e.items.last().w, 0.01f)
+        e.boxShape = Shape.Triangle
+        e.placing = ItemKind.Box
+        e.tap(e.screenX(-600f), e.screenY(0f))
+        assertEquals(Shape.Triangle, e.items.last().shape)
+        assertEquals(e.items.last().w, e.items.last().h, 0.01f)
     }
 
     @Test fun aFilledCircleIsTouchedInsideButNotInItsCorners() {
@@ -90,6 +95,54 @@ class ShapesTest {
         assertEquals(Shape.Diamond, e.boxShape)
         e.undo()
         assertEquals(Shape.Box, e.items.single().shape)
+    }
+
+    @Test fun aTriangleIsTouchedInsideItsSlopesOnly() {
+        val t = shape(Shape.Triangle, filled = true)
+        assertTrue(t.contains(0f, 0f))
+        assertTrue(t.contains(0f, -95f))
+        assertTrue(t.contains(90f, 95f))
+        // The top corners of its box are empty.
+        assertFalse(t.contains(80f, -80f))
+        assertFalse(t.contains(-80f, -80f))
+        val outline = shape(Shape.Triangle, filled = false)
+        assertFalse(outline.contains(0f, 20f))
+        assertTrue(outline.contains(0f, 99f))
+    }
+
+    @Test fun arrowsMeetATriangleOnItsSidesAndBase() {
+        val t = shape(Shape.Triangle, filled = false)
+        val (bx, by) = t.edgeToward(0f, 300f, gap = 0f)
+        assertEquals(0f, bx, 0.5f)
+        assertEquals(100f, by, 0.5f)
+        val (tx, ty) = t.edgeToward(0f, -300f, gap = 0f)
+        assertEquals(0f, tx, 0.5f)
+        assertEquals(-100f, ty, 0.5f)
+        // From the right it meets the slope, halfway up where the side is half as far out.
+        val (sx, sy) = t.edgeToward(300f, 0f, gap = 0f)
+        assertEquals(50f, sx, 0.5f)
+        assertEquals(0f, sy, 0.5f)
+    }
+
+    @Test fun roundCornersAreOneUndoStepAndStayInsideTheBox() {
+        val e = editor(listOf(Item("b", ItemKind.Box, 0f, 0f, 200f, 80f)))
+        e.select("b")
+        e.setCornerLive(10f)
+        e.setCornerLive(30f)
+        e.restyleDone()
+        assertEquals(30f, e.items.single().corner, 0.01f)
+        e.undo()
+        assertEquals(Defaults.BOX_CORNER, e.items.single().corner, 0.01f)
+        // Too round for its height draws as round as it can, a pill.
+        assertEquals(40f, e.items.single().copy(corner = 500f).cornerRadius(), 0.01f)
+    }
+
+    @Test fun aRoundedBoxFromTheLastTestBuildOpensAsABoxWithRoundCorners() {
+        val e = editor(listOf(Item("r", ItemKind.Box, 0f, 0f, 200f, 100f, shape = Shape.Rounded)))
+        val item = e.items.single()
+        assertEquals(Shape.Box, item.shape)
+        assertEquals(20f, item.corner, 0.01f)
+        assertFalse(Shape.Rounded in Shape.picks)
     }
 
     @Test fun boardsSavedBeforeShapesStillOpenAsBoxes() {

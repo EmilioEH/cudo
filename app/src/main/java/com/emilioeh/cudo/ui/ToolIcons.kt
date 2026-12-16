@@ -97,6 +97,14 @@ object ToolIcons {
         }
     }
 
+    val Triangle = icon("Triangle") {
+        line { moveTo(12f, 4f); lineTo(21f, 20f); lineTo(3f, 20f); close() }
+    }
+
+    val Corners = icon("Corners") {
+        line { moveTo(5f, 20f); lineTo(5f, 12f); arcTo(7f, 7f, 0f, isMoreThanHalf = false, isPositiveArc = true, x1 = 12f, y1 = 5f); lineTo(20f, 5f) }
+    }
+
     val Diamond = icon("Diamond") {
         line { moveTo(12f, 3f); lineTo(21f, 12f); lineTo(12f, 21f); lineTo(3f, 12f); close() }
     }

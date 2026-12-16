@@ -5,6 +5,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onNodeWithText
@@ -152,9 +154,10 @@ class ScreenshotTest {
     private val shapes = listOf(
         Item("c", ItemKind.Box, -110f, -120f, 140f, 140f, shape = Shape.Circle, filled = true, color = Palette.BLUE),
         Item("d", ItemKind.Box, 110f, -120f, 150f, 150f, shape = Shape.Diamond, color = Palette.PURPLE, strokeWidth = 4f),
-        Item("r", ItemKind.Box, -110f, 90f, 170f, 80f, shape = Shape.Rounded, filled = true, fillArgb = 0xFF2F9E44, strokeArgb = 0xFF2F9E44),
+        Item("r", ItemKind.Box, -110f, 90f, 170f, 80f, corner = 28f, filled = true, fillArgb = 0xFF2F9E44, strokeArgb = 0xFF2F9E44),
+        Item("tri", ItemKind.Box, -110f, 250f, 120f, 110f, shape = Shape.Triangle, filled = true, color = Palette.YELLOW),
         Item("o", ItemKind.Box, 110f, 90f, 160f, 100f, shape = Shape.Circle, color = Palette.RED, dash = Dash.Dashed, strokeWidth = 4f),
-        Item("b", ItemKind.Box, 0f, 240f, 200f, 70f, color = Palette.BLACK),
+        Item("b", ItemKind.Box, 110f, 250f, 160f, 70f, color = Palette.BLACK),
         Item("l1", ItemKind.Line, 0f, 0f, 0f, 0f, fromId = "c", toId = "d"),
         Item("l2", ItemKind.Line, 0f, 0f, 0f, 0f, fromId = "d", toId = "o", route = Route.Curved),
     )
@@ -344,6 +347,8 @@ class ScreenshotTest {
         compose.onNodeWithContentDescription("Box. Tap to pick a shape").performScrollTo().performClick()
         compose.mainClock.advanceTimeBy(1_000)
         compose.onNodeWithText("A decision in a flow chart").assertExists()
+        compose.onNodeWithText("Triangle").assertExists()
+        compose.onAllNodesWithText("Rounded box").assertCountEquals(0)
         compose.onNodeWithText("Circle").performClick()
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
@@ -362,6 +367,14 @@ class ScreenshotTest {
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Outline diamond").assertExists()
         shot("44-box-changed-to-diamond-cover")
+    }
+    @Config(qualifiers = COVER) @Test fun roundCornersCover() {
+        board(items = shapes, selected = "r")
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Style").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Round corners").assertExists()
+        shot("45-round-corners-style-cover")
     }
     @Config(qualifiers = COVER) @Test fun frameExportPicture() {
         var painter: ItemPainter? = null
