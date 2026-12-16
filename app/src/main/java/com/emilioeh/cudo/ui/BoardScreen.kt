@@ -395,7 +395,7 @@ private fun DoneTyping(editor: BoardEditor, modifier: Modifier = Modifier) {
 @Composable
 private fun EmptyHint(modifier: Modifier = Modifier) {
     Text(
-        "Tap Sticky or Text to add one, or Box to draw a highlight.\nDrag to move around, pinch to zoom.",
+        "Tap Note or Text to add one, or Box to draw a highlight.\nDrag to move around, pinch to zoom.",
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
@@ -492,8 +492,7 @@ private fun ToolBar(vertical: Boolean, current: Tool, onTool: (Tool) -> Unit, mo
             }
         } else {
             Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(5.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                Modifier.horizontalScroll(rememberScrollState()).padding(4.dp),
             ) {
                 Tool.entries.forEach { ToolButton(it, it == current) { onTool(it) } }
             }
@@ -520,7 +519,7 @@ private fun LabeledButton(
     val tint = if (on) MaterialTheme.colorScheme.primary else LocalCanvasColors.current.chromeContent
     Column(
         Modifier
-            .widthIn(min = 56.dp)
+            .widthIn(min = 46.dp)
             .height(54.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
@@ -529,7 +528,7 @@ private fun LabeledButton(
                 contentDescription = description
                 if (toggle || on) this.selected = on
             }
-            .padding(horizontal = 4.dp)
+            .padding(horizontal = 2.dp)
             .alpha(if (dim) 0.4f else 1f),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
