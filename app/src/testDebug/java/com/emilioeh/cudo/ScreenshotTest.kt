@@ -84,7 +84,7 @@ class ScreenshotTest {
     private val fakePhotos = object : PhotoSource {
         override val version = 0
         private val made = HashMap<String, ImageBitmap>()
-        override fun bitmap(src: String): ImageBitmap? = made.getOrPut(src) {
+        override fun bitmap(src: String, need: Int): ImageBitmap? = made.getOrPut(src) {
             if (src == "screen.png") phoneScreen() else landscape()
         }
 
@@ -386,6 +386,18 @@ class ScreenshotTest {
         compose.onNodeWithContentDescription("Style").performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Round corners").assertExists()
+    }
+    @Config(qualifiers = COVER) @Test fun itemsAtTheEdgesCover() {
+        // Each item reaches onto the screen only partly; all of them still have to show.
+        board(items = listOf(
+            Item("ph", ItemKind.Photo, -200f, 0f, 240f, 320f, src = "land.jpg"),
+            Item("nt", ItemKind.Sticky, 250f, -150f, 180f, 180f, text = "Half off the edge", rotation = 12f),
+            Item("fr", ItemKind.Frame, 30f, 520f, 300f, 300f, title = "Frame below"),
+            Item("ln", ItemKind.Line, 30f, 100f, 1400f, 0f, rotation = 30f, endHead = true),
+            Item("far", ItemKind.Sticky, 3000f, 3000f, 150f, 150f, text = "Far away"),
+        ))
+        compose.waitForIdle()
+        shot("47-items-at-the-edges-cover")
     }
     @Config(qualifiers = COVER) @Test fun frameExportPicture() {
         var painter: ItemPainter? = null

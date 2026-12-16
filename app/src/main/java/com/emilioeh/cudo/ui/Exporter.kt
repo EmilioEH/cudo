@@ -184,7 +184,7 @@ class ExportPhotos(private val dir: File?, private val fallback: PhotoSource?) :
     override val version = 0
     private val loaded = HashMap<String, ImageBitmap>()
 
-    override fun bitmap(src: String): ImageBitmap? = loaded[src] ?: fallback?.bitmap(src)
+    override fun bitmap(src: String, need: Int): ImageBitmap? = loaded[src] ?: fallback?.bitmap(src)
 
     /** Loads the photos the job shows. Slow, so call it off the main thread. */
     fun load(job: ExportJob, scale: Float) {

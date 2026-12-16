@@ -148,9 +148,79 @@ class BoardEditor(
         private set
 
     fun viewport(width: Float, height: Float, density: Float) {
+        val changed = width != this.width || height != this.height
         this.width = max(1f, width)
         this.height = max(1f, height)
         this.density = max(0.1f, density)
+        // Folding or unfolding while typing keeps the text you're typing in sight.
+        if (changed && editingId != null) keepTypingInView()
+    }
+
+    // ---- typing room
+
+    /** The top of the clear part of the board while typing, in pixels: below the top bar. */
+    private var clearTop = 0f
+    /** How far up from the bottom the keyboard and the Done button reach, in pixels. */
+    private var clearBelow = 0f
+    /** The view before typing moved it, to go back to when typing is done. */
+    private var viewBeforeTyping: Camera? = null
+    /** The view as typing last left it. If you moved the board since, it stays where you put it. */
+    private var viewFromTyping: Camera? = null
+
+    /**
+     * Tells the editor which part of the board stays clear while typing: [top] pixels from the top
+     * (the top bar) and [below] pixels from the bottom (the keyboard and the Done button). The
+     * screen calls this as the keyboard slides in and out, so the text moves with it.
+     */
+    fun typingRoom(top: Float, below: Float) {
+        if (top == clearTop && below == clearBelow) return
+        clearTop = max(0f, top)
+        clearBelow = max(0f, below)
+        if (editingId != null) keepTypingInView()
+    }
+
+    /**
+     * Moves the board just enough that the item being typed in sits in the clear part of the
+     * screen, between the top bar and the keyboard. Text grows downward, so a text too tall to fit
+     * shows its end, where you're typing; a note too tall to fit shows its middle.
+     */
+    private fun keepTypingInView() {
+        val item = editing ?: return
+        val b = item.bounds()
+        val margin = 12f * density
+        val roomTop = clearTop + margin
+        val roomBottom = height - clearBelow - margin
+        if (roomBottom - roomTop < 24f * density) return
+        val top = screenY(b[1])
+        val bottom = screenY(b[3])
+        val dy = when {
+            bottom - top > roomBottom - roomTop ->
+                if (item.kind == ItemKind.Text) roomBottom - bottom else (roomTop + roomBottom) / 2f - (top + bottom) / 2f
+            bottom > roomBottom -> roomBottom - bottom
+            top < roomTop -> roomTop - top
+            else -> 0f
+        }
+        val left = screenX(b[0])
+        val right = screenX(b[2])
+        val dx = when {
+            right - left > width - 2 * margin -> 0f
+            right > width - margin -> width - margin - right
+            left < margin -> margin - left
+            else -> 0f
+        }
+        if (abs(dx) < 0.5f && abs(dy) < 0.5f) return
+        val moved = cam.panBy(dx, dy, density)
+        camera.value = moved
+        viewFromTyping = moved
+    }
+
+    /** After typing, puts the board back where it was, unless you moved it yourself meanwhile. */
+    private fun restoreViewAfterTyping() {
+        val before = viewBeforeTyping
+        val after = viewFromTyping
+        viewBeforeTyping = null
+        viewFromTyping = null
+        if (before != null && after != null && cam == after) camera.value = before
     }
 
     val selected: Item? get() = selectedId?.let { id -> items.firstOrNull { it.id == id } }
@@ -713,12 +783,15 @@ class BoardEditor(
         pick(id)
         editingId = id
         placing = null
-        bringIntoTypingView(item)
+        viewBeforeTyping = cam
+        viewFromTyping = null
+        keepTypingInView()
     }
 
     fun setText(text: String) {
         val id = editingId ?: return
         items = routeLines(items.map { if (it.id == id) fitText(it.copy(text = text)) else it })
+        keepTypingInView()
     }
 
     fun finishEditing() {
@@ -726,17 +799,10 @@ class BoardEditor(
         editingId = null
         val before = editBefore ?: items
         editBefore = null
+        restoreViewAfterTyping()
         // Empty text goes away. An empty sticky stays: it's still a note to fill in later.
         val after = items.filterNot { it.id == id && it.kind == ItemKind.Text && it.text.isBlank() }
         commit(before, after)
-    }
-
-    /** Scrolls the board so the item being typed in sits in the top part, above the keyboard. */
-    private fun bringIntoTypingView(item: Item) {
-        val top = item.bounds()[1]
-        val sy = screenY(top)
-        val goal = height * 0.18f
-        if (sy > height * 0.35f || sy < 0f) camera.value = cam.panBy(0f, goal - sy, density)
     }
 
     // ---- cropping

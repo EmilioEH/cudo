@@ -37,6 +37,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -285,6 +288,7 @@ fun BoardScreen(
         else -> Tool.Select
     }
 
+    TypingRoom(editor)
     BoxWithConstraints(Modifier.fillMaxSize().background(LocalCanvasColors.current.background)) {
         val wide = maxWidth >= WIDE_LAYOUT
         val selected = editor.selected
@@ -459,6 +463,25 @@ private fun EditOverlay(editor: BoardEditor, painter: ItemPainter) {
         }
     }
 }
+
+/**
+ * Tells the editor how much of the board the top bar, the keyboard and the Done button cover, so
+ * the text you're typing stays in sight. Kept apart so only this redraws as the keyboard slides.
+ */
+@Composable
+private fun TypingRoom(editor: BoardEditor) {
+    val d = LocalDensity.current
+    val keyboard = WindowInsets.ime.getBottom(d)
+    val navigation = WindowInsets.navigationBars.getBottom(d)
+    val top = WindowInsets.safeDrawing.getTop(d) + with(d) { TYPING_TOP_ROOM.toPx() }
+    val below = maxOf(keyboard, navigation) + with(d) { TYPING_DONE_ROOM.toPx() }
+    SideEffect { editor.typingRoom(top, below) }
+}
+
+/** Room for the top bar above the text being typed. */
+private val TYPING_TOP_ROOM = 76.dp
+/** Room for the Done button above the keyboard. */
+private val TYPING_DONE_ROOM = 68.dp
 
 /** A Done button just above the keyboard while typing. */
 @Composable
