@@ -24,6 +24,8 @@ class BoardEditorTest {
     private fun editor(items: List<Item> = emptyList(), camera: Camera = Camera()) =
         BoardEditor(items, mutableStateOf(camera), lineHeight, newId = { "n${++ids}" }).apply {
             viewport(1000f, 2000f, 2f)
+            // Most tests here are about Select; the board itself opens in Move.
+            panMode = false
         }
 
     private fun BoardEditor.sx(wx: Float) = screenX(wx)
@@ -94,7 +96,8 @@ class BoardEditorTest {
     @Test fun moveModeDragsTheBoardOnEmptySpaceAndStillMovesItems() {
         val note = Item("a", ItemKind.Sticky, 0f, 0f, 100f, 100f)
         val e = editor(listOf(note))
-        assertFalse(e.panMode) // Select is the default
+        // Move is what a board opens in.
+        assertTrue(BoardEditor(emptyList(), mutableStateOf(Camera()), lineHeight).panMode)
         e.panMode = true
         e.dragStart(e.sx(500f), e.sy(500f))
         e.dragTo(e.sx(500f) + 200f, e.sy(500f), 200f, 0f)
