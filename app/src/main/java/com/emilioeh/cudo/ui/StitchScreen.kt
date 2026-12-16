@@ -73,6 +73,9 @@ private const val GUESS_RATIO = 2.1f
 /** The widest the column of screenshots gets, so they stay a comfortable size inside the Fold. */
 private val COLUMN_WIDTH = 460.dp
 
+/** Room beside each screenshot for its number and buttons. */
+private val SIDE_WIDTH = 112.dp
+
 /**
  * Stitching screenshots into one tall picture. Each screenshot shows in full, with the parts
  * trimmed away dimmed; dragging the bar at its top or bottom trims it. Preview shows them
@@ -131,7 +134,7 @@ fun StitchScreen(
                 BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 // Small enough that a screenshot and the start of the next fit on screen together,
                 // so the join between them can be trimmed without scrolling back and forth.
-                val column = minOf(COLUMN_WIDTH, maxWidth - 32.dp, maxHeight * 0.4f)
+                val column = minOf(COLUMN_WIDTH, maxWidth - 32.dp - SIDE_WIDTH, maxHeight * 0.4f)
                 LazyColumn(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
@@ -139,7 +142,7 @@ fun StitchScreen(
                     verticalArrangement = Arrangement.spacedBy(if (preview) 0.dp else 20.dp),
                 ) {
                     itemsIndexed(parts, key = { i, p -> "$i:${p.src}" }) { i, part ->
-                        Box(Modifier.width(column)) {
+                        Box(Modifier.width(if (preview) column else column + SIDE_WIDTH)) {
                             if (preview) {
                                 JoinedPart(part, photos)
                             } else {
@@ -209,8 +212,8 @@ private fun TrimPart(
     onMove: (Int) -> Unit,
     onRemove: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth()) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+    Row(Modifier.fillMaxWidth()) {
+        BoxWithConstraints(Modifier.weight(1f)) {
             val density = LocalDensity.current
             val widthPx = with(density) { maxWidth.toPx() }
             val (image, ratio) = picture(part.src, photos, widthPx)
@@ -269,15 +272,12 @@ private fun TrimPart(
                     },
             )
         }
-        Row(
-            Modifier.fillMaxWidth().padding(top = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Column(Modifier.width(SIDE_WIDTH).padding(start = 8.dp)) {
             Text(
                 "Screenshot ${index + 1} of $count",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f).padding(start = 4.dp),
+                modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp),
             )
             SmallAction(Icons.Filled.KeyboardArrowUp, "Up", "Move screenshot ${index + 1} up", enabled = index > 0) { onMove(-1) }
             SmallAction(Icons.Filled.KeyboardArrowDown, "Down", "Move screenshot ${index + 1} down", enabled = index < count - 1) { onMove(1) }
@@ -309,7 +309,12 @@ private fun TrimBar(label: String, modifier: Modifier) {
 
 @Composable
 private fun SmallAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, description: String, enabled: Boolean, onClick: () -> Unit) {
-    TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.semantics { contentDescription = description }) {
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        contentPadding = PaddingValues(horizontal = 8.dp),
+        modifier = Modifier.semantics { contentDescription = description },
+    ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(2.dp))
         Text(label)
