@@ -128,6 +128,8 @@ fun CollageScreen(
                 }
                 BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                     val wide = maxWidth > maxHeight * 1.1f
+                    val side = minOf(360.dp, maxWidth * 0.45f)
+                    val below = minOf(300.dp, maxHeight * 0.48f)
                     val preview = @Composable { modifier: Modifier ->
                         Box(modifier.padding(16.dp), contentAlignment = Alignment.Center) {
                             CollagePreview(
@@ -156,12 +158,12 @@ fun CollageScreen(
                     if (wide) {
                         Row(Modifier.fillMaxSize()) {
                             preview(Modifier.weight(1f).fillMaxHeight())
-                            controls(Modifier.width(minOf(360.dp, maxWidth * 0.45f)).fillMaxHeight())
+                            controls(Modifier.width(side).fillMaxHeight())
                         }
                     } else {
                         Column(Modifier.fillMaxSize()) {
                             preview(Modifier.fillMaxWidth().weight(1f))
-                            controls(Modifier.fillMaxWidth().height(minOf(300.dp, maxHeight * 0.48f)))
+                            controls(Modifier.fillMaxWidth().height(below))
                         }
                     }
                 }
