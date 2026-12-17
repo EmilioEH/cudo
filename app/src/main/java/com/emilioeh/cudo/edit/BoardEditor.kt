@@ -18,6 +18,7 @@ import com.emilioeh.cudo.model.Palette
 import com.emilioeh.cudo.model.Route
 import com.emilioeh.cudo.model.Shape
 import com.emilioeh.cudo.model.StitchMath
+import com.emilioeh.cudo.model.Collage
 import com.emilioeh.cudo.model.StitchPart
 import com.emilioeh.cudo.model.itemsBounds
 import com.emilioeh.cudo.model.routeLines
@@ -73,6 +74,17 @@ data class StitchAsk(
     val replacing: List<String> = emptyList(),
     /** Side by side instead of one under the next. */
     val across: Boolean = false,
+    val editing: String? = null,
+)
+
+/**
+ * A collage to open. [fromPhone] means pick photos from the phone first. [replacing] are photos
+ * on the board the collage takes the place of; [editing] is a collage photo being changed.
+ */
+data class CollageAsk(
+    val collage: Collage,
+    val fromPhone: Boolean = false,
+    val replacing: List<String> = emptyList(),
     val editing: String? = null,
 )
 
@@ -135,6 +147,9 @@ class BoardEditor(
 
     /** A stitch waiting to be opened by the screen, or null. The screen clears it. */
     var stitchAsk by mutableStateOf<StitchAsk?>(null)
+
+    /** A collage waiting to be opened by the screen, or null. The screen clears it. */
+    var collageAsk by mutableStateOf<CollageAsk?>(null)
 
     /** The screen size a tap with the frame tool makes. */
     var frameDevice by mutableStateOf(Device.FoldCover)
@@ -1015,6 +1030,81 @@ class BoardEditor(
             src = photo.src,
             stitch = parts,
             stitchAcross = across,
+        )
+        val gone = replaced.map { it.id }.toSet()
+        change { list ->
+            val at = list.indexOfFirst { it.id in gone }
+            val kept = list.filterNot { it.id in gone }
+            if (at < 0) kept + made else kept.toMutableList().apply { add(at.coerceAtMost(size), made) }
+        }
+        pick(made.id)
+        return made
+    }
+
+    // ---- collages
+
+    /** Asks the screen to pick photos from the phone for a collage. */
+    fun collageFromPhone() {
+        if (editingId != null) finishEditing()
+        if (croppingId != null) cancelCrop()
+        placing = null
+        collageAsk = CollageAsk(Collage(), fromPhone = true)
+    }
+
+    /** Whether the picked items can make a collage: two or more photos, none of them locked. */
+    val canCollagePicked: Boolean get() = canStitchPicked
+
+    /** Opens the collage screen with the picked photos, in reading order on the board. */
+    fun collagePicked() {
+        if (!canCollagePicked) return
+        // Rows first, then left to right; photos whose tops are within half the shortest photo share a row.
+        val row = max(1f, picked.minOf { it.h } / 2)
+        val ordered = picked.sortedWith(compareBy<Item>({ Math.round((it.y - it.h / 2) / row) }, { it.x - it.w / 2 }))
+        collageAsk = CollageAsk(Collage.of(ordered.map { it.src }), replacing = ordered.map { it.id })
+    }
+
+    /** Opens the collage screen to change the selected collage. */
+    fun editCollage() {
+        val item = selected ?: return
+        val collage = item.collage ?: return
+        if (item.locked) return
+        collageAsk = CollageAsk(collage, editing = item.id)
+    }
+
+    /**
+     * Puts a finished collage on the board, as one undo step. Changing a collage keeps the photo's
+     * place and width. Making one from photos on the board puts it where the first one was and
+     * takes them off. A new one goes in the middle of the screen.
+     */
+    fun finishCollage(photo: NewPhoto, ask: CollageAsk, collage: Collage): Item? {
+        if (photo.width <= 0 || photo.height <= 0) return null
+        val aspect = photo.height.toFloat() / photo.width
+        val editing = ask.editing?.let { id -> items.firstOrNull { it.id == id } }
+        if (editing != null) {
+            val top = editing.y - editing.h / 2
+            val h = editing.w * aspect
+            val changed = editing.copy(src = photo.src, collage = collage, crop = Crop.FULL, h = h, y = top + h / 2)
+            updateItem(editing.id) { changed }
+            pick(editing.id)
+            return changed
+        }
+        val replaced = items.filter { it.id in ask.replacing }
+        // The first photo in reading order, which the collage takes the place of.
+        val first = ask.replacing.firstNotNullOfOrNull { id -> replaced.firstOrNull { it.id == id } }
+        val w = Defaults.COLLAGE_WIDTH
+        val h = w * aspect
+        val x = first?.let { it.x - it.w / 2 + w / 2 } ?: cam.centerX
+        val y = first?.let { it.y - it.h / 2 + h / 2 } ?: cam.centerY
+        val made = Item(
+            id = newId(),
+            kind = ItemKind.Photo,
+            x = x,
+            y = y,
+            w = w,
+            h = h,
+            color = Palette.defaultFor(ItemKind.Photo),
+            src = photo.src,
+            collage = collage,
         )
         val gone = replaced.map { it.id }.toSet()
         change { list ->
