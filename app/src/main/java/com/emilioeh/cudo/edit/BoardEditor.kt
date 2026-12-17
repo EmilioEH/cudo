@@ -1089,7 +1089,8 @@ class BoardEditor(
             return changed
         }
         val replaced = items.filter { it.id in ask.replacing }
-        val first = replaced.minByOrNull { it.y - it.h / 2 }
+        // The first photo in reading order, which the collage takes the place of.
+        val first = ask.replacing.firstNotNullOfOrNull { id -> replaced.firstOrNull { it.id == id } }
         val w = Defaults.COLLAGE_WIDTH
         val h = w * aspect
         val x = first?.let { it.x - it.w / 2 + w / 2 } ?: cam.centerX

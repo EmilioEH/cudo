@@ -534,7 +534,7 @@ class ScreenshotTest {
         board()
         compose.onNodeWithContentDescription("More tools").performScrollTo().performClick()
         compose.onNodeWithText("Stitch screenshots").assertExists()
-        compose.onNodeWithText("Comes in the next test build").assertExists()
+        compose.onNodeWithText("Lay out photos in a grid").assertExists()
     }
 
     @Config(qualifiers = COVER) @Test fun frameExportPicture() {
@@ -632,7 +632,8 @@ class ScreenshotTest {
         board(items = listOf(
             Item("co", ItemKind.Photo, 0f, 0f, 320f, 320f, src = "land.jpg", collage = collageStart),
         ), selected = "co")
-        compose.onNodeWithText("Edit collage").assertExists()
+        compose.onNodeWithContentDescription("Edit collage").assertExists()
+        compose.onNodeWithContentDescription("Export collage").assertExists()
         shot("68-collage-selected-cover")
     }
 }

@@ -1208,7 +1208,7 @@ private fun SelectionControls(
                     LabeledButton(ToolIcons.Crop, "Crop", editor::startCrop, description = "Crop photo")
                     if (item.isStitch) LabeledButton(ToolIcons.Stitch, "Edit stitch", editor::editStitch)
                     if (item.isCollage) LabeledButton(ToolIcons.Collage, "Edit collage", editor::editCollage)
-                    LabeledButton(ToolIcons.Export, "Export", { editor.exportTarget = item.id }, description = if (item.isStitch) "Export stitch" else "Export photo")
+                    LabeledButton(ToolIcons.Export, "Export", { editor.exportTarget = item.id }, description = when { item.isStitch -> "Export stitch"; item.isCollage -> "Export collage"; else -> "Export photo" })
                 } else if (item.kind == ItemKind.Frame) {
                     var naming by remember { mutableStateOf(false) }
                     LabeledButton(Icons.Filled.Edit, "Name", { naming = true }, description = "Name frame")
@@ -1597,6 +1597,7 @@ private fun ExportDialog(
             Text(
                 when {
                     photo?.isStitch == true -> "Export stitch"
+                    photo?.isCollage == true -> "Export collage"
                     photo != null -> "Export photo"
                     frame != null -> "Export frame"
                     else -> "Export board"
