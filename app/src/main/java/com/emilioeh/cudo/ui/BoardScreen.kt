@@ -110,6 +110,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.emilioeh.cudo.edit.Align
 import com.emilioeh.cudo.edit.BoardEditor
 import com.emilioeh.cudo.data.Stitcher
+import com.emilioeh.cudo.data.Collager
+import com.emilioeh.cudo.model.Collage
+import com.emilioeh.cudo.model.CollageCell
+import com.emilioeh.cudo.model.CollageLayout
 import com.emilioeh.cudo.model.StitchPart
 import com.emilioeh.cudo.model.Board
 import com.emilioeh.cudo.model.Camera
@@ -288,6 +292,98 @@ fun BoardScreen(
         }
     }
 
+    // Collages: the screen opens when the editor asks, after picking photos if it needs them.
+    var collage by remember { mutableStateOf<Collage?>(null) }
+    var collaging by remember { mutableStateOf(false) }
+    var collageAdding by remember { mutableStateOf(0) }
+    var replacingCell by remember { mutableStateOf<Int?>(null) }
+    fun closeCollage() {
+        editor.collageAsk = null
+        collage = null
+        replacingCell = null
+    }
+    val collagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS)) { uris ->
+        val dir = photosDir
+        if (dir == null || uris.isEmpty()) {
+            if (collage == null) closeCollage()
+        } else {
+            if (collage == null) collage = Collage()
+            collageAdding = uris.size
+            scope.launch {
+                val added = withContext(Dispatchers.IO) { uris.mapNotNull { importer.import(it, dir) } }
+                collageAdding = 0
+                val was = collage ?: Collage()
+                val cells = was.cells + added.map { CollageCell(it.src) }
+                // A layout that no longer fits everyone moves up to one that does.
+                val now = when {
+                    was.cells.isEmpty() -> Collage.of(cells.map { it.src })
+                    cells.size > was.layoutKind.count && was.cells.size == was.layoutKind.count ->
+                        was.copy(cells = cells, layout = CollageLayout.forCount(cells.size).name)
+                    else -> was.copy(cells = cells)
+                }
+                collage = now
+                when (val failed = uris.size - added.size) {
+                    0 -> Unit
+                    1 -> tell(if (uris.size == 1) "That photo couldn't be added." else "One photo couldn't be added.")
+                    else -> tell("$failed photos couldn't be added.")
+                }
+                if (now.cells.isEmpty()) closeCollage()
+            }
+        }
+    }
+    val replacePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val dir = photosDir
+        val at = replacingCell
+        replacingCell = null
+        if (dir != null && uri != null && at != null) {
+            scope.launch {
+                val added = withContext(Dispatchers.IO) { importer.import(uri, dir) }
+                val was = collage ?: return@launch
+                if (added == null) {
+                    tell("That photo couldn't be added.")
+                } else if (at < was.cells.size) {
+                    collage = was.copy(cells = was.cells.toMutableList().also { it[at] = CollageCell(added.src) })
+                }
+            }
+        }
+    }
+    val pickCollagePhotos = { collagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    LaunchedEffect(editor.collageAsk) {
+        val ask = editor.collageAsk
+        if (ask != null && collage == null) {
+            when {
+                !ask.fromPhone -> collage = ask.collage
+                photosDir == null -> {
+                    tell("Photos can't be added here.")
+                    closeCollage()
+                }
+                else -> pickCollagePhotos()
+            }
+        }
+    }
+    fun finishCollage() {
+        val ask = editor.collageAsk ?: return
+        val made = collage ?: return
+        val dir = photosDir
+        if (dir == null) {
+            tell("Collages can't be made here.")
+            return
+        }
+        // Only the photos that show are kept with it.
+        val kept = made.copy(cells = made.shown)
+        collaging = true
+        scope.launch {
+            val photo = withContext(Dispatchers.IO) { Collager.make(dir, kept) }
+            collaging = false
+            if (photo == null) {
+                tell("That collage couldn't be made.")
+            } else {
+                editor.finishCollage(photo, ask, kept)
+                closeCollage()
+            }
+        }
+    }
+
     fun flushAll() {
         cameraSaver.flush(camera.value, saveCamera)
         itemsSaver.flush(editor.items, saveItems)
@@ -326,6 +422,7 @@ fun BoardScreen(
     }
     BackHandler { if (!editor.back()) leave() }
     BackHandler(enabled = editor.stitchAsk != null && stitchParts != null) { if (!stitching) closeStitch() }
+    BackHandler(enabled = editor.collageAsk != null && collage != null) { if (!collaging) closeCollage() }
 
     val onTool: (Tool) -> Unit = { tool ->
         when {
@@ -478,6 +575,26 @@ fun BoardScreen(
                     stitchAcross = across
                     stitchParts = parts.map { it.untrimmed() }
                 },
+            )
+        }
+        val collageAsk = editor.collageAsk
+        val shown = collage
+        if (collageAsk != null && shown != null) {
+            CollageScreen(
+                collage = shown,
+                photos = photoSource ?: library,
+                onChange = { collage = it },
+                onCancel = { closeCollage() },
+                onDone = { finishCollage() },
+                onAdd = if (photosDir != null) pickCollagePhotos else null,
+                onReplace = if (photosDir != null) { at ->
+                    replacingCell = at
+                    replacePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                } else null,
+                working = collaging,
+                adding = collageAdding,
+                snackbar = snackbar,
+                editing = collageAsk.editing != null,
             )
         }
     }
@@ -898,7 +1015,10 @@ private fun MoreToolButton(editor: BoardEditor) {
                 open = false
                 editor.stitchFromPhone()
             }
-            MenuRow(ToolIcons.Collage, "Collage", enabled = false, note = "Comes in the next test build") {}
+            PointerRow(ToolIcons.Collage, "Collage", "Lay out photos in a grid", chosen = false) {
+                open = false
+                editor.collageFromPhone()
+            }
         }
     }
 }
@@ -1087,6 +1207,7 @@ private fun SelectionControls(
                 } else if (item.kind == ItemKind.Photo) {
                     LabeledButton(ToolIcons.Crop, "Crop", editor::startCrop, description = "Crop photo")
                     if (item.isStitch) LabeledButton(ToolIcons.Stitch, "Edit stitch", editor::editStitch)
+                    if (item.isCollage) LabeledButton(ToolIcons.Collage, "Edit collage", editor::editCollage)
                     LabeledButton(ToolIcons.Export, "Export", { editor.exportTarget = item.id }, description = if (item.isStitch) "Export stitch" else "Export photo")
                 } else if (item.kind == ItemKind.Frame) {
                     var naming by remember { mutableStateOf(false) }
@@ -1221,6 +1342,7 @@ private fun GroupControls(editor: BoardEditor, picked: List<Item>, modifier: Mod
             modifier = Modifier.padding(horizontal = 8.dp),
         )
         if (editor.canStitchPicked) LabeledButton(ToolIcons.Stitch, "Stitch", editor::stitchPicked, description = "Stitch picked photos")
+        if (editor.canCollagePicked) LabeledButton(ToolIcons.Collage, "Collage", editor::collagePicked, description = "Make a collage of picked photos")
         if (editor.canGroup) LabeledButton(ToolIcons.Group, "Group", editor::group, description = "Group picked items")
         if (editor.canUngroup) LabeledButton(ToolIcons.Ungroup, "Ungroup", editor::ungroup, description = "Ungroup picked items")
         AlignButton(editor, picked.size)

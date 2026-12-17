@@ -158,9 +158,12 @@ data class Item(
     val stitch: List<StitchPart> = emptyList(),
     /** Whether the stitch runs across, side by side, instead of down. */
     val stitchAcross: Boolean = false,
+    /** Photos made as a collage: its photos and layout, so it can be changed later. */
+    val collage: Collage? = null,
 ) {
     val isLine get() = kind == ItemKind.Line
     val isStitch get() = kind == ItemKind.Photo && stitch.isNotEmpty()
+    val isCollage get() = kind == ItemKind.Photo && collage != null
 
     /** The inside color as ARGB, or [Look.NONE]. */
     val fillColor: Long
@@ -568,6 +571,8 @@ object Defaults {
     const val PHOTO_GAP = 24f
     /** How wide a new stitch is on the board: about a phone screen. */
     const val STITCH_WIDTH = 200f
+    /** How wide a new collage is on the board. */
+    const val COLLAGE_WIDTH = 320f
     /** How tall a new stitch across starts on the board. */
     const val STITCH_HEIGHT = 400f
     const val FRAME_BORDER = 1.5f

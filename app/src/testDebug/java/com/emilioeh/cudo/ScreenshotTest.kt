@@ -588,4 +588,50 @@ class ScreenshotTest {
         compose.onNodeWithText("Group of 2").assertExists()
         shot("63-group-made-cover")
     }
+
+    private val collageStart = com.emilioeh.cudo.model.Collage.of(listOf("land.jpg", "screen.png", "chat1.png", "land2.jpg"))
+
+    private fun collageScreen(start: com.emilioeh.cudo.model.Collage = collageStart, dark: Boolean = false) = compose.setContent {
+        CudoTheme(dark = dark) {
+            var c by remember { mutableStateOf(start) }
+            com.emilioeh.cudo.ui.CollageScreen(c, fakePhotos, { c = it }, {}, {}, onAdd = {}, onReplace = {}, working = false)
+        }
+    }
+
+    /** Four photos open in a grid, with the layouts, shape, spacing and background to change. */
+    @Config(qualifiers = COVER) @Test fun collageCover() {
+        collageScreen()
+        compose.onNodeWithContentDescription("Collage preview").assertExists()
+        compose.onNodeWithText("Drag a photo to move it, pinch to zoom. Tap one to swap or replace it.").assertExists()
+        shot("64-collage-cover")
+    }
+
+    /** Tapping a photo picks it; another layout, round corners and a dark background. */
+    @Config(qualifiers = INNER) @Test fun collageInner() {
+        collageScreen(collageStart.copy(layout = "FourBigTop", corner = 0.05f, gap = 0.03f, background = 0xFF2B2F36))
+        compose.onNodeWithContentDescription("Collage preview").performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.5f, height * 0.3f)) }
+        compose.onNodeWithText("Earlier").assertExists()
+        compose.onNodeWithText("Replace").assertExists()
+        shot("65-collage-picked-inner")
+    }
+
+    /** A layout with more spaces than photos shows where to add one. */
+    @Config(qualifiers = COVER) @Test fun collageEmptyCellCover() {
+        collageScreen(collageStart.copy(layout = "SixTall", shape = com.emilioeh.cudo.model.CollageShape.Portrait))
+        shot("66-collage-six-cover")
+    }
+
+    /** Picked photos offer Collage; a collage on the board offers Edit collage. */
+    @Config(qualifiers = COVER) @Test fun collageOnBoardCover() {
+        board(items = photos, picked = photos.filter { it.kind == ItemKind.Photo }.map { it.id })
+        compose.onNodeWithContentDescription("Make a collage of picked photos").assertExists()
+        shot("67-collage-button-cover")
+    }
+    @Config(qualifiers = COVER) @Test fun collageSelectedCover() {
+        board(items = listOf(
+            Item("co", ItemKind.Photo, 0f, 0f, 320f, 320f, src = "land.jpg", collage = collageStart),
+        ), selected = "co")
+        compose.onNodeWithText("Edit collage").assertExists()
+        shot("68-collage-selected-cover")
+    }
 }

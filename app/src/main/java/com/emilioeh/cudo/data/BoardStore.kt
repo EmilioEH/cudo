@@ -60,8 +60,10 @@ class BoardStore(
     @Synchronized
     fun cleanPhotos(id: String) {
         val board = load(id) ?: return
-        // A stitched photo also keeps the screenshots it was made from, so it can be changed later.
-        val used = board.items.flatMap { item -> listOf(item.src) + item.stitch.map { it.src } }
+        // A stitched photo or a collage also keeps the screenshots it was made from, so it can be changed later.
+        val used = board.items.flatMap { item ->
+            listOf(item.src) + item.stitch.map { it.src } + item.collage?.cells.orEmpty().map { it.src }
+        }
             .filter { it.isNotEmpty() }
             .map { it.substringBefore('.') }
             .toSet()
