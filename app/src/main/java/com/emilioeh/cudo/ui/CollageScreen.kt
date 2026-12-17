@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -301,6 +303,7 @@ private fun CollagePreview(
 }
 
 /** The collage's settings, and what to do with the picked photo. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CollageControls(
     collage: Collage,
@@ -323,6 +326,7 @@ private fun CollageControls(
                 picked != null -> "Drag to move this photo in its space, pinch to zoom."
                 left == 1 -> "This layout fits ${collage.layoutKind.count}, so 1 photo is left out."
                 left > 1 -> "This layout fits ${collage.layoutKind.count}, so $left photos are left out."
+                left < 0 && onAdd != null -> "Tap a + to add a photo. Drag a photo to move it, pinch to zoom."
                 else -> "Drag a photo to move it, pinch to zoom. Tap one to swap or replace it."
             },
             style = MaterialTheme.typography.bodySmall,
@@ -331,7 +335,7 @@ private fun CollageControls(
         )
         if (picked != null) {
             Section("Picked photo")
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 fun swap(to: Int) {
                     val cells = collage.cells.toMutableList()
                     val a = cells[picked]
