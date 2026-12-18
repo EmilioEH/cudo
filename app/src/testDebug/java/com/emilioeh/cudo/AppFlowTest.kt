@@ -47,7 +47,8 @@ class AppFlowTest {
 
         // The new board opens straight away.
         compose.waitUntilAtLeastOneExists(hasContentDescription("Back to boards"), 5_000)
-        compose.onNodeWithText("Board 1").assertExistsCompat()
+        // The cover screen keeps the board's name off the top bar to leave room.
+        compose.onNodeWithContentDescription("Open tools").assertExistsCompat()
         compose.onNodeWithContentDescription("Back to boards").performClick()
 
         compose.waitUntilAtLeastOneExists(hasText("1 board"), 5_000)
@@ -61,13 +62,19 @@ class AppFlowTest {
         compose.waitUntilAtLeastOneExists(hasText("Board 1"), 5_000)
         compose.onNodeWithText("Board 1").performClick()
 
+        // Notes are in the corner menu: + opens it, then Add, then Note.
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Open tools"), 5_000)
+        compose.onNodeWithContentDescription("Open tools").performClick()
+        compose.onNodeWithContentDescription("Add items").performClick()
         compose.waitUntilAtLeastOneExists(hasContentDescription("Sticky note"), 5_000)
         compose.onNodeWithContentDescription("Sticky note").performClick()
         compose.waitUntilAtLeastOneExists(hasTestTag("typing"), 5_000)
         compose.onNodeWithTag("typing").performTextInput("Hello")
         compose.onNodeWithText("Done").performClick()
 
-        // The sticky is selected now, with its colors and actions at the bottom.
+        // The sticky is picked now; the corner button opens what you can do with it.
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Item actions"), 5_000)
+        compose.onNodeWithContentDescription("Item actions").performClick()
         compose.waitUntilAtLeastOneExists(hasContentDescription("Duplicate"), 5_000)
         compose.onNodeWithContentDescription("Undo").assertIsEnabled()
         compose.onNodeWithContentDescription("Back to boards").performClick()

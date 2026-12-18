@@ -1,0 +1,102 @@
+package com.emilioeh.cudo.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.emilioeh.cudo.edit.BoardEditor
+import com.emilioeh.cudo.model.ItemKind
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * A small map of the whole board with a box for what's on screen. Tap or drag on it to move the
+ * view there.
+ */
+@Composable
+fun MiniMap(editor: BoardEditor, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val colors = LocalCanvasColors.current
+    // Read the camera so the map follows the view.
+    editor.camera.value
+    val items = editor.items
+    val view = editor.viewBounds()
+    val board = editor.extent()
+    // The map shows the board and the view together, with a little room around them.
+    val l0 = min(board?.get(0) ?: view[0], view[0])
+    val t0 = min(board?.get(1) ?: view[1], view[1])
+    val r0 = max(board?.get(2) ?: view[2], view[2])
+    val b0 = max(board?.get(3) ?: view[3], view[3])
+    val pad = max(r0 - l0, b0 - t0) * 0.06f
+    val l = l0 - pad
+    val t = t0 - pad
+    val w = (r0 - l0) + pad * 2
+    val h = (b0 - t0) + pad * 2
+
+    Chrome(modifier, shape = RoundedCornerShape(14.dp)) {
+        Box(Modifier.size(width = 150.dp, height = 104.dp)) {
+            Canvas(
+                Modifier
+                    .size(width = 150.dp, height = 104.dp)
+                    .semantics { contentDescription = "Mini map. Tap to move the view there" }
+                    .pointerInput(l, t, w, h) {
+                        fun go(at: Offset) {
+                            val s = min(size.width / w, size.height / h)
+                            val ox = (size.width - w * s) / 2f
+                            val oy = (size.height - h * s) / 2f
+                            editor.lookAt(l + (at.x - ox) / s, t + (at.y - oy) / s)
+                        }
+                        detectTapGestures { go(it) }
+                    }
+                    .pointerInput(l, t, w, h) {
+                        detectDragGestures { change, _ ->
+                            val s = min(size.width / w, size.height / h)
+                            val ox = (size.width - w * s) / 2f
+                            val oy = (size.height - h * s) / 2f
+                            editor.lookAt(l + (change.position.x - ox) / s, t + (change.position.y - oy) / s)
+                        }
+                    },
+            ) {
+                if (w <= 0f || h <= 0f) return@Canvas
+                val s = min(size.width / w, size.height / h)
+                val ox = (size.width - w * s) / 2f
+                val oy = (size.height - h * s) / 2f
+                fun x(v: Float) = ox + (v - l) * s
+                fun y(v: Float) = oy + (v - t) * s
+                for (item in items) {
+                    val bb = item.bounds()
+                    val color = when (item.kind) {
+                        ItemKind.Frame -> scheme.outline
+                        ItemKind.Photo -> scheme.secondary
+                        else -> scheme.primary.copy(alpha = 0.55f)
+                    }
+                    val topLeft = Offset(x(bb[0]), y(bb[1]))
+                    val box = Size(max(2f, (bb[2] - bb[0]) * s), max(2f, (bb[3] - bb[1]) * s))
+                    if (item.kind == ItemKind.Frame) {
+                        drawRect(color, topLeft, box, style = Stroke(1.dp.toPx()))
+                    } else {
+                        drawRect(color, topLeft, box)
+                    }
+                }
+                drawRect(
+                    colors.chromeContent,
+                    Offset(x(view[0]), y(view[1])),
+                    Size((view[2] - view[0]) * s, (view[3] - view[1]) * s),
+                    style = Stroke(1.5.dp.toPx()),
+                )
+            }
+        }
+    }
+}
