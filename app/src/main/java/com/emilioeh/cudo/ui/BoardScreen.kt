@@ -1131,7 +1131,8 @@ private fun ExportDialog(
     val frameCount = remember(target) { if (isBoard) editor.items.count { it.kind == ItemKind.Frame } else 0 }
     val context = LocalContext.current
     val measurer = rememberTextMeasurer(cacheSize = 16)
-    val painter = remember(measurer) { ItemPainter(measurer) }
+    val painter = remember(measurer, Fonts.generation) { ItemPainter(measurer) }
+    val exportFonts = androidx.compose.ui.platform.LocalFontFamilyResolver.current
     var format by remember { mutableStateOf(ExportFormat.PNG) }
     // A board with frames comes out as a page for each frame unless asked for one page.
     var perFrame by remember { mutableStateOf(true) }
@@ -1143,6 +1144,8 @@ private fun ExportDialog(
     fun run(share: Boolean) {
         busy = true
         scope.launch {
+            // Make sure any downloaded fonts are on the phone before drawing the export.
+            Fonts.loadAll(editor.items.mapNotNull { it.fontName.ifEmpty { null } }.toSet(), exportFonts)
             val source = ExportPhotos(photosDir, photos)
             painter.photos = source
             val (saved, shareIntent) = withContext(Dispatchers.IO) {
