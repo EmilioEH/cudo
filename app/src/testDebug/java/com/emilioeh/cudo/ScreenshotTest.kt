@@ -237,8 +237,11 @@ class ScreenshotTest {
     /** Opens the corner menu with nothing picked. */
     private fun tools() = tap("Open tools")
 
-    /** Opens the corner menu for what's picked. */
-    private fun actions() = tap("Item actions")
+    /** Makes sure the corner menu shows what's picked; it opens by itself when something is picked. */
+    private fun actions() {
+        compose.waitForIdle()
+        if (compose.onAllNodesWithContentDescription("Item actions").fetchSemanticsNodes().isNotEmpty()) tap("Item actions")
+    }
 
     @Config(qualifiers = COVER) @Test fun boardsCover() {
         list(boards.mapIndexed { i, b -> if (i == 0) b.copy(items = notes) else b })
@@ -855,13 +858,35 @@ class ScreenshotTest {
         shot("86-arc-more-cover")
     }
 
-    /** Duplicate from the corner menu adds a copy and folds the menu back to the + button. */
-    @Config(qualifiers = COVER) @Test fun arcDuplicateCloses() {
+    /** Duplicate picks the copy, and the corner menu shows what you can do with the copy. */
+    @Config(qualifiers = COVER) @Test fun arcDuplicateShowsTheCopy() {
         board(items = notes, selected = "s1")
         actions()
         tap("Duplicate")
-        compose.onNodeWithContentDescription("Delete").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Item actions").assertExists()
+        compose.onNodeWithContentDescription("Delete").assertExists()
+    }
+
+    /** Picking something opens the corner menu by itself; tapping empty board folds it back. */
+    @Config(qualifiers = COVER) @Test fun arcOpensOnPickCover() {
+        board(items = notes, selected = "s1")
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Duplicate").assertExists()
+        compose.onNodeWithContentDescription("Close menu").assertExists()
+        shot("99-arc-opens-on-pick-cover")
+        compose.onNodeWithContentDescription("Board").performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(width * 0.85f, height * 0.25f))
+        }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Duplicate").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Open tools").assertExists()
+        shot("100-arc-folds-on-empty-tap-cover")
+    }
+
+    @Config(qualifiers = INNER) @Test fun arcOpensOnPickInner() {
+        board(items = notes, selected = "s1")
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Duplicate").assertExists()
+        shot("101-arc-opens-on-pick-inner")
     }
 
     /** The menu can move to the bottom left. */
@@ -930,8 +955,8 @@ class ScreenshotTest {
         captureScreenRoboImage("$OUT/94-icon-search-cover.png")
         compose.onAllNodesWithContentDescription("Icon: arrow forward").onFirst().performClick()
         compose.waitForIdle()
-        // The icon lands on the board, picked.
-        compose.onNodeWithContentDescription("Item actions").assertExists()
+        // The icon lands on the board, picked, with its actions open.
+        compose.onNodeWithContentDescription("Duplicate").assertExists()
         shot("95-icon-added-cover")
     }
     @Config(qualifiers = INNER) @Test fun fontPickerInner() {

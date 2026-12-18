@@ -72,9 +72,7 @@ class AppFlowTest {
         compose.onNodeWithTag("typing").performTextInput("Hello")
         compose.onNodeWithText("Done").performClick()
 
-        // The sticky is picked now; the corner button opens what you can do with it.
-        compose.waitUntilAtLeastOneExists(hasContentDescription("Item actions"), 5_000)
-        compose.onNodeWithContentDescription("Item actions").performClick()
+        // The sticky is picked now; the corner menu opens by itself to what you can do with it.
         compose.waitUntilAtLeastOneExists(hasContentDescription("Duplicate"), 5_000)
         compose.onNodeWithContentDescription("Undo").assertIsEnabled()
         compose.onNodeWithContentDescription("Back to boards").performClick()

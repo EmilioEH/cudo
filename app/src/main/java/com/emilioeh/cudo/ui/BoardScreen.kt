@@ -437,12 +437,10 @@ fun BoardScreen(
     var layersOpen by remember { mutableStateOf(false) }
     var namingFrame by remember { mutableStateOf(false) }
     val hasPick = editor.selectedIds.isNotEmpty()
-    // Picking something while the menu is open swaps it to the actions for that item; letting go
-    // of everything closes it.
-    LaunchedEffect(hasPick) {
-        if (arc.open) {
-            if (hasPick) arc.ring = Ring.Act else arc.close()
-        }
+    // Picking something opens the menu by itself to what you can do with it; letting go of
+    // everything, like tapping empty board, folds it back.
+    LaunchedEffect(editor.selectedIds) {
+        if (editor.selectedIds.isNotEmpty()) arc.openAt(Ring.Act) else if (arc.open) arc.close()
     }
     BackHandler(enabled = layersOpen) { layersOpen = false }
     BackHandler(enabled = arc.open) { arc.back() }
