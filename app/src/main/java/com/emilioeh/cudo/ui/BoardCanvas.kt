@@ -102,51 +102,61 @@ fun BoardCanvas(editor: BoardEditor, painter: ItemPainter, modifier: Modifier = 
             }
             .semantics { contentDescription = "Board" },
     ) {
-        val cam = editor.camera.value
-        drawRect(colors.background)
-        drawDots(cam, colors.dot, density)
-        painter.photos?.version // draws again when a picture finishes loading
-        val crop = editor.cropView()
-        with(painter) {
-            drawBoard(editor.items, cam, density, hideTextOf = editor.editingId, crop = crop, croppingId = editor.croppingId)
+        drawScene(editor, painter, colors.background, colors.dot)
+        editor.loupe?.let { (fx, fy) ->
+            val finger = Offset(fx, fy)
+            val center = Loupe.place(fx, fy, size.width, size.height, density, top = Loupe.TOP_ROOM_DP * density)
+            drawLoupe(finger, center, colors.background) { drawScene(editor, painter, colors.background, colors.dot) }
         }
-        if (crop != null) {
-            val corners = crop.second.corners().map { (x, y) -> editor.screenX(x) to editor.screenY(y) }
-            drawCropFrame(corners, editor.cropHandles().map { it.first })
-        } else {
-            val picked = editor.picked
-            val handles = editor.handles()
-            // A group shows one box around it, not an outline per item.
-            val grouped = editor.pickedGroup != null
-            for (item in picked) {
-                if (grouped) break
-                val shape = if (item.isLine) item.lineSamples() else item.corners()
-                val corners = shape.map { (x, y) -> editor.screenX(x) to editor.screenY(y) }
-                drawSelection(
-                    item,
-                    corners,
-                    if (picked.size == 1) handles else null,
-                    fitCorner = picked.size == 1 && item.kind == com.emilioeh.cudo.model.ItemKind.Frame,
+    }
+}
+
+/** Everything on the board: dot paper, items, and what shows which items are picked. */
+private fun DrawScope.drawScene(editor: BoardEditor, painter: ItemPainter, background: Color, dot: Color) {
+    val cam = editor.camera.value
+    drawRect(background)
+    drawDots(cam, dot, density)
+    painter.photos?.version // draws again when a picture finishes loading
+    val crop = editor.cropView()
+    with(painter) {
+        drawBoard(editor.items, cam, density, hideTextOf = editor.editingId, crop = crop, croppingId = editor.croppingId)
+    }
+    if (crop != null) {
+        val corners = crop.second.corners().map { (x, y) -> editor.screenX(x) to editor.screenY(y) }
+        drawCropFrame(corners, editor.cropHandles().map { it.first })
+    } else {
+        val picked = editor.picked
+        val handles = editor.handles()
+        // A group shows one box around it, not an outline per item.
+        val grouped = editor.pickedGroup != null
+        for (item in picked) {
+            if (grouped) break
+            val shape = if (item.isLine) item.lineSamples() else item.corners()
+            val corners = shape.map { (x, y) -> editor.screenX(x) to editor.screenY(y) }
+            drawSelection(
+                item,
+                corners,
+                if (picked.size == 1) handles else null,
+                fitCorner = picked.size == 1 && item.kind == com.emilioeh.cudo.model.ItemKind.Frame,
+            )
+        }
+        if (picked.size > 1) {
+            com.emilioeh.cudo.model.itemsBounds(picked)?.let { b ->
+                drawGroupBox(
+                    editor.screenX(b[0]), editor.screenY(b[1]), editor.screenX(b[2]), editor.screenY(b[3]),
+                    grouped = editor.pickedGroup != null,
+                    corners = handles?.corners,
                 )
             }
-            if (picked.size > 1) {
-                com.emilioeh.cudo.model.itemsBounds(picked)?.let { b ->
-                    drawGroupBox(
-                        editor.screenX(b[0]), editor.screenY(b[1]), editor.screenX(b[2]), editor.screenY(b[3]),
-                        grouped = editor.pickedGroup != null,
-                        corners = handles?.corners,
-                    )
-                }
-            }
         }
-        editor.attachHover?.let { id ->
-            editor.items.firstOrNull { it.id == id }?.let { t ->
-                drawAttachTarget(t.corners().map { (x, y) -> editor.screenX(x) to editor.screenY(y) })
-            }
+    }
+    editor.attachHover?.let { id ->
+        editor.items.firstOrNull { it.id == id }?.let { t ->
+            drawAttachTarget(t.corners().map { (x, y) -> editor.screenX(x) to editor.screenY(y) })
         }
-        editor.selectBox?.let { b ->
-            drawSelectBox(editor.screenX(b[0]), editor.screenY(b[1]), editor.screenX(b[2]), editor.screenY(b[3]))
-        }
+    }
+    editor.selectBox?.let { b ->
+        drawSelectBox(editor.screenX(b[0]), editor.screenY(b[1]), editor.screenX(b[2]), editor.screenY(b[3]))
     }
 }
 

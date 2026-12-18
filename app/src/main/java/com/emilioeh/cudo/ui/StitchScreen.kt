@@ -573,52 +573,85 @@ private fun CropPart(
                 val fitH = fitW * ratio
                 val reach = with(density) { 28.dp.toPx() }
                 val accent = MaterialTheme.colorScheme.primary
+                val paper = MaterialTheme.colorScheme.surface
+                // Where the finger is while it drags a corner or side, for the magnifier.
+                var finger by remember { mutableStateOf<Offset?>(null) }
+                var grip by remember { mutableStateOf(Grip.Whole) }
                 Box(
                     Modifier
                         .size(with(density) { fitW.toDp() }, with(density) { fitH.toDp() })
                         .semantics { contentDescription = "Crop box" }
                         .pointerInput(fitW, fitH) {
-                            var grip = Grip.Whole
                             detectDragGestures(
-                                onDragStart = { at -> grip = gripAt(box, at, fitW, fitH, reach) },
+                                onDragStart = { at ->
+                                    grip = gripAt(box, at, fitW, fitH, reach)
+                                    finger = if (grip == Grip.Whole) null else at
+                                },
+                                onDragEnd = { finger = null },
+                                onDragCancel = { finger = null },
                             ) { change, drag ->
                                 change.consume()
+                                if (finger != null) finger = change.position
                                 box = dragBox(box, grip, drag.x / fitW, drag.y / fitH)
                             }
                         },
                 ) {
                     Canvas(Modifier.fillMaxSize()) {
-                        if (image != null) {
-                            drawImage(
-                                image,
-                                dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-                                filterQuality = FilterQuality.Medium,
-                            )
-                        } else {
-                            drawRect(Color(0xFFE9ECEF))
+                        val scene: DrawScope.() -> Unit = {
+                            if (image != null) {
+                                drawImage(
+                                    image,
+                                    dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                                    filterQuality = FilterQuality.Medium,
+                                )
+                            } else {
+                                drawRect(Color(0xFFE9ECEF))
+                            }
+                            dimOutside(box)
+                            val (l, t, r, b) = box
+                            val tl = Offset(size.width * l, size.height * t)
+                            val br = Offset(size.width * r, size.height * b)
+                            drawRect(accent, topLeft = tl, size = Size(br.x - tl.x, br.y - tl.y), style = Stroke(3.dp.toPx()))
+                            val dot = 9.dp.toPx()
+                            for (p in listOf(tl, Offset(br.x, tl.y), Offset(tl.x, br.y), br)) {
+                                drawCircle(Color.White, radius = dot, center = p)
+                                drawCircle(accent, radius = dot, center = p, style = Stroke(3.dp.toPx()))
+                            }
+                            val mid = 6.dp.toPx()
+                            for (p in listOf(
+                                Offset((tl.x + br.x) / 2, tl.y), Offset((tl.x + br.x) / 2, br.y),
+                                Offset(tl.x, (tl.y + br.y) / 2), Offset(br.x, (tl.y + br.y) / 2),
+                            )) {
+                                drawCircle(accent, radius = mid, center = p)
+                            }
                         }
-                        dimOutside(box)
-                        val (l, t, r, b) = box
-                        val tl = Offset(size.width * l, size.height * t)
-                        val br = Offset(size.width * r, size.height * b)
-                        drawRect(accent, topLeft = tl, size = Size(br.x - tl.x, br.y - tl.y), style = Stroke(3.dp.toPx()))
-                        val dot = 9.dp.toPx()
-                        for (p in listOf(tl, Offset(br.x, tl.y), Offset(tl.x, br.y), br)) {
-                            drawCircle(Color.White, radius = dot, center = p)
-                            drawCircle(accent, radius = dot, center = p, style = Stroke(3.dp.toPx()))
-                        }
-                        val mid = 6.dp.toPx()
-                        for (p in listOf(
-                            Offset((tl.x + br.x) / 2, tl.y), Offset((tl.x + br.x) / 2, br.y),
-                            Offset(tl.x, (tl.y + br.y) / 2), Offset(br.x, (tl.y + br.y) / 2),
-                        )) {
-                            drawCircle(accent, radius = mid, center = p)
+                        scene()
+                        finger?.let { f ->
+                            // The circle keeps clear of the finger and shows the corner or side being moved.
+                            val target = gripPoint(box, grip, f, size.width, size.height)
+                            drawLoupe(target, Loupe.place(f.x, f.y, size.width, size.height, this.density), paper, scene)
                         }
                     }
                 }
             }
         }
     }
+}
+
+/** The point of the box that [grip] moves, in pixels: a corner, or the spot on a side level with the finger. */
+private fun gripPoint(box: List<Float>, grip: Grip, finger: Offset, w: Float, h: Float): Offset {
+    val (l, t, r, b) = box
+    val x = when (grip) {
+        Grip.TopLeft, Grip.BottomLeft, Grip.Left -> l * w
+        Grip.TopRight, Grip.BottomRight, Grip.Right -> r * w
+        else -> finger.x.coerceIn(l * w, r * w)
+    }
+    val y = when (grip) {
+        Grip.TopLeft, Grip.TopRight, Grip.Top -> t * h
+        Grip.BottomLeft, Grip.BottomRight, Grip.Bottom -> b * h
+        else -> finger.y.coerceIn(t * h, b * h)
+    }
+    return Offset(x, y)
 }
 
 /** The grip nearest [at] within [reach] pixels, else the whole box. */

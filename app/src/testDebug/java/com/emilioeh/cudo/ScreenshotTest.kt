@@ -1,6 +1,7 @@
 package com.emilioeh.cudo
 
 import androidx.compose.ui.test.click
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -688,5 +689,56 @@ class ScreenshotTest {
         compose.onNodeWithText("Back up all boards").assertExists()
         compose.onNodeWithText("Restore from a backup").assertExists()
         captureScreenRoboImage("$OUT/72-backup-menu-cover.png")
+    }
+
+    /** A board canvas run straight from an editor, so a test can hold a drag partway. */
+    private fun heldDrag(items: List<Item>, pick: String?, finger: (com.emilioeh.cudo.edit.BoardEditor) -> Pair<Float, Float>, by: Pair<Float, Float>, zoom: Float = 1f): com.emilioeh.cudo.edit.BoardEditor {
+        val e = com.emilioeh.cudo.edit.BoardEditor(
+            items,
+            mutableStateOf(Camera(30f, 20f, zoom)),
+            com.emilioeh.cudo.edit.TextHeight { it.text.lines().size * it.fontSize * 1.25f },
+        ).apply { panMode = false }
+        compose.setContent {
+            CudoTheme {
+                val p = com.emilioeh.cudo.ui.rememberItemPainter().also { it.photos = fakePhotos }
+                com.emilioeh.cudo.ui.BoardCanvas(e, p, androidx.compose.ui.Modifier.fillMaxSize())
+            }
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            e.select(pick)
+            val (x, y) = finger(e)
+            e.dragStart(x, y)
+            e.dragTo(x + by.first, y + by.second, by.first, by.second)
+        }
+        compose.waitForIdle()
+        return e
+    }
+
+    /** Dragging a corner handle shows a magnifier above the finger with a cross on the corner. */
+    @Config(qualifiers = COVER) @Test fun loupeHandleCover() {
+        val e = heldDrag(routes, "p2", { it.handles()!!.corners[2] }, 30f to 24f)
+        org.junit.Assert.assertNotNull(e.loupe)
+        shot("73-loupe-handle-cover")
+    }
+
+    /** Near the top of the screen the magnifier moves beside the finger. */
+    @Config(qualifiers = INNER) @Test fun loupeArrowEndInner() {
+        val e = heldDrag(routes, "a1", { it.handles()!!.corners[1] }, 0f to -330f, zoom = 1.4f)
+        org.junit.Assert.assertNotNull(e.loupe)
+        shot("74-loupe-arrow-end-inner")
+    }
+
+    /** The full-screen crop shows the magnifier while a corner is dragged. */
+    @Config(qualifiers = COVER) @Test fun loupeCropCover() {
+        stitchScreen()
+        compose.onNodeWithContentDescription("Crop screenshot 2").performScrollTo().performClick()
+        compose.onNodeWithText("Reset").performClick()
+        compose.onNodeWithContentDescription("Crop box").performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(width - 2f, height - 2f))
+            repeat(6) { moveBy(androidx.compose.ui.geometry.Offset(-12f, -20f)) }
+        }
+        compose.waitForIdle()
+        shot("75-loupe-crop-cover")
     }
 }

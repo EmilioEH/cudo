@@ -180,6 +180,14 @@ class BoardEditor(
     private var editBefore: List<Item>? = null
     private var drag: Drag? = null
 
+    /**
+     * Where the finger is, in screen pixels, while it drags something exact (a handle, an arrow
+     * end, a crop edge, a new box or line, or a small item), so a magnifier can show what it covers.
+     * Null the rest of the time.
+     */
+    var loupe by mutableStateOf<Pair<Float, Float>?>(null)
+        private set
+
     var width = 1f
         private set
     var height = 1f
@@ -588,6 +596,19 @@ class BoardEditor(
                 startMove(it.id, wx, wy)
             } ?: if (panMode) Drag.Pan else Drag.SelectBox(wx, wy)
         }
+        loupe = if (wantsLoupe(drag)) sx to sy else null
+    }
+
+    /** Drags that put something exact under the finger get the magnifier; big moves and panning don't. */
+    private fun wantsLoupe(d: Drag?): Boolean = when (d) {
+        is Drag.Resize, is Drag.GroupResize, is Drag.DrawBox, is Drag.DrawLine, is Drag.LineEnd, is Drag.CropSide -> true
+        is Drag.Move -> {
+            // Only small things: a big item is easy to see around the finger.
+            val moving = items.filter { it.id == d.id || it.id in selectedIds || it.id in d.carry }
+            val b = itemsBounds(moving)
+            b != null && max(screenX(b[2]) - screenX(b[0]), screenY(b[3]) - screenY(b[1])) < LOUPE_SMALL_DP * density
+        }
+        else -> false
     }
 
     /**
@@ -616,6 +637,7 @@ class BoardEditor(
     }
 
     fun dragTo(sx: Float, sy: Float, dx: Float, dy: Float) {
+        if (loupe != null) loupe = sx to sy
         val wx = worldX(sx)
         val wy = worldY(sy)
         when (val d = drag) {
@@ -711,6 +733,7 @@ class BoardEditor(
     fun dragEnd() {
         val d = drag
         drag = null
+        loupe = null
         if (d is Drag.SelectBox) {
             val box = selectBox
             selectBox = null
@@ -763,6 +786,7 @@ class BoardEditor(
      * meant to move the board; anything else ends where it is.
      */
     fun dragCancel() {
+        loupe = null
         if (drag is Drag.SelectBox) {
             drag = null
             selectBox = null
@@ -1469,6 +1493,8 @@ class BoardEditor(
 
     companion object {
         const val HANDLE_TOUCH_DP = 24f
+        /** Items moved by a finger get the magnifier when they're smaller than this on screen. */
+        const val LOUPE_SMALL_DP = 96f
         const val ROTATE_REACH_DP = 30f
         /** How far the box around a group sits outside its items, matching the dashed outline. */
         const val GROUP_PAD_DP = 6f
