@@ -157,7 +157,10 @@ class BoardEditor(
     /** A short message for the screen to show, such as why nothing happened. The screen clears it. */
     var note by mutableStateOf<String?>(null)
 
-    /** What the export dialog is for: a frame or photo id, [EXPORT_BOARD] for the whole board, or null when it's closed. */
+    /**
+     * What the export dialog is for: a frame or photo id, [EXPORT_BOARD] for the whole board,
+     * [EXPORT_PICKED] for the picked items, or null when it's closed.
+     */
     var exportTarget by mutableStateOf<String?>(null)
 
     private var lastCornerTap = 0L
@@ -1474,6 +1477,8 @@ class BoardEditor(
         const val DOUBLE_TAP_MS = 400L
         /** [exportTarget] value for exporting the whole board. */
         const val EXPORT_BOARD = ""
+        /** [exportTarget] value for exporting just the picked items. */
+        const val EXPORT_PICKED = "\u0001picked"
     }
 }
 

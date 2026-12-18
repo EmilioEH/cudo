@@ -26,6 +26,7 @@ import com.emilioeh.cudo.data.BoardStore
 import com.emilioeh.cudo.data.PhotoFiles
 import com.emilioeh.cudo.data.Stitcher
 import com.emilioeh.cudo.model.Crop
+import com.emilioeh.cudo.model.ExportPick
 import com.emilioeh.cudo.model.Item
 import com.emilioeh.cudo.model.ItemKind
 import com.emilioeh.cudo.model.exportBounds
@@ -48,7 +49,14 @@ data class PhotoExport(val file: File, val crop: Crop)
  * What to export: the whole board, one frame and what sits on it, or one photo. A [photo] is
  * written straight from its file for pictures, so it keeps every pixel it has.
  */
-data class ExportJob(val items: List<Item>, val area: Rect, val name: String, val photo: PhotoExport? = null)
+data class ExportJob(
+    val items: List<Item>,
+    val area: Rect,
+    val name: String,
+    val photo: PhotoExport? = null,
+    /** For a PDF only: one page for each of these areas instead of one page for [area]. */
+    val pages: List<Rect> = emptyList(),
+)
 
 object Exporter {
     /** Pictures are drawn up to 3 times board size, so a frame the size of a phone comes out sharp. */
@@ -67,6 +75,19 @@ object Exporter {
     fun boardJob(items: List<Item>, name: String): ExportJob? {
         val b = exportBounds(items) ?: return null
         return ExportJob(items, Rect(b[0], b[1], b[2], b[3]), name)
+    }
+
+    /** Just the picked items (and the arrows between them), or null when nothing is picked. */
+    fun pickedJob(items: List<Item>, ids: Set<String>): ExportJob? {
+        val picked = ExportPick.picked(items, ids)
+        val b = exportBounds(picked) ?: return null
+        return ExportJob(picked, Rect(b[0], b[1], b[2], b[3]), "Picked items")
+    }
+
+    /** The whole board as a PDF with each frame on its own page, in reading order. */
+    fun framePagesJob(board: ExportJob): ExportJob {
+        val pages = ExportPick.framePages(board.items).map { Rect(it[0], it[1], it[2], it[3]) }
+        return board.copy(pages = pages)
     }
 
     /** One frame: everything inside its edges, cut off at the edges. */
@@ -130,14 +151,17 @@ object Exporter {
                 bmp.recycle()
             }
             ExportFormat.PDF -> {
-                val scale = min(1f, MAX_PDF_SIDE / max(job.area.width, job.area.height).coerceAtLeast(1f))
-                val w = (job.area.width * scale).roundToInt().coerceAtLeast(1)
-                val h = (job.area.height * scale).roundToInt().coerceAtLeast(1)
                 val doc = PdfDocument()
                 try {
-                    val page = doc.startPage(PdfDocument.PageInfo.Builder(w, h, 1).create())
-                    draw(painter, job, Canvas(page.canvas), Size(w.toFloat(), h.toFloat()), scale)
-                    doc.finishPage(page)
+                    val areas = job.pages.ifEmpty { listOf(job.area) }
+                    areas.forEachIndexed { i, area ->
+                        val scale = min(1f, MAX_PDF_SIDE / max(area.width, area.height).coerceAtLeast(1f))
+                        val w = (area.width * scale).roundToInt().coerceAtLeast(1)
+                        val h = (area.height * scale).roundToInt().coerceAtLeast(1)
+                        val page = doc.startPage(PdfDocument.PageInfo.Builder(w, h, i + 1).create())
+                        draw(painter, job.copy(area = area), Canvas(page.canvas), Size(w.toFloat(), h.toFloat()), scale)
+                        doc.finishPage(page)
+                    }
                     doc.writeTo(out)
                 } finally {
                     doc.close()

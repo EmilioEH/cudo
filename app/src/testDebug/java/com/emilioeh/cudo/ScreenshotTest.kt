@@ -636,4 +636,57 @@ class ScreenshotTest {
         compose.onNodeWithContentDescription("Export collage").assertExists()
         shot("68-collage-selected-cover")
     }
+
+    /** A board with frames exports as a PDF with a page for each frame, or as one page. */
+    @Config(qualifiers = COVER) @Test fun exportPdfPagesCover() {
+        board(items = routes)
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Export board").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("PDF").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Page per frame").assertExists()
+        compose.onNodeWithText("Whole board").assertExists()
+        compose.onNodeWithText("2 pages, one for each frame, top to bottom and left to right.").assertExists()
+        captureScreenRoboImage("$OUT/69-export-pdf-pages-cover.png")
+    }
+
+    /** Two or more picked items offer Export, which shows just them. */
+    @Config(qualifiers = COVER) @Test fun exportPickedCover() {
+        board(items = routes, picked = listOf("b1", "p2"))
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Export picked items").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Export picked items").assertExists()
+        compose.onNodeWithText("Just the picked items, with nothing else around them.").assertExists()
+        captureScreenRoboImage("$OUT/70-export-picked-cover.png")
+    }
+
+    /** The picture of two picked boxes keeps the arrow between them and nothing else. */
+    @Config(qualifiers = COVER) @Test fun pickedExportPicture() {
+        var painter: ItemPainter? = null
+        compose.setContent {
+            val m = rememberTextMeasurer()
+            painter = androidx.compose.runtime.remember(m) { ItemPainter(m) }
+        }
+        compose.waitForIdle()
+        val p = painter!!
+        p.photos = fakePhotos
+        val job = Exporter.pickedJob(routes, setOf("b1", "p2"))!!
+        org.junit.Assert.assertEquals(setOf("b1", "p2", "a1"), job.items.map { it.id }.toSet())
+        java.io.File(OUT).mkdirs()
+        java.io.File("$OUT/71-picked-export.png").outputStream().use {
+            Exporter.render(p, job).asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
+
+    /** The boards list's menu backs up every board, or restores them from a backup. */
+    @Config(qualifiers = COVER) @Test fun backupMenuCover() {
+        list(boards)
+        compose.onNodeWithContentDescription("Backup options").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Back up all boards").assertExists()
+        compose.onNodeWithText("Restore from a backup").assertExists()
+        captureScreenRoboImage("$OUT/72-backup-menu-cover.png")
+    }
 }
