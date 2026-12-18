@@ -874,7 +874,7 @@ class ScreenshotTest {
         compose.onNodeWithContentDescription("Close menu").assertExists()
         shot("99-arc-opens-on-pick-cover")
         compose.onNodeWithContentDescription("Board").performTouchInput {
-            click(androidx.compose.ui.geometry.Offset(width * 0.85f, height * 0.25f))
+            click(androidx.compose.ui.geometry.Offset(width * 0.85f, height * 0.1f))
         }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Duplicate").assertDoesNotExist()
