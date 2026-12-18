@@ -62,6 +62,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import com.emilioeh.cudo.model.Board
 import com.emilioeh.cudo.model.editedText
 
@@ -76,8 +81,18 @@ fun BoardsScreen(
     onRename: (Board, String) -> Unit,
     onDuplicate: (Board) -> Unit,
     onDelete: (Board) -> Unit,
+    onBackup: (Uri) -> Unit = {},
+    onRestore: (Uri) -> Unit = {},
+    today: () -> String = { java.time.LocalDate.now().toString() },
 ) {
     var renaming by remember { mutableStateOf<Board?>(null) }
+    var confirmRestore by remember { mutableStateOf<Uri?>(null) }
+    val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) onBackup(uri)
+    }
+    val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) confirmRestore = uri
+    }
     val painter = rememberItemPainter()
 
     Scaffold(
@@ -108,16 +123,23 @@ fun BoardsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(Modifier.padding(top = 16.dp, bottom = 8.dp, start = 4.dp)) {
-                    Text("Cudo", style = MaterialTheme.typography.displaySmall)
-                    Text(
-                        when (boards.size) {
-                            0 -> "Your boards live here, on your phone."
-                            1 -> "1 board"
-                            else -> "${boards.size} boards"
-                        },
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Row(Modifier.padding(top = 16.dp, bottom = 8.dp, start = 4.dp), verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Cudo", style = MaterialTheme.typography.displaySmall)
+                        Text(
+                            when (boards.size) {
+                                0 -> "Your boards live here, on your phone."
+                                1 -> "1 board"
+                                else -> "${boards.size} boards"
+                            },
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    BackupMenu(
+                        canBackUp = boards.isNotEmpty(),
+                        onBackup = { saveBackup.launch("Cudo backup ${today()}.zip") },
+                        onRestore = { openBackup.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
                     )
                 }
             }
@@ -139,6 +161,25 @@ fun BoardsScreen(
         }
     }
 
+    confirmRestore?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { confirmRestore = null },
+            title = { Text("Restore boards?") },
+            text = {
+                Text(
+                    "Boards in the backup are added to your list. Nothing you have now is replaced: " +
+                        "a board you already have stays as it is, and a different version comes in as a copy.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { confirmRestore = null; onRestore(uri) }) { Text("Restore") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRestore = null }) { Text("Cancel") }
+            },
+        )
+    }
+
     renaming?.let { board ->
         RenameDialog(
             current = board.name,
@@ -148,6 +189,43 @@ fun BoardsScreen(
                 onRename(board, name)
             },
         )
+    }
+}
+
+/** The ⋮ menu by the title: back up every board to one file, or bring boards back from one. */
+@Composable
+private fun BackupMenu(canBackUp: Boolean, onBackup: () -> Unit, onRestore: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(Icons.Filled.MoreVert, contentDescription = "Backup options")
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = {
+                    Column {
+                        Text("Back up all boards")
+                        Text(
+                            if (canBackUp) "Save them and their photos in one file" else "Make a board first",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                },
+                leadingIcon = { Icon(ToolIcons.Export, null) },
+                enabled = canBackUp,
+                onClick = { open = false; onBackup() },
+            )
+            DropdownMenuItem(
+                text = {
+                    Column {
+                        Text("Restore from a backup")
+                        Text("Bring boards back from a backup file", style = MaterialTheme.typography.bodySmall)
+                    }
+                },
+                leadingIcon = { Icon(ToolIcons.Restore, null) },
+                onClick = { open = false; onRestore() },
+            )
+        }
     }
 }
 

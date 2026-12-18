@@ -381,4 +381,13 @@ object ToolIcons {
             moveTo(4.5f, 13f); lineTo(4.5f, 20f); lineTo(19.5f, 20f); lineTo(19.5f, 13f)
         }
     }
+
+    /** A tray with an arrow going into it, for bringing boards back from a backup. */
+    val Restore = icon("Restore") {
+        line {
+            moveTo(12f, 3.5f); lineTo(12f, 15f)
+            moveTo(7.5f, 10.5f); lineTo(12f, 15f); lineTo(16.5f, 10.5f)
+            moveTo(4.5f, 13f); lineTo(4.5f, 20f); lineTo(19.5f, 20f); lineTo(19.5f, 13f)
+        }
+    }
 }

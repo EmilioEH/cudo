@@ -6,9 +6,14 @@ import com.emilioeh.cudo.model.Camera
 import com.emilioeh.cudo.model.Item
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 /**
  * Keeps boards as small files in the app's own storage, one folder per board:
@@ -168,6 +173,101 @@ class BoardStore(
         trash.deleteRecursively()
     }
 
+    /**
+     * Writes every board and its photos into one zip file:
+     *
+     *     cudo-backup.json             says it's a Cudo backup and how many boards it holds
+     *     boards/<id>/board.json       each board
+     *     boards/<id>/photos/...       and its photos, originals included
+     *
+     * Returns how many boards went in.
+     */
+    @Synchronized
+    fun backup(out: OutputStream): Int {
+        val boards = list()
+        ZipOutputStream(out.buffered()).use { zip ->
+            zip.putNextEntry(ZipEntry(BACKUP_MARK))
+            zip.write("""{"app":"Cudo","format":1,"boards":${boards.size},"madeAt":${clock()}}""".toByteArray())
+            zip.closeEntry()
+            for (board in boards) {
+                val folder = dir(board.id)
+                folder.walkTopDown().filter { it.isFile && !it.name.endsWith(".tmp") }.forEach { f ->
+                    val rel = f.relativeTo(folder).invariantSeparatorsPath
+                    zip.putNextEntry(ZipEntry("$BACKUP_BOARDS/${board.id}/$rel"))
+                    f.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
+            }
+        }
+        return boards.size
+    }
+
+    /** What a restore did: boards brought in, boards already here unchanged, boards that came in as copies. */
+    data class Restored(val added: Int, val alreadyHere: Int, val asCopies: Int)
+
+    /**
+     * Brings the boards in a [backup] file back. Nothing already on the phone is replaced:
+     * a board that's here and the same is left alone, and one that's here but different comes in
+     * as a copy named "<name> (backup)". Returns null when the file isn't a Cudo backup.
+     */
+    @Synchronized
+    fun restore(input: InputStream): Restored? {
+        val work = File(root.parentFile, root.name + "-restore")
+        work.deleteRecursively()
+        work.mkdirs()
+        try {
+            var marked = false
+            ZipInputStream(input.buffered()).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    val name = entry.name
+                    if (name == BACKUP_MARK) marked = true
+                    if (entry.isDirectory || !name.startsWith("$BACKUP_BOARDS/")) continue
+                    // Only plain paths inside the backup's own folders, never anywhere else.
+                    val parts = name.removePrefix("$BACKUP_BOARDS/").split('/')
+                    if (parts.size < 2 || parts.any { it.isEmpty() || it == "." || it == ".." || it.contains('\\') }) continue
+                    val target = File(work, parts.joinToString(File.separator))
+                    target.parentFile?.mkdirs()
+                    target.outputStream().use { zip.copyTo(it) }
+                }
+            }
+            if (!marked) return null
+            var added = 0
+            var same = 0
+            var copies = 0
+            val names = list().map { it.name }.toMutableSet()
+            for (folder in work.listFiles().orEmpty().filter { it.isDirectory }.sortedBy { it.name }) {
+                val board = read(File(folder, BOARD_FILE)) ?: continue
+                val here = load(board.id)
+                when {
+                    here == null && !dir(board.id).exists() -> {
+                        if (!folder.renameTo(dir(board.id))) folder.copyRecursively(dir(board.id), overwrite = true)
+                        names += board.name
+                        added++
+                    }
+                    here == board -> same++
+                    else -> {
+                        var name = "${board.name} (backup)"
+                        var n = 2
+                        while (name in names) name = "${board.name} (backup ${n++})"
+                        val copy = board.copy(id = newId(), name = name.take(MAX_NAME))
+                        folder.copyRecursively(dir(copy.id), overwrite = true)
+                        write(copy)
+                        names += copy.name
+                        copies++
+                    }
+                }
+            }
+            return Restored(added, same, copies)
+        } catch (e: java.io.IOException) {
+            return null
+        } catch (e: IllegalArgumentException) {
+            return null
+        } finally {
+            work.deleteRecursively()
+        }
+    }
+
     private fun read(f: File): Board? = try {
         if (f.isFile) json.decodeFromString(Board.serializer(), f.readText()) else null
     } catch (e: Exception) {
@@ -201,6 +301,9 @@ class BoardStore(
         /** An original sits next to its photo as <name>-original.<ext>. */
         const val ORIGINAL_MARK = "-original"
         const val MAX_NAME = 60
+        /** The file that marks a zip as a Cudo backup. */
+        const val BACKUP_MARK = "cudo-backup.json"
+        private const val BACKUP_BOARDS = "boards"
 
         fun cleanName(name: String): String? =
             name.replace(Regex("\\s+"), " ").trim().take(MAX_NAME).trim().ifEmpty { null }

@@ -1349,6 +1349,7 @@ private fun GroupControls(editor: BoardEditor, picked: List<Item>, modifier: Mod
         SelectMoreButton(editor)
         ArrangeButton(editor)
         LabeledButton(ToolIcons.Copy, "Duplicate", editor::duplicate)
+        LabeledButton(ToolIcons.Export, "Export", { editor.exportTarget = BoardEditor.EXPORT_PICKED }, description = "Export picked items")
         if (anyUnlocked) {
             LabeledButton(Icons.Filled.Lock, "Lock", editor::toggleLock)
             LabeledButton(Icons.Filled.Delete, "Delete", editor::delete)
@@ -1530,7 +1531,8 @@ private fun PanelLabel(text: String) {
     )
 }
 
-/** Export the board or a frame as a picture or PDF, then save it to the phone or share it. */
+/** Export the board, a frame, a photo or the picked items as a picture or PDF, then save it to the phone or share it. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ExportDialog(
     editor: BoardEditor,
@@ -1540,27 +1542,35 @@ private fun ExportDialog(
     tell: (String) -> Unit,
 ) {
     val target = editor.exportTarget ?: return
-    val picked = if (target == BoardEditor.EXPORT_BOARD) null else editor.items.firstOrNull { it.id == target }
+    val isBoard = target == BoardEditor.EXPORT_BOARD
+    val isPicked = target == BoardEditor.EXPORT_PICKED
+    val picked = if (isBoard || isPicked) null else editor.items.firstOrNull { it.id == target }
     val photo = picked?.takeIf { it.kind == ItemKind.Photo }
     val frame = picked?.takeIf { it.kind == ItemKind.Frame }
-    val job = remember(target) {
+    val baseJob = remember(target) {
         when {
+            isPicked -> Exporter.pickedJob(editor.items, editor.picked.map { it.id }.toSet())
             photo != null -> Exporter.photoJob(photo, photosDir)
             frame != null -> Exporter.frameJob(editor.items, frame)
             else -> Exporter.boardJob(editor.items, boardName)
         }
     }
-    if (job == null) {
+    if (baseJob == null) {
         LaunchedEffect(target) {
             editor.exportTarget = null
-            tell("There's nothing on the board to export yet.")
+            tell(if (isPicked) "Pick some items to export first." else "There's nothing on the board to export yet.")
         }
         return
     }
+    val frameCount = remember(target) { if (isBoard) editor.items.count { it.kind == ItemKind.Frame } else 0 }
     val context = LocalContext.current
     val measurer = rememberTextMeasurer(cacheSize = 16)
     val painter = remember(measurer) { ItemPainter(measurer) }
     var format by remember { mutableStateOf(ExportFormat.PNG) }
+    // A board with frames comes out as a page for each frame unless asked for one page.
+    var perFrame by remember { mutableStateOf(true) }
+    val pages = format == ExportFormat.PDF && frameCount > 0 && perFrame
+    val job = if (pages) Exporter.framePagesJob(baseJob) else baseJob
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -1596,6 +1606,7 @@ private fun ExportDialog(
         title = {
             Text(
                 when {
+                    isPicked -> "Export picked items"
                     photo?.isStitch == true -> "Export stitch"
                     photo?.isCollage == true -> "Export collage"
                     photo != null -> "Export photo"
@@ -1608,6 +1619,7 @@ private fun ExportDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     when {
+                        isPicked -> "Just the picked items, with nothing else around them."
                         photo != null -> "The picture at full size, cut as it shows on the board."
                         frame != null -> "${frame.frameTitle()} and everything on it."
                         else -> "Everything on the board."
@@ -1624,11 +1636,29 @@ private fun ExportDialog(
                         )
                     }
                 }
+                if (format == ExportFormat.PDF && frameCount > 0) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = perFrame,
+                            onClick = { perFrame = true },
+                            label = { Text(if (frameCount == 1) "Frame as a page" else "Page per frame") },
+                            enabled = !busy,
+                        )
+                        FilterChip(
+                            selected = !perFrame,
+                            onClick = { perFrame = false },
+                            label = { Text("Whole board") },
+                            enabled = !busy,
+                        )
+                    }
+                }
                 Text(
-                    when (format) {
-                        ExportFormat.PNG -> "Sharpest for screens and text."
-                        ExportFormat.JPG -> "Smaller file, good for photos."
-                        ExportFormat.PDF -> "One page, good for printing."
+                    when {
+                        format == ExportFormat.PNG -> "Sharpest for screens and text."
+                        format == ExportFormat.JPG -> "Smaller file, good for photos."
+                        pages && frameCount == 1 -> "One page with just the frame, good for printing."
+                        pages -> "$frameCount pages, one for each frame, top to bottom and left to right."
+                        else -> "One page, good for printing."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

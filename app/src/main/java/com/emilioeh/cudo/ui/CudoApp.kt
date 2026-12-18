@@ -100,6 +100,39 @@ class AppState(
         refresh()
     }
 
+    /** Writes every board into one backup file. [open] gives the place to write, or null if it can't. */
+    fun backup(open: () -> java.io.OutputStream?) = scope.launch {
+        val count = io {
+            try {
+                open()?.use { store.backup(it) }
+            } catch (e: Exception) {
+                null
+            }
+        }
+        snackbar.currentSnackbarData?.dismiss()
+        snackbar.showSnackbar(
+            when (count) {
+                null -> "The backup didn't work. Try again, or pick another place to save it."
+                1 -> "Backed up 1 board."
+                else -> "Backed up $count boards."
+            },
+        )
+    }
+
+    /** Brings back the boards in a backup file. Nothing already here is replaced. */
+    fun restore(open: () -> java.io.InputStream?) = scope.launch {
+        val result = io {
+            try {
+                open()?.use { store.restore(it) }
+            } catch (e: Exception) {
+                null
+            }
+        }
+        refresh()
+        snackbar.currentSnackbarData?.dismiss()
+        snackbar.showSnackbar(restoreMessage(result), duration = SnackbarDuration.Long)
+    }
+
     /** Saves what's on a board. Works after the board has closed too. */
     fun saveItems(id: String, items: List<Item>) {
         open?.let { if (it.id == id) open = it.copy(items = items) }
@@ -113,10 +146,23 @@ class AppState(
     }
 }
 
+/** What to tell after a restore, in plain words. */
+fun restoreMessage(r: BoardStore.Restored?): String {
+    if (r == null) return "That file isn't a Cudo backup, or it couldn't be read."
+    fun boards(n: Int) = if (n == 1) "1 board" else "$n boards"
+    val parts = buildList {
+        if (r.added > 0) add("Brought back ${boards(r.added)}.")
+        if (r.asCopies > 0) add("${boards(r.asCopies)} you already had came in as ${if (r.asCopies == 1) "a copy" else "copies"}, marked backup.")
+        if (r.alreadyHere > 0) add("${boards(r.alreadyHere)} ${if (r.alreadyHere == 1) "was" else "were"} already here, unchanged.")
+    }
+    return parts.joinToString(" ").ifEmpty { "That backup has no boards in it." }
+}
+
 @Composable
 fun CudoApp(store: BoardStore, clock: () -> Long = System::currentTimeMillis) {
     val scope = rememberCoroutineScope()
     val state = remember(store) { AppState(store, scope, clock) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(state) { state.start() }
@@ -148,6 +194,8 @@ fun CudoApp(store: BoardStore, clock: () -> Long = System::currentTimeMillis) {
             onRename = state::rename,
             onDuplicate = state::duplicate,
             onDelete = state::delete,
+            onBackup = { uri -> state.backup { context.contentResolver.openOutputStream(uri, "wt") } },
+            onRestore = { uri -> state.restore { context.contentResolver.openInputStream(uri) } },
         )
     }
 }
