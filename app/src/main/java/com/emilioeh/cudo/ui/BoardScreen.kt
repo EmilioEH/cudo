@@ -1,5 +1,9 @@
 package com.emilioeh.cudo.ui
 
+import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -133,22 +137,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/** Width where the inner screen layout (side panel, tools down the side) takes over. */
+/** Width where the open screen's layout (bigger corner menu, board name, mini map) takes over. */
 val WIDE_LAYOUT = 600.dp
-
-enum class Tool(val label: String, val icon: ImageVector, val kind: ItemKind?, val coming: String = "", val short: String = label) {
-    Select("Select", ToolIcons.Select, null),
-    Frame("Frame", ToolIcons.Frame, ItemKind.Frame),
-    Sticky("Sticky note", ToolIcons.Sticky, ItemKind.Sticky, short = "Note"),
-    Text("Text", ToolIcons.Text, ItemKind.Text),
-    Box("Box", ToolIcons.Box, ItemKind.Box),
-    Arrow("Arrow", ToolIcons.Arrow, ItemKind.Line),
-    Photo("Photo", ToolIcons.Photo, null),
-    More("More", ToolIcons.More, null),
-    ;
-
-    val ready get() = coming.isEmpty()
-}
 
 /** Saves a value only when it changed since the last save. */
 private class Saver<T>(var last: T) {
@@ -424,136 +414,173 @@ fun BoardScreen(
     BackHandler(enabled = editor.stitchAsk != null && stitchParts != null) { if (!stitching) closeStitch() }
     BackHandler(enabled = editor.collageAsk != null && collage != null) { if (!collaging) closeCollage() }
 
-    val onTool: (Tool) -> Unit = { tool ->
-        when {
-            !tool.ready -> tell(tool.coming)
-            tool == Tool.Photo -> {
-                editor.finishEditing()
-                editor.placing = null
+    // The corner menu, and the settings for which side it sits on and whether the mini map shows.
+    val prefs = remember(context) { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+    var arcLeft by remember { mutableStateOf(prefs.getBoolean(PREF_ARC_LEFT, false)) }
+    var mapOnWide by remember { mutableStateOf(prefs.getBoolean(PREF_MAP_WIDE, true)) }
+    var mapOnCover by remember { mutableStateOf(prefs.getBoolean(PREF_MAP_COVER, false)) }
+    val arc = remember(board.id) { ArcState() }
+    var layersOpen by remember { mutableStateOf(false) }
+    var namingFrame by remember { mutableStateOf(false) }
+    val hasPick = editor.selectedIds.isNotEmpty()
+    // Picking something while the menu is open swaps it to the actions for that item; letting go
+    // of everything closes it.
+    LaunchedEffect(hasPick) {
+        if (arc.open) {
+            if (hasPick) arc.ring = Ring.Act else arc.close()
+        }
+    }
+    BackHandler(enabled = layersOpen) { layersOpen = false }
+    BackHandler(enabled = arc.open) { arc.back() }
+
+    TypingRoom(editor)
+    BoxWithConstraints(Modifier.fillMaxSize().background(LocalCanvasColors.current.background)) {
+        val wide = maxWidth >= WIDE_LAYOUT
+        val showHint = editor.items.isEmpty() && editor.editingId == null && editor.placing == null && importing == 0
+        val cropping = editor.croppingId != null
+        val typing = editor.editingId != null
+        val mapShown = if (wide) mapOnWide else mapOnCover
+        val hooks = ArcHooks(
+            addPhotos = {
                 if (photosDir == null) {
                     tell("Photos can't be added here.")
                 } else {
                     picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }
-            }
-            tool.kind == ItemKind.Sticky || tool.kind == ItemKind.Text -> {
-                editor.finishEditing()
-                editor.placeInView(tool.kind)
-            }
-            else -> {
-                editor.finishEditing()
-                editor.select(null)
-                editor.placing = tool.kind
-            }
-        }
-    }
-    val current = when (editor.placing) {
-        ItemKind.Box -> Tool.Box
-        ItemKind.Frame -> Tool.Frame
-        ItemKind.Line -> Tool.Arrow
-        else -> Tool.Select
-    }
-
-    TypingRoom(editor)
-    BoxWithConstraints(Modifier.fillMaxSize().background(LocalCanvasColors.current.background)) {
-        val wide = maxWidth >= WIDE_LAYOUT
-        val selected = editor.selected
-        val picked = editor.picked
-        val showHint = editor.items.isEmpty() && editor.editingId == null && editor.placing == null && importing == 0
-        val cropping = editor.croppingId != null
-        if (wide) {
-            Row(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxHeight()) {
-                    BoardCanvas(editor, painter, Modifier.fillMaxSize())
-                    EditOverlay(editor, painter)
-                    if (showHint) EmptyHint(Modifier.align(Alignment.Center).padding(horizontal = 96.dp))
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .windowInsetsPadding(
-                                WindowInsets.safeDrawing.only(
-                                    WindowInsetsSides.Start + WindowInsetsSides.Top + WindowInsetsSides.Bottom,
-                                ),
-                            ),
-                    ) {
-                        TopBar(
-                            name = board.name,
-                            editor = editor,
-                            onBack = leave,
-                            onRename = { renaming = true },
-                            modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().padding(12.dp),
-                        )
-                        PlaceHint(editor, Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
-                        TopNotes(editor, importing, Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
-                        if (!cropping) {
-                            ToolBar(
-                                vertical = true,
-                                current = current,
-                                onTool = onTool,
-                                editor = editor,
-                                modifier = Modifier.align(Alignment.CenterStart).padding(12.dp),
-                            )
-                        } else {
-                            CropBar(editor, Modifier.align(Alignment.BottomCenter).padding(12.dp))
-                        }
-                        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = if (cropping) 84.dp else 16.dp))
-                    }
-                    DoneTyping(editor, Modifier.align(Alignment.BottomCenter))
+            },
+            rename = { renaming = true },
+            layers = { layersOpen = true },
+            miniMapShown = mapShown,
+            toggleMiniMap = {
+                if (wide) {
+                    mapOnWide = !mapOnWide
+                    prefs.edit().putBoolean(PREF_MAP_WIDE, mapOnWide).apply()
+                } else {
+                    mapOnCover = !mapOnCover
+                    prefs.edit().putBoolean(PREF_MAP_COVER, mapOnCover).apply()
                 }
-                SidePanel(
+            },
+            style = { styling = true },
+            nameFrame = { namingFrame = true },
+            flip = {
+                arcLeft = !arcLeft
+                prefs.edit().putBoolean(PREF_ARC_LEFT, arcLeft).apply()
+            },
+        )
+        val drawing = editor.placing != null
+        val hubIcon: ImageVector
+        val hubDescription: String
+        when {
+            arc.open && arc.ring.parent != null -> { hubIcon = ToolIcons.BackArrow; hubDescription = "Back" }
+            arc.open -> { hubIcon = ToolIcons.Close; hubDescription = "Close menu" }
+            drawing -> { hubIcon = ToolIcons.Close; hubDescription = "Stop drawing" }
+            hasPick -> { hubIcon = ToolIcons.Pencil; hubDescription = "Item actions" }
+            else -> { hubIcon = ToolIcons.Plus; hubDescription = "Open tools" }
+        }
+        val onHub = {
+            when {
+                arc.open -> arc.back()
+                drawing -> editor.back()
+                hasPick -> arc.openAt(Ring.Act)
+                else -> {
+                    editor.addMode = false
+                    arc.openAt(Ring.Make)
+                }
+            }
+            Unit
+        }
+        val topRoom = if (mapShown && !wide) 128.dp else 76.dp
+        Box(Modifier.fillMaxSize()) {
+            BoardCanvas(editor, painter, Modifier.fillMaxSize())
+            EditOverlay(editor, painter)
+            if (showHint) EmptyHint(Modifier.align(Alignment.Center).padding(horizontal = if (wide) 96.dp else 32.dp))
+            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                TopPill(
                     name = board.name,
-                    camera = camera,
+                    showName = wide,
                     editor = editor,
-                    painter = painter,
+                    onBack = leave,
                     onRename = { renaming = true },
-                    modifier = Modifier.width(300.dp).fillMaxHeight(),
+                    modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
+                )
+                if (mapShown && !typing && !cropping) {
+                    MiniMap(editor, Modifier.align(Alignment.TopEnd).padding(12.dp))
+                }
+                PlaceHint(editor, Modifier.align(Alignment.TopCenter).padding(top = topRoom))
+                TopNotes(editor, importing, Modifier.align(Alignment.TopCenter).padding(top = topRoom))
+                if (!typing && !cropping && !layersOpen) {
+                    LayersTab(
+                        onClick = {
+                            arc.close()
+                            layersOpen = true
+                        },
+                        modifier = Modifier.align(Alignment.CenterStart),
+                    )
+                }
+                if (cropping) {
+                    CropBar(editor, Modifier.align(Alignment.BottomCenter).padding(12.dp))
+                } else if (!typing) {
+                    ArcMenu(
+                        open = arc.open,
+                        items = if (arc.open) arcItems(arc, editor, hooks) else emptyList(),
+                        title = if (arc.ring == Ring.Act) pickedTitle(editor) else arc.ring.title,
+                        hubIcon = hubIcon,
+                        hubDescription = hubDescription,
+                        onHub = onHub,
+                        left = arcLeft,
+                        size = if (wide) ArcSize.Large else ArcSize.Small,
+                        modifier = Modifier.align(if (arcLeft) Alignment.BottomStart else Alignment.BottomEnd),
+                    )
+                }
+                SnackbarHost(
+                    snackbar,
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(
+                            bottom = if (cropping) 84.dp else 16.dp,
+                            start = if (arcLeft) 84.dp else 16.dp,
+                            end = if (arcLeft) 16.dp else 84.dp,
+                        ),
                 )
             }
-        } else {
-            Box(Modifier.fillMaxSize()) {
-                BoardCanvas(editor, painter, Modifier.fillMaxSize())
-                EditOverlay(editor, painter)
-                if (showHint) EmptyHint(Modifier.align(Alignment.Center).padding(horizontal = 32.dp))
-                Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                    TopBar(
-                        name = board.name,
-                        editor = editor,
-                        onBack = leave,
-                        onRename = { renaming = true },
-                        modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().padding(12.dp),
-                    )
-                    PlaceHint(editor, Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
-                    TopNotes(editor, importing, Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
-                    if (cropping) {
-                        CropBar(editor, Modifier.align(Alignment.BottomCenter).padding(12.dp))
-                    } else if (picked.isNotEmpty() && editor.editingId == null) {
-                        Chrome(
-                            Modifier.align(Alignment.BottomCenter).padding(12.dp),
-                            shape = RoundedCornerShape(22.dp),
-                        ) {
-                            if (selected != null) {
-                                SelectionControls(
-                                    editor,
-                                    selected,
-                                    Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                    onStyle = { styling = true },
+            DoneTyping(editor, Modifier.align(Alignment.BottomCenter))
+            if (wide) {
+                AnimatedVisibility(
+                    visible = layersOpen && !typing && !cropping,
+                    enter = slideInHorizontally { -it },
+                    exit = slideOutHorizontally { -it },
+                    modifier = Modifier.align(Alignment.CenterStart),
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shadowElevation = 6.dp,
+                        modifier = Modifier.width(300.dp).fillMaxHeight(),
+                    ) {
+                        LayersPanel(
+                            editor,
+                            onClose = { layersOpen = false },
+                            onPicked = {},
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .windowInsetsPadding(
+                                    WindowInsets.safeDrawing.only(
+                                        WindowInsetsSides.Start + WindowInsetsSides.Top + WindowInsetsSides.Bottom,
+                                    ),
                                 )
-                            } else {
-                                GroupControls(editor, picked, Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
-                            }
-                        }
-                    } else if (editor.editingId == null) {
-                        ToolBar(
-                            vertical = false,
-                            current = current,
-                            onTool = onTool,
-                            editor = editor,
-                            modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
+                                .padding(top = 8.dp),
                         )
                     }
-                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 80.dp))
                 }
-                DoneTyping(editor, Modifier.align(Alignment.BottomCenter))
+            }
+        }
+        if (!wide && layersOpen && !typing && !cropping) {
+            ModalBottomSheet(onDismissRequest = { layersOpen = false }) {
+                LayersPanel(
+                    editor,
+                    onClose = { layersOpen = false },
+                    onPicked = { layersOpen = false },
+                    modifier = Modifier.padding(bottom = 16.dp),
+                )
             }
         }
         val ask = editor.stitchAsk
@@ -608,9 +635,23 @@ fun BoardScreen(
                     .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             ) {
                 Text("Style", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 4.dp))
+                LookButtons(editor, styled)
                 StyleControls(editor, styled, painter)
             }
         }
+    }
+
+    val framed = editor.selected
+    if (namingFrame && framed != null && framed.kind == ItemKind.Frame) {
+        RenameDialog(
+            current = framed.frameTitle(),
+            onDismiss = { namingFrame = false },
+            onRename = {
+                namingFrame = false
+                editor.setTitle(it)
+            },
+            title = "Name frame",
+        )
     }
 
     ExportDialog(editor, board.name, photosDir, photoSource ?: library, ::tell)
@@ -715,7 +756,7 @@ private fun DoneTyping(editor: BoardEditor, modifier: Modifier = Modifier) {
 @Composable
 private fun EmptyHint(modifier: Modifier = Modifier) {
     Text(
-        "Tap Note or Text to add one, Box to draw a highlight, or Photo to add pictures.\nUse two fingers to move around and pinch to zoom.",
+        "Tap + in the corner to add notes, text, shapes and photos.\nUse two fingers to move around and pinch to zoom.",
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
@@ -797,177 +838,92 @@ private fun PlaceHint(editor: BoardEditor, modifier: Modifier = Modifier) {
     }
 }
 
+/** Where the board screen keeps its own settings. */
+private const val PREFS = "cudo_prefs"
+private const val PREF_ARC_LEFT = "arc_left"
+private const val PREF_MAP_WIDE = "mini_map_open_screen"
+private const val PREF_MAP_COVER = "mini_map_cover_screen"
+
+/** Back, the board's name on the open screen, then undo and redo, in one small bar at the top left. */
 @Composable
-private fun TopBar(
+private fun TopPill(
     name: String,
+    showName: Boolean,
     editor: BoardEditor,
     onBack: () -> Unit,
     onRename: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val camera = editor.camera
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Chrome {
+    Chrome(modifier, shape = RoundedCornerShape(24.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to boards")
             }
-        }
-        Chrome(Modifier.weight(1f, fill = false).widthIn(min = 64.dp)) {
-            Text(
-                name,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .clickable(onClickLabel = "Rename board", role = Role.Button, onClick = onRename)
-                    .padding(horizontal = 16.dp, vertical = 13.dp),
-            )
-        }
-        Spacer(Modifier.weight(0.001f))
-        Chrome {
-            Row {
-                IconButton(
-                    onClick = editor::undo,
-                    enabled = editor.canUndo,
-                    modifier = Modifier.alpha(if (editor.canUndo) 1f else 0.35f),
-                ) {
-                    Icon(ToolIcons.Undo, contentDescription = "Undo")
-                }
-                IconButton(
-                    onClick = editor::redo,
-                    enabled = editor.canRedo,
-                    modifier = Modifier.alpha(if (editor.canRedo) 1f else 0.35f),
-                ) {
-                    Icon(ToolIcons.Redo, contentDescription = "Redo")
-                }
+            if (showName) {
+                Text(
+                    name,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .widthIn(max = 220.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClickLabel = "Rename board", role = Role.Button, onClick = onRename)
+                        .padding(horizontal = 6.dp, vertical = 10.dp),
+                )
             }
-        }
-        Chrome {
-            IconButton(onClick = { editor.exportTarget = BoardEditor.EXPORT_BOARD }) {
-                Icon(ToolIcons.Export, contentDescription = "Export board")
-            }
-        }
-        Chrome {
-            val percent = camera.value.zoomPercent
-            Text(
-                "$percent%",
-                style = MaterialTheme.typography.labelLarge,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .clickable(onClickLabel = "Reset zoom to 100%", role = Role.Button) {
-                        camera.value = camera.value.withZoom(1f)
-                    }
-                    .widthIn(min = 60.dp)
-                    .padding(horizontal = 12.dp, vertical = 14.dp)
-                    .semantics { contentDescription = "Zoom $percent percent" },
-            )
-        }
-    }
-}
-
-@Composable
-private fun ToolBar(vertical: Boolean, current: Tool, onTool: (Tool) -> Unit, editor: BoardEditor, modifier: Modifier = Modifier) {
-    val button: @Composable (Tool) -> Unit = { tool ->
-        if (tool == Tool.Select) {
-            PointerButton(editor, on = current == Tool.Select) { onTool(Tool.Select) }
-        } else if (tool == Tool.Arrow) {
-            LineToolButton(editor, on = current == Tool.Arrow) { onTool(Tool.Arrow) }
-        } else if (tool == Tool.Frame) {
-            FrameToolButton(editor, on = current == Tool.Frame) { onTool(Tool.Frame) }
-        } else if (tool == Tool.Box) {
-            ShapeToolButton(editor, on = current == Tool.Box) { onTool(Tool.Box) }
-        } else if (tool == Tool.More) {
-            MoreToolButton(editor)
-        } else {
-            ToolButton(tool, tool == current) { onTool(tool) }
-        }
-    }
-    Chrome(modifier, shape = RoundedCornerShape(22.dp)) {
-        if (vertical) {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()).padding(5.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+            Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(22.dp).background(LocalCanvasColors.current.chromeBorder))
+            IconButton(
+                onClick = editor::undo,
+                enabled = editor.canUndo,
+                modifier = Modifier.alpha(if (editor.canUndo) 1f else 0.35f),
             ) {
-                Tool.entries.forEach { button(it) }
+                Icon(ToolIcons.Undo, contentDescription = "Undo")
             }
-        } else {
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(4.dp),
+            IconButton(
+                onClick = editor::redo,
+                enabled = editor.canRedo,
+                modifier = Modifier.alpha(if (editor.canRedo) 1f else 0.35f),
             ) {
-                Tool.entries.forEach { button(it) }
+                Icon(ToolIcons.Redo, contentDescription = "Redo")
             }
         }
     }
 }
 
-/**
- * The pointer: shows Move or Select, whichever is in use, and opens a menu to switch.
- * Move drags the board with one finger; Select draws a box to pick several items.
- */
+/** A thin tab on the left edge that opens the frames and layers list. */
 @Composable
-private fun PointerButton(editor: BoardEditor, on: Boolean, onPick: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    val move = editor.panMode
-    Box {
-        LabeledButton(
-            if (move) ToolIcons.Move else ToolIcons.Select,
-            if (move) "Move" else "Select",
-            { open = true },
-            on = on,
-            description = if (move) "Move. Tap to switch" else "Select. Tap to switch",
-        )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            fun choose(pan: Boolean) {
-                editor.panMode = pan
-                onPick()
-                open = false
-            }
-            PointerRow(ToolIcons.Move, "Move", "One finger moves the board", chosen = move) { choose(true) }
-            PointerRow(ToolIcons.Select, "Select", "One finger draws a box to pick items", chosen = !move) { choose(false) }
-        }
+private fun LayersTab(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = LocalCanvasColors.current
+    Box(
+        modifier
+            .width(28.dp)
+            .height(76.dp)
+            .clip(RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp))
+            .background(colors.chrome)
+            .border(1.dp, colors.chromeBorder, RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "Frames and layers" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(ToolIcons.Layers, contentDescription = null, modifier = Modifier.size(18.dp), tint = colors.chromeContent)
     }
 }
 
-/** The arrow tool: shows Arrow or Line, whichever it makes, and opens a menu to pick. */
+/** The look of a shape or a line, shown at the top of Style: which shape, outline or filled, arrowheads, line type. */
 @Composable
-private fun LineToolButton(editor: BoardEditor, on: Boolean, onPick: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    val heads = editor.lineHeads
-    Box {
-        LabeledButton(
-            if (heads) ToolIcons.Arrow else ToolIcons.Line,
-            if (heads) "Arrow" else "Line",
-            { open = true },
-            on = on,
-            description = if (heads) "Arrow. Tap to pick arrow or line" else "Line. Tap to pick arrow or line",
-        )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            fun choose(arrow: Boolean) {
-                editor.lineHeads = arrow
-                onPick()
-                open = false
-            }
-            PointerRow(ToolIcons.Arrow, "Arrow", "Points from one item to another", chosen = on && heads) { choose(true) }
-            PointerRow(ToolIcons.Line, "Line", "A plain line, no arrowhead", chosen = on && !heads) { choose(false) }
+private fun LookButtons(editor: BoardEditor, item: Item) {
+    when (item.kind) {
+        ItemKind.Box -> Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            ShapeButton(editor, item)
+            LabeledButton(ToolIcons.Outline, "Outline", { editor.setFilled(false) }, on = !item.hasFill, description = "Outline ${item.shape.label.lowercase()}", toggle = true)
+            LabeledButton(ToolIcons.Filled, "Filled", { editor.setFilled(true) }, on = item.hasFill, description = "Filled ${item.shape.label.lowercase()}", toggle = true)
         }
-    }
-}
-
-/** The frame tool: opens a menu of screen sizes. A tap on the board makes a frame that size. */
-@Composable
-private fun FrameToolButton(editor: BoardEditor, on: Boolean, onPick: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        LabeledButton(ToolIcons.Frame, "Frame", { open = true }, on = on, description = "Frame. Tap to pick a screen size")
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (d in Device.entries) {
-                PointerRow(ToolIcons.Frame, d.label, "${d.w} by ${d.h}", chosen = on && editor.frameDevice == d) {
-                    editor.frameDevice = d
-                    onPick()
-                    open = false
-                }
-            }
+        ItemKind.Line -> Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            EndsButton(editor, item)
+            RouteButton(editor, item)
         }
+        else -> Unit
     }
 }
 
@@ -976,51 +932,6 @@ fun shapeIcon(shape: Shape): ImageVector = when (shape) {
     Shape.Circle -> ToolIcons.Circle
     Shape.Diamond -> ToolIcons.Diamond
     Shape.Triangle -> ToolIcons.Triangle
-}
-
-private fun shapeNote(shape: Shape) = when (shape) {
-    Shape.Box, Shape.Rounded -> "Round its corners in Style"
-    Shape.Circle -> "Round, or an oval if you stretch it"
-    Shape.Diamond -> "A decision in a flow chart"
-    Shape.Triangle -> "Point it any way by turning it"
-}
-
-/** The shape tool: shows the shape it draws and opens a menu to pick another. */
-@Composable
-private fun ShapeToolButton(editor: BoardEditor, on: Boolean, onPick: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    val shape = editor.boxShape
-    Box {
-        LabeledButton(shapeIcon(shape), shape.short, { open = true }, on = on, description = "${shape.label}. Tap to pick a shape")
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (s in Shape.picks) {
-                PointerRow(shapeIcon(s), s.label, shapeNote(s), chosen = on && shape == s) {
-                    editor.boxShape = s
-                    onPick()
-                    open = false
-                }
-            }
-        }
-    }
-}
-
-/** More tools: stitching screenshots, and collages. */
-@Composable
-private fun MoreToolButton(editor: BoardEditor) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        LabeledButton(ToolIcons.More, "More", { open = true }, description = "More tools")
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            PointerRow(ToolIcons.Stitch, "Stitch screenshots", "Join them into one picture", chosen = false) {
-                open = false
-                editor.stitchFromPhone()
-            }
-            PointerRow(ToolIcons.Collage, "Collage", "Lay out photos in a grid", chosen = false) {
-                open = false
-                editor.collageFromPhone()
-            }
-        }
-    }
 }
 
 /** Changes the selected box to another shape. */
@@ -1114,11 +1025,6 @@ private fun PointerRow(icon: ImageVector, label: String, note: String?, chosen: 
     )
 }
 
-@Composable
-private fun ToolButton(tool: Tool, selected: Boolean, onClick: () -> Unit) {
-    LabeledButton(tool.icon, tool.short, onClick, on = selected, dim = !tool.ready, description = tool.label)
-}
-
 /** An icon with its name written under it, so every button says what it does. */
 @Composable
 private fun LabeledButton(
@@ -1159,377 +1065,8 @@ private fun LabeledButton(
     }
 }
 
-/** Colors and actions for the selected item: on the bottom bar of the cover screen, in the side panel inside. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SelectionControls(
-    editor: BoardEditor,
-    item: Item,
-    modifier: Modifier = Modifier,
-    wrap: Boolean = false,
-    onStyle: (() -> Unit)? = null,
-) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (!item.locked && item.kind != ItemKind.Photo) {
-            var picking by remember { mutableStateOf(false) }
-            val dots: @Composable () -> Unit = {
-                for (c in Palette.argb) ColorDot(c, selected = item.mainColor == c, onClick = { editor.setMainColor(c) })
-                val custom = item.mainColor.takeIf { it != Look.NONE && it !in Palette.argb }
-                if (custom != null) ColorDot(custom, selected = true, onClick = { picking = true })
-                MoreColorsQuick { picking = true }
-            }
-            if (wrap) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) { dots() }
-            } else {
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) { dots() }
-            }
-            if (picking) {
-                ColorPickerDialog(
-                    initial = item.mainColor.takeIf { it != Look.NONE } ?: Palette.argb[Palette.RED],
-                    onDismiss = { picking = false },
-                    onPick = {
-                        picking = false
-                        editor.setMainColor(it)
-                    },
-                )
-            }
-        }
-        val actions: @Composable () -> Unit = {
-            if (!item.locked) {
-                if (item.kind == ItemKind.Box) {
-                    ShapeButton(editor, item)
-                    LabeledButton(ToolIcons.Outline, "Outline", { editor.setFilled(false) }, on = !item.hasFill, description = "Outline ${item.shape.label.lowercase()}", toggle = true)
-                    LabeledButton(ToolIcons.Filled, "Filled", { editor.setFilled(true) }, on = item.hasFill, description = "Filled ${item.shape.label.lowercase()}", toggle = true)
-                } else if (item.kind == ItemKind.Photo) {
-                    LabeledButton(ToolIcons.Crop, "Crop", editor::startCrop, description = "Crop photo")
-                    if (item.isStitch) LabeledButton(ToolIcons.Stitch, "Edit stitch", editor::editStitch)
-                    if (item.isCollage) LabeledButton(ToolIcons.Collage, "Edit collage", editor::editCollage)
-                    LabeledButton(ToolIcons.Export, "Export", { editor.exportTarget = item.id }, description = when { item.isStitch -> "Export stitch"; item.isCollage -> "Export collage"; else -> "Export photo" })
-                } else if (item.kind == ItemKind.Frame) {
-                    var naming by remember { mutableStateOf(false) }
-                    LabeledButton(Icons.Filled.Edit, "Name", { naming = true }, description = "Name frame")
-                    LabeledButton(ToolIcons.Export, "Export", { editor.exportTarget = item.id }, description = "Export frame")
-                    if (naming) {
-                        RenameDialog(
-                            current = item.frameTitle(),
-                            onDismiss = { naming = false },
-                            onRename = {
-                                naming = false
-                                editor.setTitle(it)
-                            },
-                            title = "Name frame",
-                        )
-                    }
-                } else if (item.kind == ItemKind.Line) {
-                    EndsButton(editor, item)
-                    RouteButton(editor, item)
-                } else {
-                    LabeledButton(Icons.Filled.Edit, "Edit", { editor.startEditing(item.id) }, description = "Edit text")
-                }
-                if (onStyle != null) LabeledButton(ToolIcons.Style, "Style", onStyle)
-                SelectMoreButton(editor)
-                ArrangeButton(editor)
-                LabeledButton(ToolIcons.Copy, "Duplicate", editor::duplicate)
-                LabeledButton(Icons.Filled.Lock, "Lock", editor::toggleLock)
-                LabeledButton(Icons.Filled.Delete, "Delete", editor::delete)
-            } else {
-                LabeledButton(ToolIcons.Unlock, "Unlock", editor::toggleLock)
-                SelectMoreButton(editor)
-                Text(
-                    "Locked. Unlock to move or change it.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(end = 12.dp),
-                )
-            }
-        }
-        if (wrap) {
-            FlowRow(verticalArrangement = Arrangement.Center) { actions() }
-        } else {
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-            ) { actions() }
-        }
-    }
-}
-
-/** Select more: while it's on, taps add or take away items. */
-@Composable
-private fun SelectMoreButton(editor: BoardEditor) {
-    LabeledButton(
-        ToolIcons.SelectMore,
-        "Select more",
-        { editor.addMode = !editor.addMode },
-        on = editor.addMode,
-        toggle = true,
-    )
-}
-
-/** One Arrange button with the four ways to change what sits in front. */
-@Composable
-private fun ArrangeButton(editor: BoardEditor) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        LabeledButton(ToolIcons.Arrange, "Arrange", { open = true })
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            val forward = editor.canBringForward
-            val backward = editor.canSendBackward
-            MenuRow(ToolIcons.ToFront, "Bring to front", forward) { editor.bringToFront(); open = false }
-            // The one-step moves keep the menu open, so a few taps can walk an item through a pile.
-            MenuRow(ToolIcons.Forward, "Bring forward", forward) { editor.bringForward() }
-            MenuRow(ToolIcons.Backward, "Send backward", backward) { editor.sendBackward() }
-            MenuRow(ToolIcons.ToBack, "Send to back", backward) { editor.sendToBack(); open = false }
-        }
-    }
-}
-
-/** Align and even spacing for two or more picked items. */
-@Composable
-private fun AlignButton(editor: BoardEditor, count: Int) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        LabeledButton(ToolIcons.AlignItemsLeft, "Align", { open = true })
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            fun pick(how: Align) { editor.align(how); open = false }
-            MenuRow(ToolIcons.AlignItemsLeft, "Align left", true) { pick(Align.Left) }
-            MenuRow(ToolIcons.AlignItemsCenter, "Align centers", true) { pick(Align.Center) }
-            MenuRow(ToolIcons.AlignItemsRight, "Align right", true) { pick(Align.Right) }
-            HorizontalDivider()
-            MenuRow(ToolIcons.AlignItemsTop, "Align top", true) { pick(Align.Top) }
-            MenuRow(ToolIcons.AlignItemsMiddle, "Align middles", true) { pick(Align.Middle) }
-            MenuRow(ToolIcons.AlignItemsBottom, "Align bottom", true) { pick(Align.Bottom) }
-            HorizontalDivider()
-            val three = count >= 3
-            MenuRow(ToolIcons.SpaceAcross, "Space evenly across", three, if (three) null else "Pick 3 or more") {
-                editor.spaceEvenly(across = true); open = false
-            }
-            MenuRow(ToolIcons.SpaceDown, "Space evenly down", three, if (three) null else "Pick 3 or more") {
-                editor.spaceEvenly(across = false); open = false
-            }
-        }
-    }
-}
-
-@Composable
-private fun MenuRow(icon: ImageVector, label: String, enabled: Boolean, note: String? = null, onClick: () -> Unit) {
-    DropdownMenuItem(
-        text = {
-            Column {
-                Text(label)
-                if (note != null) Text(note, style = MaterialTheme.typography.bodySmall)
-            }
-        },
-        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp)) },
-        onClick = onClick,
-        enabled = enabled,
-    )
-}
-
-/** Actions for two or more picked items: on the bottom bar of the cover screen, in the side panel inside. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun GroupControls(editor: BoardEditor, picked: List<Item>, modifier: Modifier = Modifier, wrap: Boolean = false) {
-    val anyUnlocked = picked.any { !it.locked }
-    val actions: @Composable () -> Unit = {
-        Text(
-            if (editor.pickedGroup != null) "Group of ${picked.size}" else "${picked.size} picked",
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(horizontal = 8.dp),
-        )
-        if (editor.canStitchPicked) LabeledButton(ToolIcons.Stitch, "Stitch", editor::stitchPicked, description = "Stitch picked photos")
-        if (editor.canCollagePicked) LabeledButton(ToolIcons.Collage, "Collage", editor::collagePicked, description = "Make a collage of picked photos")
-        if (editor.canGroup) LabeledButton(ToolIcons.Group, "Group", editor::group, description = "Group picked items")
-        if (editor.canUngroup) LabeledButton(ToolIcons.Ungroup, "Ungroup", editor::ungroup, description = "Ungroup picked items")
-        AlignButton(editor, picked.size)
-        SelectMoreButton(editor)
-        ArrangeButton(editor)
-        LabeledButton(ToolIcons.Copy, "Duplicate", editor::duplicate)
-        LabeledButton(ToolIcons.Export, "Export", { editor.exportTarget = BoardEditor.EXPORT_PICKED }, description = "Export picked items")
-        if (anyUnlocked) {
-            LabeledButton(Icons.Filled.Lock, "Lock", editor::toggleLock)
-            LabeledButton(Icons.Filled.Delete, "Delete", editor::delete)
-        } else {
-            LabeledButton(ToolIcons.Unlock, "Unlock", editor::toggleLock)
-        }
-    }
-    if (wrap) {
-        FlowRow(modifier, verticalArrangement = Arrangement.Center) { actions() }
-    } else {
-        Row(
-            modifier.horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
-        ) { actions() }
-    }
-}
-
-/** The rainbow button for any color, on the quick color row. */
-@Composable
-private fun MoreColorsQuick(onClick: () -> Unit) {
-    Box(
-        Modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "More colors" },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier
-                .size(26.dp)
-                .clip(CircleShape)
-                .background(
-                    Brush.sweepGradient(
-                        listOf(
-                            Color(0xFFFF3B30), Color(0xFFFFCC00), Color(0xFF34C759),
-                            Color(0xFF007AFF), Color(0xFFAF52DE), Color(0xFFFF3B30),
-                        ),
-                    ),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(Modifier.size(10.dp).clip(CircleShape).background(Color.White))
-        }
-    }
-}
-
-@Composable
-private fun SidePanel(
-    name: String,
-    camera: MutableState<Camera>,
-    editor: BoardEditor,
-    painter: ItemPainter,
-    onRename: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(modifier) {
-        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(
-                            WindowInsetsSides.End + WindowInsetsSides.Top + WindowInsetsSides.Bottom,
-                        ),
-                    )
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-            ) {
-                PanelLabel("Board")
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        name,
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    IconButton(onClick = onRename) {
-                        Icon(Icons.Filled.Edit, contentDescription = "Rename board")
-                    }
-                }
-                Spacer(Modifier.height(20.dp))
-                PanelLabel("Zoom")
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { camera.value = camera.value.withZoom(Camera.nextStepDown(camera.value.zoom)) }) {
-                        Icon(ToolIcons.Minus, contentDescription = "Zoom out")
-                    }
-                    Text(
-                        "${camera.value.zoomPercent}%",
-                        style = MaterialTheme.typography.titleMedium,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.width(64.dp),
-                    )
-                    IconButton(onClick = { camera.value = camera.value.withZoom(Camera.nextStepUp(camera.value.zoom)) }) {
-                        Icon(ToolIcons.Plus, contentDescription = "Zoom in")
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        "Reset",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(onClickLabel = "Reset zoom to 100%") { camera.value = camera.value.withZoom(1f) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                    )
-                }
-                Spacer(Modifier.height(20.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Spacer(Modifier.height(20.dp))
-                val selected = editor.selected
-                val picked = editor.picked
-                PanelLabel(
-                    when {
-                        selected != null -> kindName(selected)
-                        picked.size > 1 -> "Several items"
-                        else -> "Selection"
-                    },
-                )
-                if (editor.croppingId != null) {
-                    Text(
-                        "Cropping. Tap Done when it looks right, or Cancel to leave it as it was.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else if (picked.size > 1) {
-                    GroupControls(editor, picked, wrap = true)
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Drag any of them to move them together.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else if (selected == null) {
-                    Text(
-                        if (editor.panMode) {
-                            "Nothing selected. Tap an item to change it. Dragging empty space moves the board. " +
-                                "To pick several, tap the Move button and choose Select. Long press picks up a locked item."
-                        } else {
-                            "Nothing selected. Tap an item to change it, or drag across empty space to pick several. " +
-                                "Long press picks up a locked item."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    SelectionControls(editor, selected, wrap = true)
-                    if (!selected.locked) {
-                        Spacer(Modifier.height(12.dp))
-                        StyleControls(editor, selected, painter)
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun kindName(item: Item) = when (item.kind) {
-    ItemKind.Sticky -> "Sticky note"
-    ItemKind.Box -> item.shape.label
-    ItemKind.Text -> "Text"
-    ItemKind.Photo -> "Photo"
-    ItemKind.Frame -> "Frame"
-    ItemKind.Line -> "Line"
-}
-
 /** The most photos one pick can add. */
 private const val MAX_PHOTOS = 20
-
-@Composable
-private fun PanelLabel(text: String) {
-    Text(
-        text.uppercase(),
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(bottom = 6.dp),
-    )
-}
 
 /** Export the board, a frame, a photo or the picked items as a picture or PDF, then save it to the phone or share it. */
 @OptIn(ExperimentalLayoutApi::class)

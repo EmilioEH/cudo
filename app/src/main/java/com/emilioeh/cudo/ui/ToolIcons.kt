@@ -390,4 +390,102 @@ object ToolIcons {
             moveTo(4.5f, 13f); lineTo(4.5f, 20f); lineTo(19.5f, 20f); lineTo(19.5f, 13f)
         }
     }
+
+    /** An x, for closing the menu. */
+    val Close = icon("Close") {
+        line { moveTo(6f, 6f); lineTo(18f, 18f); moveTo(18f, 6f); lineTo(6f, 18f) }
+    }
+
+    /** An arrow pointing back, for going up one ring of the menu. */
+    val BackArrow = icon("BackArrow") {
+        line { moveTo(19f, 12f); lineTo(5f, 12f); moveTo(11f, 6f); lineTo(5f, 12f); lineTo(11f, 18f) }
+    }
+
+    /** An eye, for ways of looking at the board. */
+    val Eye = icon("Eye") {
+        line {
+            moveTo(2.5f, 12f); curveTo(5.5f, 6.5f, 18.5f, 6.5f, 21.5f, 12f)
+            curveTo(18.5f, 17.5f, 5.5f, 17.5f, 2.5f, 12f); close()
+        }
+        solid { dot(12f, 12f, 3f) }
+    }
+
+    /** Four squares, for the board itself. */
+    val Grid = icon("Grid") {
+        line {
+            moveTo(4f, 4f); lineTo(10.5f, 4f); lineTo(10.5f, 10.5f); lineTo(4f, 10.5f); close()
+            moveTo(13.5f, 4f); lineTo(20f, 4f); lineTo(20f, 10.5f); lineTo(13.5f, 10.5f); close()
+            moveTo(4f, 13.5f); lineTo(10.5f, 13.5f); lineTo(10.5f, 20f); lineTo(4f, 20f); close()
+            moveTo(13.5f, 13.5f); lineTo(20f, 13.5f); lineTo(20f, 20f); lineTo(13.5f, 20f); close()
+        }
+    }
+
+    /** Two sheets stacked, for frames and layers. */
+    val Layers = icon("Layers") {
+        line {
+            moveTo(12f, 3.5f); lineTo(21f, 8.5f); lineTo(12f, 13.5f); lineTo(3f, 8.5f); close()
+            moveTo(3f, 12.5f); lineTo(12f, 17.5f); lineTo(21f, 12.5f)
+            moveTo(3f, 16f); lineTo(12f, 21f); lineTo(21f, 16f)
+        }
+    }
+
+    /** A small map with the part on screen marked, for the mini map. */
+    val Map = icon("Map") {
+        line {
+            moveTo(3.5f, 5f); lineTo(20.5f, 5f); lineTo(20.5f, 19f); lineTo(3.5f, 19f); close()
+        }
+        solid { moveTo(11f, 9f); lineTo(17f, 9f); lineTo(17f, 14f); lineTo(11f, 14f); close() }
+    }
+
+    /** Four corners pointing out, for fitting the whole board on screen. */
+    val FitAll = icon("FitAll") {
+        line {
+            moveTo(4f, 9f); lineTo(4f, 4f); lineTo(9f, 4f)
+            moveTo(15f, 4f); lineTo(20f, 4f); lineTo(20f, 9f)
+            moveTo(20f, 15f); lineTo(20f, 20f); lineTo(15f, 20f)
+            moveTo(9f, 20f); lineTo(4f, 20f); lineTo(4f, 15f)
+        }
+    }
+
+    /** A magnifying glass, for zoom. */
+    val Zoom = icon("Zoom") {
+        line {
+            moveTo(4f, 10.5f); curveTo(4f, 2f, 17f, 2f, 17f, 10.5f); curveTo(17f, 19f, 4f, 19f, 4f, 10.5f); close()
+            moveTo(15.2f, 15.2f); lineTo(20.5f, 20.5f)
+        }
+    }
+
+    /** Arrows pointing left and right, for moving the menu to the other side. */
+    val Flip = icon("Flip") {
+        line {
+            moveTo(3.5f, 9f); lineTo(20.5f, 9f); moveTo(16.5f, 5f); lineTo(20.5f, 9f); lineTo(16.5f, 13f)
+            moveTo(20.5f, 15f); lineTo(3.5f, 15f); moveTo(7.5f, 11f); lineTo(3.5f, 15f); lineTo(7.5f, 19f)
+        }
+    }
+
+    /** A pencil, for changing what's picked. */
+    val Pencil = icon("Pencil") {
+        line {
+            moveTo(4f, 20f); lineTo(4.8f, 15.8f); lineTo(15.5f, 5.1f); lineTo(18.9f, 8.5f); lineTo(8.2f, 19.2f); close()
+            moveTo(13.3f, 7.3f); lineTo(16.7f, 10.7f)
+        }
+    }
+
+    /** A bin, for delete. */
+    val Trash = icon("Trash") {
+        line {
+            moveTo(4f, 6.5f); lineTo(20f, 6.5f)
+            moveTo(9f, 6.5f); lineTo(9f, 4f); lineTo(15f, 4f); lineTo(15f, 6.5f)
+            moveTo(6f, 6.5f); lineTo(7f, 20f); lineTo(17f, 20f); lineTo(18f, 6.5f)
+            moveTo(10f, 10f); lineTo(10f, 16.5f); moveTo(14f, 10f); lineTo(14f, 16.5f)
+        }
+    }
+
+    /** A padlock, for lock. */
+    val Lock = icon("Lock") {
+        line {
+            moveTo(5f, 11f); lineTo(19f, 11f); lineTo(19f, 20.5f); lineTo(5f, 20.5f); close()
+            moveTo(8f, 11f); lineTo(8f, 8f); curveTo(8f, 2.5f, 16f, 2.5f, 16f, 8f); lineTo(16f, 11f)
+        }
+    }
 }

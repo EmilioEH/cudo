@@ -3,6 +3,7 @@ package com.emilioeh.cudo.edit
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.emilioeh.cudo.model.Angles
@@ -203,9 +204,10 @@ class BoardEditor(
     var readout by mutableStateOf<Readout?>(null)
         private set
 
-    var width = 1f
+    // Kept as state so things drawn from the view size, like the mini map, follow a resize.
+    var width by mutableFloatStateOf(1f)
         private set
-    var height = 1f
+    var height by mutableFloatStateOf(1f)
         private set
     var density = 1f
         private set
@@ -1597,6 +1599,45 @@ class BoardEditor(
     /** The view that shows everything on the board, or null if it's empty. */
     fun extent(): FloatArray? = com.emilioeh.cudo.model.itemsBounds(items)
 
+    /** Moves and zooms the view so the whole board shows. Says so when the board is empty. */
+    fun fitBoard() {
+        val b = extent()
+        if (b == null) {
+            note = "The board is empty, so there's nothing to fit."
+            return
+        }
+        val fit = cam.fitting(b, width, height, density, margin = FIT_MARGIN)
+        camera.value = fit.withZoom(fit.zoom)
+    }
+
+    /**
+     * Moves the view to [id] and picks it. A frame fills the screen; anything else keeps the zoom
+     * unless it's too big to show, then the view zooms out to fit it.
+     */
+    fun showItem(id: String) {
+        val item = items.firstOrNull { it.id == id } ?: return
+        if (editingId != null) finishEditing()
+        if (croppingId != null) cancelCrop()
+        placing = null
+        val b = item.bounds()
+        val fit = cam.fitting(b, width, height, density, margin = FIT_MARGIN)
+        camera.value = if (item.kind == ItemKind.Frame) {
+            fit.withZoom(fit.zoom)
+        } else {
+            Camera((b[0] + b[2]) / 2f, (b[1] + b[3]) / 2f, cam.zoom).withZoom(minOf(cam.zoom, fit.zoom))
+        }
+        pick(id)
+    }
+
+    /** Puts the board point ([wx], [wy]) in the middle of the screen, keeping the zoom. */
+    fun lookAt(wx: Float, wy: Float) {
+        if (!wx.isFinite() || !wy.isFinite()) return
+        camera.value = cam.copy(centerX = wx, centerY = wy)
+    }
+
+    /** The part of the board on screen now: left, top, right, bottom. */
+    fun viewBounds(): FloatArray = floatArrayOf(worldX(0f), worldY(0f), worldX(width), worldY(height))
+
     companion object {
         const val HANDLE_TOUCH_DP = 24f
         /** Items moved by a finger get the magnifier when they're smaller than this on screen. */
@@ -1611,6 +1652,8 @@ class BoardEditor(
         const val TAP_SIZE_DP = 12f
         /** The longest gap between two taps that still counts as a double tap. */
         const val DOUBLE_TAP_MS = 400L
+        /** Room left around the board or a frame when the view fits it, as a share of the screen. */
+        const val FIT_MARGIN = 0.08f
         /** [exportTarget] value for exporting the whole board. */
         const val EXPORT_BOARD = ""
         /** [exportTarget] value for exporting just the picked items. */
