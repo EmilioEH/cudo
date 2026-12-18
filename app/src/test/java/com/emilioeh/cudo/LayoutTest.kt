@@ -8,6 +8,8 @@ import com.emilioeh.cudo.model.Item
 import com.emilioeh.cudo.model.ItemKind
 import com.emilioeh.cudo.ui.ArcState
 import com.emilioeh.cudo.ui.Ring
+import com.emilioeh.cudo.ui.keepClear
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -23,8 +25,8 @@ class LayoutTest {
     @Test fun backWalksUpOneRingThenCloses() {
         val arc = ArcState()
         arc.openAt(Ring.Make)
-        arc.ring = Ring.Add
-        arc.ring = Ring.Shapes
+        arc.go(Ring.Add)
+        arc.go(Ring.Shapes)
         assertTrue(arc.back())
         assertEquals(Ring.Add, arc.ring)
         assertTrue(arc.back())
@@ -37,9 +39,37 @@ class LayoutTest {
     @Test fun moreGoesBackToTheItemActions() {
         val arc = ArcState()
         arc.openAt(Ring.Act)
-        arc.ring = Ring.More
+        arc.go(Ring.More)
         arc.back()
         assertEquals(Ring.Act, arc.ring)
+    }
+
+    @Test fun anItemUnderTheMenuMovesUpOrAside() {
+        // A 1000 by 2000 screen at density 2; the item sits in the bottom right corner.
+        val cam = Camera()
+        val bounds = floatArrayOf(150f, 380f, 240f, 470f)
+        val shift = keepClear(cam, bounds, 1000f, 2000f, 2f, arcRadius = 400f, arcLeft = false, insetBottom = 0f, topLimit = 0f, margin = 20f)
+        assertNotNull(shift)
+        val s = shift!!
+        // Once moved, no corner of it is inside the menu's circle.
+        val l = cam.toScreenX(bounds[0], 1000f, 2f) + s.x
+        val t = cam.toScreenY(bounds[1], 2000f, 2f) + s.y
+        val r = cam.toScreenX(bounds[2], 1000f, 2f) + s.x
+        val b = cam.toScreenY(bounds[3], 2000f, 2f) + s.y
+        val nx = 1000f.coerceIn(l, r) - 1000f
+        val ny = 2000f.coerceIn(t, b) - 2000f
+        assertTrue(nx * nx + ny * ny >= 400f * 400f)
+    }
+
+    @Test fun anItemClearOfTheMenuStays() {
+        val shift = keepClear(Camera(), floatArrayOf(-50f, -50f, 50f, 50f), 1000f, 2000f, 2f, 400f, false, 0f, 0f, 20f)
+        assertNull(shift)
+    }
+
+    @Test fun anItemUnderThePanelMovesDown() {
+        val shift = keepClear(Camera(), floatArrayOf(-50f, -480f, 50f, -400f), 1000f, 2000f, 2f, 0f, false, 0f, topLimit = 600f, margin = 20f)
+        assertNotNull(shift)
+        assertTrue(shift!!.y > 0f)
     }
 
     @Test fun fitBoardShowsEverything() {
