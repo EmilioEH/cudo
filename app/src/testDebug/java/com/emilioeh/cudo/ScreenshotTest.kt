@@ -356,8 +356,6 @@ class ScreenshotTest {
         tap("View options")
         compose.onNodeWithContentDescription("Select mode").assertIsNotSelected()
         tap("Select mode")
-        tools()
-        tap("View options")
         compose.onNodeWithContentDescription("Select mode").assertIsSelected()
         shot("28-select-mode-cover")
     }
@@ -440,7 +438,7 @@ class ScreenshotTest {
         tap("Style")
         tap("Change shape")
         tap("Diamond")
-        compose.onNodeWithContentDescription("Outline diamond").assertExists()
+        compose.onNodeWithContentDescription("Diamond").assertIsSelected()
         shot("44-box-changed-to-diamond-cover")
     }
     @Config(qualifiers = COVER) @Test fun roundCornersCover() {
@@ -638,7 +636,6 @@ class ScreenshotTest {
         actions()
         tap("Arrange")
         tap("Group picked items")
-        tap("Back")
         ring("Group of 2")
         shot("63-group-made-cover")
     }
@@ -969,7 +966,7 @@ class ScreenshotTest {
         tap("Add an icon")
         compose.onNodeWithText("Common").assertExists()
         shot("93-icon-panel-cover")
-        compose.onNodeWithContentDescription("Search icons").performTextInput("arrow")
+        compose.onNodeWithContentDescription("Search icons").performTextInput("arrow forward")
         compose.waitForIdle()
         shot("94-icon-search-cover")
         compose.onAllNodesWithContentDescription("Icon: arrow forward").onFirst().performClick()
@@ -994,7 +991,7 @@ class ScreenshotTest {
         // A built-in font needs no download, so picking it changes the text at once.
         compose.onNodeWithContentDescription("JetBrains Mono").performClick()
         compose.waitForIdle()
-        compose.onAllNodesWithText("JetBrains Mono").onFirst().assertExists()
+        compose.onNodeWithContentDescription("JetBrains Mono").assertIsSelected()
         shot("98-font-picked-inner")
     }
 

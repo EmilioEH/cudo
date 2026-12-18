@@ -271,7 +271,7 @@ private fun exportItems(arc: ArcState, hooks: ArcHooks): List<ArcItem> {
         add(ArcItem("PDF", null, if (pages) "PDF, whole board on one page" else "PDF") { pick(ExportFormat.PDF, false) })
         if (pages) {
             val label = if (hooks.frameCount == 1) "Frame page" else "Page per frame"
-            add(ArcItem(label, null, "PDF, $label".lowercase().replaceFirstChar { it.uppercase() }) { pick(ExportFormat.PDF, true) })
+            add(ArcItem(label, null, "PDF, ${label.lowercase()}") { pick(ExportFormat.PDF, true) })
         }
     }
 }

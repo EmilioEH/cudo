@@ -6,6 +6,14 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import kotlin.math.atan2
+import kotlin.math.hypot
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -129,6 +138,9 @@ fun ArcMenu(
     val starts = FloatArray(items.size + 1)
     items.forEachIndexed { i, it -> starts[i + 1] = starts[i] + 90f * it.weight / total }
 
+    val latestItems by rememberUpdatedState(items)
+    val latestStarts by rememberUpdatedState(starts)
+
     /** A point [deg] degrees along the band from the side, as an angle on screen. */
     fun screenAngle(deg: Float): Float = if (left) 270f + deg else 270f - deg
 
@@ -143,6 +155,35 @@ fun ArcMenu(
                         scaleY = s
                         alpha = progress
                         transformOrigin = TransformOrigin(if (left) 0f else 1f, 1f)
+                        // Only the band itself takes touches; the board shows and works around it.
+                        clip = true
+                        shape = GenericShape { box, _ ->
+                            val x = if (left) 0f else box.width
+                            val y = box.height
+                            val o = outerPx + 4.dp.toPx()
+                            val n = (innerPx - 4.dp.toPx()).coerceAtLeast(0f)
+                            val start = if (left) 270f else 180f
+                            arcTo(Rect(x - o, y - o, x + o, y + o), start, 90f, true)
+                            arcTo(Rect(x - n, y - n, x + n, y + n), start + 90f, -90f, false)
+                            close()
+                        }
+                    }
+                    .pointerInput(left, outerPx, innerPx) {
+                        // A tap picks the choice by where it falls along the band, so choices
+                        // close together never catch each other's taps.
+                        detectTapGestures { p ->
+                            val dx = p.x - cx
+                            val dy = p.y - cy
+                            if (hypot(dx, dy) > outerPx + 4.dp.toPx()) return@detectTapGestures
+                            val ang = (atan2(dy, dx) * 180f / PI.toFloat() + 360f) % 360f
+                            val deg = if (left) ang - 270f else 270f - ang
+                            if (deg < 0f || deg > 90f) return@detectTapGestures
+                            val now = latestItems
+                            val ends = latestStarts
+                            val i = now.indices.firstOrNull { deg >= ends[it] && deg <= ends[it + 1] } ?: return@detectTapGestures
+                            val item = now[i]
+                            if (item.enabled) item.onClick()
+                        }
                     },
             ) {
                 val ring = colors.chrome
@@ -284,10 +325,11 @@ private fun Wedge(item: ArcItem, w: Dp, h: Dp, labelSp: Float) {
     Column(
         Modifier
             .size(w, h)
-            .clickable(enabled = item.enabled, role = Role.Button, onClick = item.onClick)
             .semantics(mergeDescendants = true) {
                 contentDescription = item.description
                 selected = item.on
+                role = Role.Button
+                if (item.enabled) onClick { item.onClick(); true } else disabled()
             }
             .alpha(if (item.enabled) 1f else 0.35f),
         horizontalAlignment = Alignment.CenterHorizontally,
