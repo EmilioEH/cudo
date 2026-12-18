@@ -235,12 +235,19 @@ class ScreenshotTest {
     }
 
     /** Opens the corner menu with nothing picked. */
-    private fun tools() = tap("Open tools")
+    private fun tools() = tap("Open menu")
 
     /** Makes sure the corner menu shows what's picked; it opens by itself when something is picked. */
     private fun actions() {
         compose.waitForIdle()
-        if (compose.onAllNodesWithContentDescription("Item actions").fetchSemanticsNodes().isNotEmpty()) tap("Item actions")
+        if (compose.onAllNodesWithContentDescription("Open menu").fetchSemanticsNodes().isNotEmpty()) tap("Open menu")
+    }
+
+    /** Checks the corner button names this ring. */
+    private fun ring(name: String) {
+        compose.onNode(
+            androidx.compose.ui.test.SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, name),
+        ).assertExists()
     }
 
     @Config(qualifiers = COVER) @Test fun boardsCover() {
@@ -262,19 +269,26 @@ class ScreenshotTest {
     @Config(qualifiers = COVER) @Test fun styleSheetCover() {
         board(items = styled, selected = "s2")
         actions()
-        compose.onNodeWithContentDescription("Style").performClick()
-        compose.waitForIdle()
-        shot("14-style-sheet-cover")
+        tap("Style")
+        ring("Style")
+        compose.onNodeWithContentDescription("Back").assertExists()
+        shot("14-style-ring-cover")
+        tap("Color")
+        ring("Color")
+        compose.onNodeWithContentDescription("Blue").assertExists()
+        tap("Blue")
+        compose.onNodeWithContentDescription("Blue").assertIsSelected()
+        shot("14b-color-ring-cover")
     }
     @Config(qualifiers = COVER) @Test fun colorPickerCover() {
         board(items = styled, selected = "frame")
         compose.waitForIdle()
         actions()
         tap("Style")
-        compose.mainClock.autoAdvance = false
-        compose.onAllNodesWithContentDescription("More colors")[0].performClick()
-        compose.mainClock.advanceTimeBy(1_000)
-        captureScreenRoboImage("$OUT/15-color-picker-cover.png")
+        tap("Color")
+        tap("More colors")
+        compose.onNodeWithContentDescription("Done with color").assertExists()
+        shot("15-color-panel-cover")
     }
     @Config(qualifiers = INNER) @Test fun styledInnerDark() { board(dark = true, items = styled); shot("16-styled-inner-dark") }
     @Config(qualifiers = COVER) @Test fun photosCover() { board(items = photos, selected = "screen"); shot("17-photo-selected-cover") }
@@ -308,23 +322,22 @@ class ScreenshotTest {
         board(items = notes, selected = "s1")
         compose.waitForIdle()
         actions()
-        compose.mainClock.autoAdvance = false
-        compose.onNodeWithContentDescription("Arrange").performClick()
-        compose.mainClock.advanceTimeBy(1_000)
-        compose.onNodeWithText("Bring forward").assertExists()
-        captureScreenRoboImage("$OUT/24-arrange-menu-cover.png")
-        compose.onNode(isPopup()).captureRoboImage("$OUT/24b-arrange-menu-only.png")
+        tap("Arrange")
+        ring("Arrange")
+        compose.onNodeWithContentDescription("Bring forward").assertExists()
+        compose.onNodeWithContentDescription("Lock").assertExists()
+        shot("24-arrange-ring-cover")
     }
     @Config(qualifiers = COVER) @Test fun alignMenuCover() {
         board(items = notes, picked = listOf("s1", "s2", "hl"))
         compose.waitForIdle()
         actions()
-        compose.mainClock.autoAdvance = false
-        compose.onNodeWithContentDescription("Arrange").performClick()
-        compose.mainClock.advanceTimeBy(1_000)
-        compose.onNodeWithText("Space evenly across").assertExists()
-        captureScreenRoboImage("$OUT/25-align-menu-cover.png")
-        compose.onNode(isPopup()).captureRoboImage("$OUT/25b-align-menu-only.png")
+        tap("Arrange")
+        compose.onNodeWithContentDescription("Group picked items").assertExists()
+        tap("Align")
+        ring("Align")
+        compose.onNodeWithContentDescription("Space evenly across").assertExists()
+        shot("25-align-ring-cover")
     }
     @Config(qualifiers = INNER) @Test fun groupInner() { board(items = notes, picked = listOf("s1", "s2")); shot("26-group-inner") }
     @Config(qualifiers = COVER) @Test fun selectMoreCover() {
@@ -359,6 +372,7 @@ class ScreenshotTest {
         tap("Add items")
         tap("Arrows and lines")
         tap("Line")
+        compose.onNodeWithContentDescription("Open menu").assertExists()
         compose.onNodeWithContentDescription("Stop drawing").assertExists()
         compose.onNodeWithText("Drag from one item to another to connect them with a line").assertExists()
         shot("33-line-tool-cover")
@@ -372,7 +386,7 @@ class ScreenshotTest {
         tools()
         tap("Add items")
         tap("Frames")
-        compose.onNodeWithText("Frame size").assertExists()
+        ring("Frames")
         shot("36a-frame-sizes-ring-cover")
         tap("iPhone")
         compose.onNodeWithText("Drag to draw a frame, or tap for one at iPhone size").assertExists()
@@ -383,23 +397,27 @@ class ScreenshotTest {
         compose.waitForIdle()
         tools()
         tap("Board options")
-        compose.onNodeWithContentDescription("Export board").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText("Save to phone").assertExists()
-        compose.onNodeWithText("Everything on the board.").assertExists()
-        captureScreenRoboImage("$OUT/37-export-dialog-cover.png")
+        tap("Export board")
+        ring("Export")
+        compose.onNodeWithContentDescription("PNG, sharpest for screens and text").assertExists()
+        shot("37-export-ring-cover")
+        tap("PNG, sharpest for screens and text")
+        ring("Save or share")
+        compose.onNodeWithContentDescription("Save to phone").assertExists()
+        compose.onNodeWithContentDescription("Share").assertExists()
+        shot("37b-save-or-share-cover")
     }
     @Config(qualifiers = COVER) @Test fun lineStyleSheetCover() {
         board(items = routes, selected = "a2")
         compose.waitForIdle()
         actions()
         tap("Style")
+        compose.onNodeWithContentDescription("Line style").assertExists()
         tap("Line type")
-        compose.waitUntilAtLeastOneExists(androidx.compose.ui.test.hasText("Square corners, like a flow chart"), 5_000)
-        compose.onNodeWithText("Curved").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText("Line style").assertExists()
-        shot("38-line-style-sheet-cover")
+        ring("Line type")
+        tap("Curved")
+        compose.onNodeWithContentDescription("Curved").assertIsSelected()
+        shot("38-line-type-ring-cover")
     }
     @Config(qualifiers = COVER) @Test fun shapesCover() { board(items = shapes); shot("41-shapes-cover") }
     @Config(qualifiers = INNER) @Test fun shapesInnerDark() { board(dark = true, items = shapes, selected = "c"); shot("42-circle-selected-inner-dark") }
@@ -421,9 +439,7 @@ class ScreenshotTest {
         actions()
         tap("Style")
         tap("Change shape")
-        compose.waitUntilAtLeastOneExists(androidx.compose.ui.test.hasText("Diamond"), 5_000)
-        compose.onNodeWithText("Diamond").performClick()
-        compose.waitForIdle()
+        tap("Diamond")
         compose.onNodeWithContentDescription("Outline diamond").assertExists()
         shot("44-box-changed-to-diamond-cover")
     }
@@ -431,10 +447,12 @@ class ScreenshotTest {
         board(items = shapes, selected = "r")
         compose.waitForIdle()
         actions()
-        compose.onNodeWithContentDescription("Style").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithContentDescription("Round corners").assertExists()
-        shot("45-round-corners-style-cover")
+        tap("Style")
+        tap("Round corners")
+        ring("Corners")
+        tap("Large corners")
+        compose.onNodeWithContentDescription("Large corners").assertIsSelected()
+        shot("45-corners-ring-cover")
     }
     @Config(qualifiers = COVER) @Test fun roundedPhotoAndNoteCover() {
         board(items = listOf(
@@ -521,10 +539,9 @@ class ScreenshotTest {
         shot("57-stitch-selected-cover")
         actions()
         tap("More actions")
-        compose.onNodeWithContentDescription("Export stitch").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText("The picture at full size, cut as it shows on the board.").assertExists()
-        compose.onNodeWithText("Save to phone").assertExists()
+        tap("Export stitch")
+        ring("Export")
+        compose.onNodeWithContentDescription("JPG, smaller file for photos").assertExists()
     }
 
     @Config(qualifiers = COVER) @Test fun stitchCover() {
@@ -609,7 +626,8 @@ class ScreenshotTest {
     @Config(qualifiers = COVER) @Test fun groupedCover() {
         board(items = playButton, selected = "ring")
         actions()
-        compose.onNodeWithText("Group of 2").assertExists()
+        ring("Group of 2")
+        tap("Arrange")
         compose.onNodeWithContentDescription("Ungroup picked items").assertExists()
         shot("62-grouped-cover")
     }
@@ -618,8 +636,10 @@ class ScreenshotTest {
     @Config(qualifiers = COVER) @Test fun groupButtonCover() {
         board(items = playButton.map { it.copy(group = "") }, picked = listOf("ring", "tri"))
         actions()
-        compose.onNodeWithContentDescription("Group picked items").performClick()
-        compose.onNodeWithText("Group of 2").assertExists()
+        tap("Arrange")
+        tap("Group picked items")
+        tap("Back")
+        ring("Group of 2")
         shot("63-group-made-cover")
     }
 
@@ -680,14 +700,10 @@ class ScreenshotTest {
         compose.waitForIdle()
         tools()
         tap("Board options")
-        compose.onNodeWithContentDescription("Export board").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText("PDF").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText("Page per frame").assertExists()
-        compose.onNodeWithText("Whole board").assertExists()
-        compose.onNodeWithText("2 pages, one for each frame, top to bottom and left to right.").assertExists()
-        captureScreenRoboImage("$OUT/69-export-pdf-pages-cover.png")
+        tap("Export board")
+        compose.onNodeWithContentDescription("PDF, page per frame").assertExists()
+        compose.onNodeWithContentDescription("PDF, whole board on one page").assertExists()
+        shot("69-export-pdf-pages-cover")
     }
 
     /** Two or more picked items offer Export, which shows just them. */
@@ -696,11 +712,10 @@ class ScreenshotTest {
         compose.waitForIdle()
         actions()
         tap("More actions")
-        compose.onNodeWithContentDescription("Export picked items").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText("Export picked items").assertExists()
-        compose.onNodeWithText("Just the picked items, with nothing else around them.").assertExists()
-        captureScreenRoboImage("$OUT/70-export-picked-cover.png")
+        tap("Export picked items")
+        ring("Export")
+        compose.onNodeWithContentDescription("PDF").assertExists()
+        shot("70-export-picked-cover")
     }
 
     /** The picture of two picked boxes keeps the arrow between them and nothing else. */
@@ -811,11 +826,14 @@ class ScreenshotTest {
         board(items = shapes, selected = "r")
         compose.waitForIdle()
         actions()
-        compose.onNodeWithContentDescription("Style").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText("Lock proportions").assertExists()
-        compose.onNodeWithText("Turn 45°").assertExists()
-        shot("79-shape-angle-style-cover")
+        tap("Style")
+        tap("Change shape")
+        compose.onNodeWithContentDescription("Lock proportions").assertExists()
+        tap("Back")
+        tap("Angle")
+        tap("Turn to 45°")
+        compose.onNodeWithContentDescription("Turn to 45°").assertIsSelected()
+        shot("79-angle-ring-cover")
     }
 
     // The corner menu.
@@ -828,7 +846,7 @@ class ScreenshotTest {
         shot("81-arc-make-cover")
         tap("Add items")
         compose.onNodeWithContentDescription("Back").assertExists()
-        compose.onNodeWithText("Add").assertExists()
+        ring("Add")
         shot("82-arc-add-cover")
         tap("Back")
         compose.onNodeWithContentDescription("Add items").assertExists()
@@ -854,7 +872,7 @@ class ScreenshotTest {
         shot("85-arc-act-cover")
         tap("More actions")
         compose.onNodeWithContentDescription("Edit text").assertExists()
-        compose.onNodeWithContentDescription("Lock").assertExists()
+        compose.onNodeWithContentDescription("Select more").assertExists()
         shot("86-arc-more-cover")
     }
 
@@ -878,7 +896,7 @@ class ScreenshotTest {
         }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Duplicate").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Open tools").assertExists()
+        compose.onNodeWithContentDescription("Open menu").assertExists()
         shot("100-arc-folds-on-empty-tap-cover")
     }
 
@@ -910,12 +928,12 @@ class ScreenshotTest {
         shot("89-layers-panel-inner")
     }
 
-    /** On the cover screen the list comes up from the bottom. */
+    /** On the cover screen the list slides in from the left too. */
     @Config(qualifiers = COVER) @Test fun layersSheetCover() {
         board(items = routes)
         tap("Frames and layers")
         compose.waitForIdle()
-        captureScreenRoboImage("$OUT/90-frames-sheet-cover.png")
+        shot("90-frames-panel-cover")
     }
 
     // ---- fonts and icons
@@ -937,9 +955,10 @@ class ScreenshotTest {
         board(items = iconBoard, selected = "i2")
         actions()
         tap("Style")
+        compose.onNodeWithContentDescription("Color").assertExists()
+        tap("Fill")
         compose.onNodeWithContentDescription("Filled icon").assertExists()
-        compose.onNodeWithText("Icon color").assertExists()
-        shot("92-icon-style-cover")
+        shot("92-icon-fill-ring-cover")
         tap("Filled icon")
         compose.onNodeWithContentDescription("Filled icon").assertIsSelected()
     }
@@ -949,10 +968,10 @@ class ScreenshotTest {
         tap("Photos, icons, stitching and collages")
         tap("Add an icon")
         compose.onNodeWithText("Common").assertExists()
-        captureScreenRoboImage("$OUT/93-icon-picker-cover.png")
+        shot("93-icon-panel-cover")
         compose.onNodeWithContentDescription("Search icons").performTextInput("arrow")
         compose.waitForIdle()
-        captureScreenRoboImage("$OUT/94-icon-search-cover.png")
+        shot("94-icon-search-cover")
         compose.onAllNodesWithContentDescription("Icon: arrow forward").onFirst().performClick()
         compose.waitForIdle()
         // The icon lands on the board, picked, with its actions open.
@@ -963,17 +982,29 @@ class ScreenshotTest {
         board(items = notes, selected = "t")
         actions()
         tap("Style")
-        compose.onNodeWithText("More fonts").performClick()
-        compose.waitForIdle()
+        tap("Font and text")
+        ring("Text")
+        shot("96a-text-ring-inner")
+        tap("Font")
         compose.onNodeWithText("Built in, work without a connection").assertExists()
-        captureScreenRoboImage("$OUT/96-font-picker-inner.png")
+        shot("96-font-panel-inner")
         compose.onNodeWithContentDescription("Search fonts").performTextInput("mono")
         compose.waitForIdle()
-        captureScreenRoboImage("$OUT/97-font-search-inner.png")
+        shot("97-font-search-inner")
         // A built-in font needs no download, so picking it changes the text at once.
         compose.onNodeWithContentDescription("JetBrains Mono").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("JetBrains Mono").assertExists()
+        compose.onAllNodesWithText("JetBrains Mono").onFirst().assertExists()
         shot("98-font-picked-inner")
+    }
+
+    /** A note low in the corner moves up out from under the menu when it's picked. */
+    @Config(qualifiers = COVER) @Test fun arcMovesBoardCover() {
+        board(items = listOf(
+            Item("low", ItemKind.Sticky, 150f, 240f, 120f, 120f, text = "Under the menu"),
+        ), selected = "low")
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Duplicate").assertExists()
+        shot("102-board-moves-for-arc-cover")
     }
 }

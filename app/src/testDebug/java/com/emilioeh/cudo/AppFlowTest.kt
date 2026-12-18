@@ -48,7 +48,7 @@ class AppFlowTest {
         // The new board opens straight away.
         compose.waitUntilAtLeastOneExists(hasContentDescription("Back to boards"), 5_000)
         // The cover screen keeps the board's name off the top bar to leave room.
-        compose.onNodeWithContentDescription("Open tools").assertExistsCompat()
+        compose.onNodeWithContentDescription("Open menu").assertExistsCompat()
         compose.onNodeWithContentDescription("Back to boards").performClick()
 
         compose.waitUntilAtLeastOneExists(hasText("1 board"), 5_000)
@@ -63,8 +63,8 @@ class AppFlowTest {
         compose.onNodeWithText("Board 1").performClick()
 
         // Notes are in the corner menu: + opens it, then Add, then Note.
-        compose.waitUntilAtLeastOneExists(hasContentDescription("Open tools"), 5_000)
-        compose.onNodeWithContentDescription("Open tools").performClick()
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Open menu"), 5_000)
+        compose.onNodeWithContentDescription("Open menu").performClick()
         compose.onNodeWithContentDescription("Add items").performClick()
         compose.waitUntilAtLeastOneExists(hasContentDescription("Sticky note"), 5_000)
         compose.onNodeWithContentDescription("Sticky note").performClick()
