@@ -573,6 +573,9 @@ private fun CropPart(
                 val fitH = fitW * ratio
                 val reach = with(density) { 28.dp.toPx() }
                 val accent = MaterialTheme.colorScheme.primary
+                val paper = MaterialTheme.colorScheme.surface
+                // Where the finger is while it drags a corner or side, for the magnifier.
+                var finger by remember { mutableStateOf<Offset?>(null) }
                 Box(
                     Modifier
                         .size(with(density) { fitW.toDp() }, with(density) { fitH.toDp() })
@@ -580,39 +583,51 @@ private fun CropPart(
                         .pointerInput(fitW, fitH) {
                             var grip = Grip.Whole
                             detectDragGestures(
-                                onDragStart = { at -> grip = gripAt(box, at, fitW, fitH, reach) },
+                                onDragStart = { at ->
+                                    grip = gripAt(box, at, fitW, fitH, reach)
+                                    finger = if (grip == Grip.Whole) null else at
+                                },
+                                onDragEnd = { finger = null },
+                                onDragCancel = { finger = null },
                             ) { change, drag ->
                                 change.consume()
+                                if (finger != null) finger = change.position
                                 box = dragBox(box, grip, drag.x / fitW, drag.y / fitH)
                             }
                         },
                 ) {
                     Canvas(Modifier.fillMaxSize()) {
-                        if (image != null) {
-                            drawImage(
-                                image,
-                                dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-                                filterQuality = FilterQuality.Medium,
-                            )
-                        } else {
-                            drawRect(Color(0xFFE9ECEF))
+                        val scene: DrawScope.() -> Unit = {
+                            if (image != null) {
+                                drawImage(
+                                    image,
+                                    dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                                    filterQuality = FilterQuality.Medium,
+                                )
+                            } else {
+                                drawRect(Color(0xFFE9ECEF))
+                            }
+                            dimOutside(box)
+                            val (l, t, r, b) = box
+                            val tl = Offset(size.width * l, size.height * t)
+                            val br = Offset(size.width * r, size.height * b)
+                            drawRect(accent, topLeft = tl, size = Size(br.x - tl.x, br.y - tl.y), style = Stroke(3.dp.toPx()))
+                            val dot = 9.dp.toPx()
+                            for (p in listOf(tl, Offset(br.x, tl.y), Offset(tl.x, br.y), br)) {
+                                drawCircle(Color.White, radius = dot, center = p)
+                                drawCircle(accent, radius = dot, center = p, style = Stroke(3.dp.toPx()))
+                            }
+                            val mid = 6.dp.toPx()
+                            for (p in listOf(
+                                Offset((tl.x + br.x) / 2, tl.y), Offset((tl.x + br.x) / 2, br.y),
+                                Offset(tl.x, (tl.y + br.y) / 2), Offset(br.x, (tl.y + br.y) / 2),
+                            )) {
+                                drawCircle(accent, radius = mid, center = p)
+                            }
                         }
-                        dimOutside(box)
-                        val (l, t, r, b) = box
-                        val tl = Offset(size.width * l, size.height * t)
-                        val br = Offset(size.width * r, size.height * b)
-                        drawRect(accent, topLeft = tl, size = Size(br.x - tl.x, br.y - tl.y), style = Stroke(3.dp.toPx()))
-                        val dot = 9.dp.toPx()
-                        for (p in listOf(tl, Offset(br.x, tl.y), Offset(tl.x, br.y), br)) {
-                            drawCircle(Color.White, radius = dot, center = p)
-                            drawCircle(accent, radius = dot, center = p, style = Stroke(3.dp.toPx()))
-                        }
-                        val mid = 6.dp.toPx()
-                        for (p in listOf(
-                            Offset((tl.x + br.x) / 2, tl.y), Offset((tl.x + br.x) / 2, br.y),
-                            Offset(tl.x, (tl.y + br.y) / 2), Offset(br.x, (tl.y + br.y) / 2),
-                        )) {
-                            drawCircle(accent, radius = mid, center = p)
+                        scene()
+                        finger?.let { f ->
+                            drawLoupe(f, Loupe.place(f.x, f.y, size.width, size.height, density), paper, scene)
                         }
                     }
                 }
