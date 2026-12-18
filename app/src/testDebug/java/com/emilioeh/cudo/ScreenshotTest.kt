@@ -61,6 +61,7 @@ private const val INNER = "w816dp-h616dp-xxhdpi"
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35])
+@OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
 class ScreenshotTest {
     @get:Rule val compose = createComposeRule()
 
@@ -388,12 +389,9 @@ class ScreenshotTest {
         compose.waitForIdle()
         actions()
         tap("Style")
-        compose.mainClock.autoAdvance = false
-        compose.onNodeWithContentDescription("Line type").performClick()
-        compose.mainClock.advanceTimeBy(1_000)
-        compose.onNodeWithText("Square corners, like a flow chart").assertExists()
+        tap("Line type")
+        compose.waitUntilAtLeastOneExists(androidx.compose.ui.test.hasText("Square corners, like a flow chart"), 5_000)
         compose.onNodeWithText("Curved").performClick()
-        compose.mainClock.autoAdvance = true
         compose.waitForIdle()
         compose.onNodeWithText("Line style").assertExists()
         shot("38-line-style-sheet-cover")
@@ -417,11 +415,9 @@ class ScreenshotTest {
         compose.waitForIdle()
         actions()
         tap("Style")
-        compose.mainClock.autoAdvance = false
-        compose.onNodeWithContentDescription("Change shape").performClick()
-        compose.mainClock.advanceTimeBy(1_000)
+        tap("Change shape")
+        compose.waitUntilAtLeastOneExists(androidx.compose.ui.test.hasText("Diamond"), 5_000)
         compose.onNodeWithText("Diamond").performClick()
-        compose.mainClock.autoAdvance = true
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Outline diamond").assertExists()
         shot("44-box-changed-to-diamond-cover")
