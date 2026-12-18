@@ -41,7 +41,7 @@ class FontsIconsTest {
     @Test fun iconSearchTakesWordsInAnyForm() {
         assertEquals(listOf("arrow_forward"), Symbols.search(icons, "arrow forward").map { it.name })
         assertEquals(listOf("arrow_forward"), Symbols.search(icons, "Arrow_Forward").map { it.name })
-        assertEquals(listOf("home"), Symbols.search(icons, "home fill").map { it.name })
+        assertEquals(listOf("home_filled"), Symbols.search(icons, "home fill").map { it.name })
         assertEquals(4, Symbols.search(icons, "").size)
     }
 
