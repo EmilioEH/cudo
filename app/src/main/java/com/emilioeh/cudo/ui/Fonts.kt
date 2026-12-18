@@ -12,6 +12,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.googlefonts.GoogleFont
+import androidx.compose.ui.text.googlefonts.Font as GoogleFontOf
 import com.emilioeh.cudo.R
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -57,11 +58,11 @@ object Fonts {
             // Best effort: a font without bold or italic gets its nearest style instead of failing.
             val font = GoogleFont(name, bestEffort = true)
             FontFamily(
-                Font(font, provider, FontWeight.Normal),
-                Font(font, provider, FontWeight.Medium),
-                Font(font, provider, FontWeight.Bold),
-                Font(font, provider, FontWeight.Normal, FontStyle.Italic),
-                Font(font, provider, FontWeight.Bold, FontStyle.Italic),
+                GoogleFontOf(font, provider, FontWeight.Normal),
+                GoogleFontOf(font, provider, FontWeight.Medium),
+                GoogleFontOf(font, provider, FontWeight.Bold),
+                GoogleFontOf(font, provider, FontWeight.Normal, FontStyle.Italic),
+                GoogleFontOf(font, provider, FontWeight.Bold, FontStyle.Italic),
             )
         }
     }
