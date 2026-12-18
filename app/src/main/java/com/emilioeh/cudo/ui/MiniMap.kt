@@ -90,12 +90,10 @@ fun MiniMap(editor: BoardEditor, modifier: Modifier = Modifier) {
                         drawRect(color, topLeft, box)
                     }
                 }
-                drawRect(
-                    colors.chromeContent,
-                    Offset(x(view[0]), y(view[1])),
-                    Size((view[2] - view[0]) * s, (view[3] - view[1]) * s),
-                    style = Stroke(1.5.dp.toPx()),
-                )
+                val viewAt = Offset(x(view[0]), y(view[1]))
+                val viewSize = Size((view[2] - view[0]) * s, (view[3] - view[1]) * s)
+                drawRect(colors.chromeContent.copy(alpha = 0.08f), viewAt, viewSize)
+                drawRect(colors.chromeContent, viewAt, viewSize, style = Stroke(1.5.dp.toPx()))
             }
         }
     }

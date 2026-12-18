@@ -3,6 +3,7 @@ package com.emilioeh.cudo.edit
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.emilioeh.cudo.model.Angles
@@ -203,9 +204,10 @@ class BoardEditor(
     var readout by mutableStateOf<Readout?>(null)
         private set
 
-    var width = 1f
+    // Kept as state so things drawn from the view size, like the mini map, follow a resize.
+    var width by mutableFloatStateOf(1f)
         private set
-    var height = 1f
+    var height by mutableFloatStateOf(1f)
         private set
     var density = 1f
         private set
