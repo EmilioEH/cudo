@@ -1380,6 +1380,12 @@ class BoardEditor(
     /** Sets the selected item upright again. */
     fun straighten() = restyle { if (it.kind.turns) it.copy(rotation = 0f) else it }
 
+    /** Turns the selected item to exactly [deg] degrees. */
+    fun setAngle(deg: Float) = restyle { if (it.kind.turns) it.copy(rotation = deg) else it }
+
+    /** How round the selected item's corners are, as one undo step. */
+    fun setCorner(radius: Float) = restyle { if (it.hasCorners) it.copy(corner = radius) else it }
+
     /** Names the selected frame. */
     fun setTitle(title: String) = restyle { if (it.kind == ItemKind.Frame) it.copy(title = title.trim()) else it }
 

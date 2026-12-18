@@ -56,40 +56,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 
-/** A full-screen page with a title, a close button and a search box over [content]. */
+/** The search box at the top of a chooser. */
 @Composable
-private fun PickerPage(
-    title: String,
-    query: String,
-    onQuery: (String) -> Unit,
-    searchHint: String,
-    onDismiss: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    IconButton(onClick = onDismiss) { Icon(ToolIcons.Close, contentDescription = "Close $title".lowercase().replaceFirstChar { it.uppercase() }) }
-                }
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = onQuery,
-                    placeholder = { Text(searchHint) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-                        .semantics { contentDescription = searchHint },
-                )
-                content()
-            }
-        }
-    }
+private fun ChooserSearch(query: String, onQuery: (String) -> Unit, hint: String) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQuery,
+        placeholder = { Text(hint) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+            .semantics { contentDescription = hint },
+    )
 }
 
 @Composable
@@ -107,7 +87,7 @@ private fun SectionHeader(text: String) {
  * isn't on the phone yet downloads it first, so the text never jumps to it later.
  */
 @Composable
-fun FontPickerDialog(current: String, onDismiss: () -> Unit, onPick: (String) -> Unit, onFailed: (String) -> Unit) {
+fun FontChooser(current: String, onPick: (String) -> Unit, onFailed: (String) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val resolver = LocalFontFamilyResolver.current
     val scope = rememberCoroutineScope()
@@ -134,7 +114,8 @@ fun FontPickerDialog(current: String, onDismiss: () -> Unit, onPick: (String) ->
         }
     }
 
-    PickerPage("Fonts", query, { query = it }, "Search fonts", onDismiss) {
+    Column(modifier) {
+        ChooserSearch(query, { query = it }, "Search fonts")
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -145,7 +126,7 @@ fun FontPickerDialog(current: String, onDismiss: () -> Unit, onPick: (String) ->
             }
         }
         val plain = query.isBlank() && category == null
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxWidth()) {
             if (plain) {
                 item(key = "h-built") { SectionHeader("Built in, work without a connection") }
                 items(Fonts.builtIn, key = { "b-$it" }) { name ->
@@ -215,17 +196,18 @@ private fun FontRow(name: String, category: String, on: Boolean, loading: Boolea
 
 /** The whole rounded icon set, common ones first, with search. Tapping one adds it to the board. */
 @Composable
-fun IconPickerDialog(onDismiss: () -> Unit, onPick: (Symbol) -> Unit) {
+fun IconChooser(onPick: (Symbol) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val all = remember { Symbols.all(context) }
     val common = remember(all) { Symbols.commonOf(all) }
     var query by rememberSaveable { mutableStateOf("") }
     val shown = remember(query) { Symbols.search(all, query) }
     val plain = query.isBlank()
-    PickerPage("Icons", query, { query = it }, "Search icons", onDismiss) {
+    Column(modifier) {
+        ChooserSearch(query, { query = it }, "Search icons")
         LazyVerticalGrid(
             columns = GridCells.Adaptive(76.dp),
-            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
         ) {
             if (plain) {
                 item(key = "h-common", span = { GridItemSpan(maxLineSpan) }) { SectionHeader("Common") }
