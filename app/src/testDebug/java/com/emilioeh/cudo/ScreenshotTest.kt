@@ -741,4 +741,39 @@ class ScreenshotTest {
         compose.waitForIdle()
         shot("75-loupe-crop-cover")
     }
+
+    /** Sizing a box close to square pulls it to a true square, and the label beside the magnifier says so. */
+    @Config(qualifiers = COVER) @Test fun squareReadoutCover() {
+        val e = heldDrag(listOf(Item("sq", ItemKind.Box, 30f, 20f, 120f, 110f, color = 3)), "sq", { it.handles()!!.corners[2] }, 0f to 20f)
+        org.junit.Assert.assertEquals("120 × 120 · square", e.readout?.text)
+        shot("76-square-readout-cover")
+    }
+
+    /** Turning shows the angle by the finger, landing on 45. */
+    @Config(qualifiers = COVER) @Test fun turnReadoutCover() {
+        val e = heldDrag(listOf(Item("tn", ItemKind.Box, 30f, 20f, 160f, 100f, color = 3)), "tn", { it.handles()!!.rotate!! }, 200f to 50f)
+        org.junit.Assert.assertEquals("45°", e.readout?.text)
+        shot("77-turn-readout-cover")
+    }
+
+    /** A tiny item keeps its handles apart, so each can still be taken. */
+    @Config(qualifiers = COVER) @Test fun tinyHandlesCover() {
+        board(items = listOf(
+            Item("tiny", ItemKind.Box, 30f, 20f, 6f, 6f, color = 0, filled = true),
+            Item("label", ItemKind.Text, 30f, 90f, 240f, 40f, text = "A 6 by 6 box"),
+        ), selected = "tiny")
+        compose.waitForIdle()
+        shot("78-tiny-handles-cover")
+    }
+
+    /** Style has Make square, Lock proportions and the angle buttons. */
+    @Config(qualifiers = COVER) @Test fun shapeAndAngleStyleCover() {
+        board(items = shapes, selected = "r")
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Style").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Lock proportions").assertExists()
+        compose.onNodeWithText("Turn 45°").assertExists()
+        shot("79-shape-angle-style-cover")
+    }
 }

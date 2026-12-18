@@ -154,6 +154,8 @@ data class Item(
      * false when they leave and arrive from the side. Kept up to date by [routeLines].
      */
     val vertical: Boolean = false,
+    /** Resizing keeps the item's proportions, so a square stays square and a circle stays round. */
+    val keepShape: Boolean = false,
     /** Photos made by stitching screenshots: the screenshots and their trims, so it can be changed later. */
     val stitch: List<StitchPart> = emptyList(),
     /** Whether the stitch runs across, side by side, instead of down. */
@@ -479,18 +481,22 @@ data class Item(
         val s = sin(-rad).toFloat()
         val vx = (px - ox) * c - (py - oy) * s
         val vy = (px - ox) * s + (py - oy) * c
-        var nw = max(Defaults.MIN_SIZE, sx * vx)
-        var nh = max(Defaults.MIN_SIZE, sy * vy)
+        var nw = max(Defaults.MIN_ITEM, sx * vx)
+        var nh = max(Defaults.MIN_ITEM, sy * vy)
         if (kind == ItemKind.Text) {
             // Text changes only its width and wraps inside it; its size lives in Style.
             // The height follows the wrapped text, so the editor fits it afterwards.
-            nw = max(nw, max(Defaults.MIN_SIZE, fontSize))
+            nw = max(nw, max(Defaults.MIN_ITEM, fontSize))
             nh = h
-        } else if (kind == ItemKind.Photo && w > 0f && h > 0f) {
-            // Photos keep their shape, so they never look stretched.
-            val scale = max(max(nw / w, nh / h), Defaults.MIN_SIZE / minOf(w, h))
+        } else if ((kind == ItemKind.Photo || keepShape) && w > 0f && h > 0f) {
+            // Photos, and items with their shape locked, keep their proportions.
+            val scale = max(max(nw / w, nh / h), Defaults.MIN_ITEM / minOf(w, h))
             nw = w * scale
             nh = h * scale
+        } else if (snapsSquare) {
+            val (a, b) = squareSnap(nw, nh)
+            nw = a
+            nh = b
         }
         val moved = copy(w = nw, h = nh, x = ox, y = oy)
         val (cx, cy) = moved.toWorld(sx * nw / 2, sy * nh / 2)
@@ -534,10 +540,24 @@ data class Item(
     /** Turns the item so its top points at the board point, snapping to straight angles nearby. */
     fun rotateToward(px: Float, py: Float): Item {
         if (!kind.turns) return this
-        var deg = Math.toDegrees(atan2((py - y).toDouble(), (px - x).toDouble())).toFloat() + 90f
-        deg = ((deg % 360f) + 360f) % 360f
-        for (snap in listOf(0f, 90f, 180f, 270f, 360f)) if (abs(deg - snap) < 5f) deg = snap % 360f
-        return copy(rotation = deg)
+        val deg = Math.toDegrees(atan2((py - y).toDouble(), (px - x).toDouble())).toFloat() + 90f
+        return copy(rotation = Angles.snap(deg))
+    }
+
+    /** Shapes that pull to a true square when drawn or sized close to one. */
+    val snapsSquare get() = kind == ItemKind.Box || kind == ItemKind.Sticky || kind == ItemKind.Frame
+
+    /** True when the item is a true square (or circle), as near as the eye can tell. */
+    val isSquare get() = w > 0f && h > 0f && abs(w - h) <= 0.005f * max(w, h)
+
+    /** This item turned by [deg] more, landing exactly on a standard angle when close to one. */
+    fun turnedBy(deg: Float): Item = if (!kind.turns) this else copy(rotation = Angles.snap(rotation + deg))
+
+    /** This item made a true square around its middle, using the longer side. */
+    fun squared(): Item {
+        if (!snapsSquare) return this
+        val side = max(w, h)
+        return copy(w = side, h = side)
     }
 }
 
@@ -558,6 +578,10 @@ object Defaults {
     const val MIN_TEXT = 10f
     const val MAX_TEXT = 200f
     const val MIN_SIZE = 24f
+    /** The smallest an item can be sized to, in board units. */
+    const val MIN_ITEM = 2f
+    /** Width and height closer than this share of the longer side pull to a true square. */
+    const val SQUARE_PULL = 0.06f
     const val BOX_STROKE = 4f
     const val BOX_CORNER = 3f
     const val CORNER_AUTO = -1f
@@ -726,4 +750,10 @@ fun exportBounds(items: List<Item>, pad: Float = 32f): FloatArray? {
     val b = itemsBounds(items) ?: return null
     for (it in items) if (it.kind == ItemKind.Frame) b[1] = min(b[1], it.y - it.h / 2 - it.titleSpace())
     return floatArrayOf(b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad)
+}
+
+/** [w] and [h] made equal (the longer side) when they're within [Defaults.SQUARE_PULL] of each other. */
+fun squareSnap(w: Float, h: Float): Pair<Float, Float> {
+    val big = max(w, h)
+    return if (big > 0f && abs(w - h) <= Defaults.SQUARE_PULL * big) big to big else w to h
 }

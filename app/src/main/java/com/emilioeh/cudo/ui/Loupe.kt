@@ -8,6 +8,13 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 
 /**
  * A round magnifier that shows what's under the finger while it drags something small or exact,
@@ -68,4 +75,32 @@ fun DrawScope.drawLoupe(target: Offset, center: Offset, background: Color, conte
         drawLine(Color.White, a, b, strokeWidth = 3.5f * density)
         drawLine(Color(0xFF1E1C2B), a, b, strokeWidth = 1.5f * density)
     }
+}
+
+/**
+ * A small dark label with [text], like a size or an angle, centered at [center]. With the
+ * magnifier showing, [below] is its radius, and the label sits just under the circle, or just
+ * over it when there's no room under it.
+ */
+fun DrawScope.drawReadout(measurer: TextMeasurer, text: String, center: Offset, below: Float, top: Float) {
+    val layout = measurer.measure(text, TextStyle(color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium))
+    val padX = 10f * density
+    val padY = 5f * density
+    val w = layout.size.width + padX * 2
+    val h = layout.size.height + padY * 2
+    val gap = 8f * density
+    var cy = center.y
+    if (below > 0f) {
+        cy = center.y + below + gap + h / 2
+        if (cy + h / 2 > size.height - gap) cy = center.y - below - gap - h / 2
+    }
+    cy = cy.coerceIn(top + h / 2 + gap, (size.height - h / 2 - gap).coerceAtLeast(top + h / 2 + gap))
+    val cx = center.x.coerceIn(w / 2 + gap, (size.width - w / 2 - gap).coerceAtLeast(w / 2 + gap))
+    drawRoundRect(
+        Color(0xE61E1C2B),
+        topLeft = Offset(cx - w / 2, cy - h / 2),
+        size = Size(w, h),
+        cornerRadius = CornerRadius(h / 2, h / 2),
+    )
+    drawText(layout, topLeft = Offset(cx - layout.size.width / 2f, cy - layout.size.height / 2f))
 }

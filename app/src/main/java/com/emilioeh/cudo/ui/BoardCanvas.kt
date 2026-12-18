@@ -45,6 +45,7 @@ private enum class Start { Tap, Drag, Multi, LongPress }
 fun BoardCanvas(editor: BoardEditor, painter: ItemPainter, modifier: Modifier = Modifier) {
     val colors = LocalCanvasColors.current
     val density = LocalDensity.current.density
+    val labels = rememberTextMeasurer(cacheSize = 8)
     Canvas(
         modifier
             .clipToBounds()
@@ -103,10 +104,15 @@ fun BoardCanvas(editor: BoardEditor, painter: ItemPainter, modifier: Modifier = 
             .semantics { contentDescription = "Board" },
     ) {
         drawScene(editor, painter, colors.background, colors.dot)
+        val top = Loupe.TOP_ROOM_DP * density
         editor.loupe?.let { (fx, fy) ->
-            val finger = Offset(fx, fy)
-            val center = Loupe.place(fx, fy, size.width, size.height, density, top = Loupe.TOP_ROOM_DP * density)
-            drawLoupe(finger, center, colors.background) { drawScene(editor, painter, colors.background, colors.dot) }
+            val target = editor.loupeTarget?.let { (tx, ty) -> Offset(tx, ty) } ?: Offset(fx, fy)
+            val center = Loupe.place(fx, fy, size.width, size.height, density, top = top)
+            drawLoupe(target, center, colors.background) { drawScene(editor, painter, colors.background, colors.dot) }
+        }
+        editor.readout?.let { r ->
+            val center = Loupe.place(r.x, r.y, size.width, size.height, density, top = top)
+            drawReadout(labels, r.text, center, below = if (editor.loupe != null) Loupe.RADIUS_DP * density else 0f, top = top)
         }
     }
 }

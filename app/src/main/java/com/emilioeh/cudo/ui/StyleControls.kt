@@ -386,6 +386,21 @@ private fun NumberSlider(
 fun StyleControls(editor: BoardEditor, item: Item, painter: ItemPainter, modifier: Modifier = Modifier) {
     val recent = editor.colorsInUse()
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (item.snapsSquare) {
+            StyleLabel("Shape")
+            FlowRow {
+                Pill(if (item.shape == com.emilioeh.cudo.model.Shape.Circle) "True circle" else "Make square", item.isSquare, { editor.makeSquare() })
+                Pill("Lock proportions", item.keepShape, { editor.setKeepShape(!item.keepShape) })
+            }
+        }
+        if (item.kind.turns) {
+            StyleLabel("Angle")
+            FlowRow {
+                Pill("Straight", item.rotation == 0f, { editor.straighten() })
+                Pill("Turn 45°", false, { editor.turnBy(45f) })
+                Pill("Turn 90°", false, { editor.turnBy(90f) })
+            }
+        }
         if (item.kind == ItemKind.Line) {
             StyleLabel("Line color")
             ColorChoices(item.strokeColor, recent, allowNone = false, onPick = { c -> editor.restyle { it.copy(strokeArgb = c) } })
