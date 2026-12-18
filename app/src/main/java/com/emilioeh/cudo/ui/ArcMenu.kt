@@ -4,6 +4,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -273,7 +275,6 @@ private fun Wedge(item: ArcItem, w: Dp, h: Dp, labelSp: Float) {
         Column(
             Modifier
                 .size(w, h)
-                .clip(RoundedCornerShape(14.dp))
                 .clickable(enabled = item.enabled, role = Role.Button) {
                     if (item.menu != null) expanded = true else item.onClick()
                 }
@@ -286,23 +287,31 @@ private fun Wedge(item: ArcItem, w: Dp, h: Dp, labelSp: Float) {
             verticalArrangement = Arrangement.Center,
         ) {
             Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
-            // Labels may run a little wider than their slice; they're short enough not to meet.
+            // Labels may run a little wider than their slice, and shrink a little more when a word
+            // is long, so a whole word always shows.
             Layout(
                 content = {
-                    Text(
+                    BasicText(
                         item.label,
-                        fontSize = labelSp.sp,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = tint,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = tint,
+                            fontSize = labelSp.sp,
+                            textAlign = TextAlign.Center,
+                        ),
                         maxLines = 1,
                         softWrap = false,
-                        textAlign = TextAlign.Center,
+                        autoSize = TextAutoSize.StepBased(
+                            minFontSize = (labelSp - 3f).sp,
+                            maxFontSize = labelSp.sp,
+                            stepSize = 0.5.sp,
+                        ),
                         modifier = Modifier.clearAndSetSemantics { },
                     )
                 },
                 modifier = Modifier.padding(top = 3.dp),
             ) { measurables, constraints ->
-                val p = measurables.first().measure(Constraints())
+                val room = (constraints.maxWidth * 1.3f).roundToInt()
+                val p = measurables.first().measure(Constraints(maxWidth = room))
                 val width = constraints.maxWidth.coerceAtMost(p.width).coerceAtLeast(0)
                 layout(width, p.height) { p.place((width - p.width) / 2, 0) }
             }
