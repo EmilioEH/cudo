@@ -519,6 +519,7 @@ fun BoardScreen(
         val panelShown = panel != null && !typing && !cropping
         // When the picked item sits under the menu or the panel, the board moves so it shows.
         val arcPx = with(density) { (arcSize.outer + 8.dp).toPx() }
+        val insetBottom = WindowInsets.safeDrawing.getBottom(density).toFloat()
         LaunchedEffect(arc.open, editor.selectedIds, panelShown, panelBottom, arcLeft, wide) {
             if (!hasPick) return@LaunchedEffect
             val bounds = itemsBounds(editor.picked) ?: return@LaunchedEffect
@@ -530,7 +531,7 @@ fun BoardScreen(
                 density = density.density,
                 arcRadius = if (arc.open) arcPx else 0f,
                 arcLeft = arcLeft,
-                insetBottom = with(density) { WindowInsets.safeDrawing.getBottom(density).toFloat() },
+                insetBottom = insetBottom,
                 topLimit = if (panelShown) panelBottom else 0f,
                 margin = with(density) { 12.dp.toPx() },
             ) ?: return@LaunchedEffect
@@ -626,7 +627,7 @@ fun BoardScreen(
                     Surface(
                         color = MaterialTheme.colorScheme.surface,
                         shadowElevation = 6.dp,
-                        modifier = Modifier.width(if (wide) 300.dp else minOf(300.dp, maxWidth * 0.82f)).fillMaxHeight(),
+                        modifier = Modifier.width(if (wide) 300.dp else minOf(300.dp, this@BoxWithConstraints.maxWidth * 0.82f)).fillMaxHeight(),
                     ) {
                         LayersPanel(
                             editor,
