@@ -12,6 +12,9 @@ import com.emilioeh.cudo.R
 data class Symbol(val char: String, val names: List<String>) {
     val name get() = names.first()
 
+    /** The same icon, with [lead] as the name it shows. */
+    fun named(lead: String) = if (lead == name || lead !in names) this else copy(names = listOf(lead) + (names - lead))
+
     /** The name in plain words: "arrow_forward" reads "arrow forward". */
     val label get() = name.replace('_', ' ')
 }
@@ -49,7 +52,8 @@ object Symbols {
                 val parts = line.trim().split(' ')
                 if (parts.size < 2) return@mapNotNull null
                 val code = parts[0].toIntOrNull(16) ?: return@mapNotNull null
-                Symbol(String(Character.toChars(code)), parts.drop(1))
+                // The shortest name is usually the plain one, like "star" rather than "grade".
+                Symbol(String(Character.toChars(code)), parts.drop(1).sortedBy { it.length })
             }.toList()
         }.also { list = it }
     }
@@ -58,14 +62,18 @@ object Symbols {
     fun search(all: List<Symbol>, query: String): List<Symbol> {
         val words = query.trim().lowercase().split(Regex("[\\s_]+")).filter { it.isNotEmpty() }
         if (words.isEmpty()) return all
-        val hits = all.filter { s -> s.names.any { n -> words.all { w -> n.contains(w) } } }
+        val hits = all.mapNotNull { s ->
+            // Show each icon by the name that matched, so searching "person" never shows "perm identity".
+            val match = s.names.firstOrNull { n -> words.all { w -> n.contains(w) } } ?: return@mapNotNull null
+            s.named(match)
+        }
         // Names that start with the search come first.
-        return hits.sortedBy { s -> if (s.names.any { it.startsWith(words.first()) }) 0 else 1 }
+        return hits.sortedBy { s -> if (s.name.startsWith(words.first())) 0 else 1 }
     }
 
     fun commonOf(all: List<Symbol>): List<Symbol> {
         val byName = HashMap<String, Symbol>()
         for (s in all) for (n in s.names) byName.putIfAbsent(n, s)
-        return common.mapNotNull { byName[it] }.distinct()
+        return common.mapNotNull { n -> byName[n]?.named(n) }.distinctBy { it.char }
     }
 }

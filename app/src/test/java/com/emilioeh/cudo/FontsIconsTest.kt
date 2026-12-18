@@ -54,6 +54,13 @@ class FontsIconsTest {
         assertEquals(listOf("home", "search", "arrow_forward", "trending_up"), Symbols.commonOf(icons).map { it.name })
     }
 
+    @Test fun iconsShowTheNameYouLookedFor() {
+        val star = listOf(Symbol("s", listOf("grade", "star")))
+        assertEquals("star", Symbols.search(star, "star").single().name)
+        assertEquals("grade", Symbols.search(star, "grade").single().name)
+        assertEquals("star", Symbols.commonOf(star).single().name)
+    }
+
     @Test fun iconLabelReadsAsWords() {
         assertEquals("arrow forward", Symbol("b", listOf("arrow_forward")).label)
     }
