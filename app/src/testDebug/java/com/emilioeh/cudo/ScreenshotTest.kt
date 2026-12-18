@@ -636,6 +636,7 @@ class ScreenshotTest {
         actions()
         tap("Arrange")
         tap("Group picked items")
+        tap("Back")
         ring("Group of 2")
         shot("63-group-made-cover")
     }
