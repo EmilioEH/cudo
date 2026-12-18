@@ -627,7 +627,7 @@ private fun CropPart(
                         }
                         scene()
                         finger?.let { f ->
-                            drawLoupe(f, Loupe.place(f.x, f.y, size.width, size.height, density), paper, scene)
+                            drawLoupe(f, Loupe.place(f.x, f.y, size.width, size.height, this.density), paper, scene)
                         }
                     }
                 }
