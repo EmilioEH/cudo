@@ -599,7 +599,7 @@ fun BoardScreen(
                             .padding(top = 68.dp, start = 12.dp, end = 12.dp)
                             .widthIn(max = 420.dp)
                             .fillMaxWidth()
-                            .heightIn(max = this@BoxWithConstraints.maxHeight * 0.46f)
+                            .heightIn(max = this@BoxWithConstraints.maxHeight * (if (wide) 0.6f else 0.46f))
                             .onGloballyPositioned { panelBottom = it.boundsInRoot().bottom },
                     ) {
                         PanelContent(shownPanel, editor, board.name, onRename, close = { closePanel() })

@@ -301,7 +301,9 @@ private fun Hub(open: Boolean, name: String, onClick: () -> Unit, left: Boolean,
             BasicText(
                 name,
                 style = TextStyle(color = ink, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, lineHeight = 11.sp),
-                maxLines = 2,
+                // A single word shrinks to fit rather than breaking in the middle.
+                maxLines = if (' ' in name) 2 else 1,
+                softWrap = ' ' in name,
                 autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 11.sp, stepSize = 0.5.sp),
                 modifier = Modifier
                     .offset { IntOffset(bx.roundToInt(), by.roundToInt()) }
@@ -394,8 +396,9 @@ private fun GlyphLabel(item: ArcItem, tint: Color, labelSp: Float) {
     BasicText(
         item.label,
         style = base.copy(color = tint, textAlign = TextAlign.Center),
-        maxLines = 2,
-        autoSize = TextAutoSize.StepBased(minFontSize = (labelSp - 3f).sp, maxFontSize = big.sp, stepSize = 0.5.sp),
+        maxLines = if (' ' in item.label) 2 else 1,
+        softWrap = ' ' in item.label,
+        autoSize = TextAutoSize.StepBased(minFontSize = (labelSp - 4f).sp, maxFontSize = big.sp, stepSize = 0.5.sp),
         modifier = Modifier
             .padding(horizontal = 1.dp)
             .clip(RoundedCornerShape(8.dp))
@@ -413,13 +416,13 @@ private fun FitLabel(text: String, tint: Color, labelSp: Float, modifier: Modifi
                 style = MaterialTheme.typography.labelSmall.copy(color = tint, fontSize = labelSp.sp, textAlign = TextAlign.Center),
                 maxLines = 1,
                 softWrap = false,
-                autoSize = TextAutoSize.StepBased(minFontSize = (labelSp - 3.5f).sp, maxFontSize = labelSp.sp, stepSize = 0.5.sp),
+                autoSize = TextAutoSize.StepBased(minFontSize = (labelSp - 4f).sp, maxFontSize = labelSp.sp, stepSize = 0.5.sp),
                 modifier = Modifier.clearAndSetSemantics { },
             )
         },
         modifier = modifier,
     ) { measurables, constraints ->
-        val room = (constraints.maxWidth * 1.25f).roundToInt()
+        val room = (constraints.maxWidth * 1.5f).roundToInt()
         val p = measurables.first().measure(Constraints(maxWidth = room))
         val width = constraints.maxWidth.coerceAtMost(p.width).coerceAtLeast(0)
         layout(width, p.height) { p.place((width - p.width) / 2, 0) }
