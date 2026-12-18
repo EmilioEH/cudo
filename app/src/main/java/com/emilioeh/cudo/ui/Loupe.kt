@@ -40,10 +40,10 @@ object Loupe {
 }
 
 /**
- * Draws the magnifier for a finger at [finger]: [content] drawn again, [Loupe.ZOOM] times bigger,
- * inside a circle at [center], with a cross at the exact point under the finger.
+ * Draws the magnifier: [content] drawn again, [Loupe.ZOOM] times bigger, inside a circle at
+ * [center], with [target] (the exact point being moved) under a cross in the middle.
  */
-fun DrawScope.drawLoupe(finger: Offset, center: Offset, background: Color, content: DrawScope.() -> Unit) {
+fun DrawScope.drawLoupe(target: Offset, center: Offset, background: Color, content: DrawScope.() -> Unit) {
     val r = Loupe.RADIUS_DP * density
     val circle = Path().apply { addOval(Rect(center, r)) }
     // A soft shadow so the circle lifts off the board.
@@ -51,7 +51,7 @@ fun DrawScope.drawLoupe(finger: Offset, center: Offset, background: Color, conte
     clipPath(circle) {
         drawCircle(background, radius = r, center = center)
         withTransform({
-            translate(center.x - finger.x * Loupe.ZOOM, center.y - finger.y * Loupe.ZOOM)
+            translate(center.x - target.x * Loupe.ZOOM, center.y - target.y * Loupe.ZOOM)
             scale(Loupe.ZOOM, Loupe.ZOOM, pivot = Offset.Zero)
         }) {
             content()

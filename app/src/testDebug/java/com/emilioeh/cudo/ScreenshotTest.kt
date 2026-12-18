@@ -692,10 +692,10 @@ class ScreenshotTest {
     }
 
     /** A board canvas run straight from an editor, so a test can hold a drag partway. */
-    private fun heldDrag(items: List<Item>, pick: String?, finger: (com.emilioeh.cudo.edit.BoardEditor) -> Pair<Float, Float>, by: Pair<Float, Float>): com.emilioeh.cudo.edit.BoardEditor {
+    private fun heldDrag(items: List<Item>, pick: String?, finger: (com.emilioeh.cudo.edit.BoardEditor) -> Pair<Float, Float>, by: Pair<Float, Float>, zoom: Float = 1f): com.emilioeh.cudo.edit.BoardEditor {
         val e = com.emilioeh.cudo.edit.BoardEditor(
             items,
-            mutableStateOf(Camera(30f, 20f, 1.4f)),
+            mutableStateOf(Camera(30f, 20f, zoom)),
             com.emilioeh.cudo.edit.TextHeight { it.text.lines().size * it.fontSize * 1.25f },
         ).apply { panMode = false }
         compose.setContent {
@@ -724,7 +724,7 @@ class ScreenshotTest {
 
     /** Near the top of the screen the magnifier moves beside the finger. */
     @Config(qualifiers = INNER) @Test fun loupeArrowEndInner() {
-        val e = heldDrag(routes, "a1", { it.handles()!!.corners[1] }, 0f to -330f)
+        val e = heldDrag(routes, "a1", { it.handles()!!.corners[1] }, 0f to -330f, zoom = 1.4f)
         org.junit.Assert.assertNotNull(e.loupe)
         shot("74-loupe-arrow-end-inner")
     }
@@ -733,6 +733,7 @@ class ScreenshotTest {
     @Config(qualifiers = COVER) @Test fun loupeCropCover() {
         stitchScreen()
         compose.onNodeWithContentDescription("Crop screenshot 2").performScrollTo().performClick()
+        compose.onNodeWithText("Reset").performClick()
         compose.onNodeWithContentDescription("Crop box").performTouchInput {
             down(androidx.compose.ui.geometry.Offset(width - 2f, height - 2f))
             repeat(6) { moveBy(androidx.compose.ui.geometry.Offset(-12f, -20f)) }

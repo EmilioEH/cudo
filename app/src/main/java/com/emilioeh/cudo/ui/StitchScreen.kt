@@ -576,12 +576,12 @@ private fun CropPart(
                 val paper = MaterialTheme.colorScheme.surface
                 // Where the finger is while it drags a corner or side, for the magnifier.
                 var finger by remember { mutableStateOf<Offset?>(null) }
+                var grip by remember { mutableStateOf(Grip.Whole) }
                 Box(
                     Modifier
                         .size(with(density) { fitW.toDp() }, with(density) { fitH.toDp() })
                         .semantics { contentDescription = "Crop box" }
                         .pointerInput(fitW, fitH) {
-                            var grip = Grip.Whole
                             detectDragGestures(
                                 onDragStart = { at ->
                                     grip = gripAt(box, at, fitW, fitH, reach)
@@ -627,13 +627,31 @@ private fun CropPart(
                         }
                         scene()
                         finger?.let { f ->
-                            drawLoupe(f, Loupe.place(f.x, f.y, size.width, size.height, this.density), paper, scene)
+                            // The circle keeps clear of the finger and shows the corner or side being moved.
+                            val target = gripPoint(box, grip, f, size.width, size.height)
+                            drawLoupe(target, Loupe.place(f.x, f.y, size.width, size.height, this.density), paper, scene)
                         }
                     }
                 }
             }
         }
     }
+}
+
+/** The point of the box that [grip] moves, in pixels: a corner, or the spot on a side level with the finger. */
+private fun gripPoint(box: List<Float>, grip: Grip, finger: Offset, w: Float, h: Float): Offset {
+    val (l, t, r, b) = box
+    val x = when (grip) {
+        Grip.TopLeft, Grip.BottomLeft, Grip.Left -> l * w
+        Grip.TopRight, Grip.BottomRight, Grip.Right -> r * w
+        else -> finger.x.coerceIn(l * w, r * w)
+    }
+    val y = when (grip) {
+        Grip.TopLeft, Grip.TopRight, Grip.Top -> t * h
+        Grip.BottomLeft, Grip.BottomRight, Grip.Bottom -> b * h
+        else -> finger.y.coerceIn(t * h, b * h)
+    }
+    return Offset(x, y)
 }
 
 /** The grip nearest [at] within [reach] pixels, else the whole box. */
