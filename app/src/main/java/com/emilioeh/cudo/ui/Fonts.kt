@@ -115,7 +115,16 @@ object Fonts {
     /** Fonts matching [query] (any part of the name) in [category], or all of them. */
     fun search(all: List<FontEntry>, query: String, category: String?): List<FontEntry> {
         val q = query.trim()
-        return all.filter { (category == null || it.category == category) && (q.isEmpty() || it.name.contains(q, ignoreCase = true)) }
+        val found = all.filter { (category == null || it.category == category) && (q.isEmpty() || it.name.contains(q, ignoreCase = true)) }
+        if (q.isEmpty()) return found
+        // Built-in fonts first, then names that start with what was typed, then the rest A to Z.
+        return found.sortedBy {
+            when {
+                isBuiltIn(it.name) -> 0
+                it.name.startsWith(q, ignoreCase = true) -> 1
+                else -> 2
+            }
+        }
     }
 
     private const val PREFS = "cudo_prefs"

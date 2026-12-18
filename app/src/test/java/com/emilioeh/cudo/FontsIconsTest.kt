@@ -26,6 +26,11 @@ class FontsIconsTest {
         assertEquals(4, Fonts.search(fonts, "  ", null).size)
     }
 
+    @Test fun fontSearchPutsBuiltInFontsFirst() {
+        val list = listOf(FontEntry("Azeret Mono", "Mono"), FontEntry("Mono Plus", "Mono"), FontEntry("JetBrains Mono", "Mono"))
+        assertEquals(listOf("JetBrains Mono", "Mono Plus", "Azeret Mono"), Fonts.search(list, "mono", null).map { it.name })
+    }
+
     private val icons = listOf(
         Symbol("a", listOf("home", "home_filled")),
         Symbol("b", listOf("arrow_forward")),
@@ -46,7 +51,7 @@ class FontsIconsTest {
     }
 
     @Test fun commonIconsKeepTheirOrderAndSkipMissingOnes() {
-        assertEquals(listOf("home", "search"), Symbols.commonOf(icons).map { it.name })
+        assertEquals(listOf("home", "search", "arrow_forward", "trending_up"), Symbols.commonOf(icons).map { it.name })
     }
 
     @Test fun iconLabelReadsAsWords() {
