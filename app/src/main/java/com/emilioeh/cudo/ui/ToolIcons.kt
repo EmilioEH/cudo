@@ -488,4 +488,30 @@ object ToolIcons {
             moveTo(8f, 11f); lineTo(8f, 8f); curveTo(8f, 2.5f, 16f, 2.5f, 16f, 8f); lineTo(16f, 11f)
         }
     }
+
+    /** A star in a rounded square, for the icon set. */
+    val Icon = icon("Icon") {
+        line {
+            moveTo(7f, 3.5f); lineTo(17f, 3.5f); curveTo(19f, 3.5f, 20.5f, 5f, 20.5f, 7f); lineTo(20.5f, 17f)
+            curveTo(20.5f, 19f, 19f, 20.5f, 17f, 20.5f); lineTo(7f, 20.5f); curveTo(5f, 20.5f, 3.5f, 19f, 3.5f, 17f)
+            lineTo(3.5f, 7f); curveTo(3.5f, 5f, 5f, 3.5f, 7f, 3.5f); close()
+        }
+        line(width = 1.6f) {
+            moveTo(12f, 7f); lineTo(13.4f, 10.2f); lineTo(16.8f, 10.5f); lineTo(14.2f, 12.7f); lineTo(15f, 16f)
+            lineTo(12f, 14.3f); lineTo(9f, 16f); lineTo(9.8f, 12.7f); lineTo(7.2f, 10.5f); lineTo(10.6f, 10.2f); close()
+        }
+    }
+
+    /** Letters with a down arrow, for picking a font. */
+    val Font = icon("Font") {
+        line {
+            moveTo(4f, 18f); lineTo(9f, 5f); lineTo(14f, 18f)
+            moveTo(6f, 13.5f); lineTo(12f, 13.5f)
+            moveTo(15.5f, 13f); lineTo(18f, 15.5f); lineTo(20.5f, 13f)
+        }
+    }
+
+    val Check = icon("Check") {
+        line { moveTo(5f, 12.5f); lineTo(10f, 17.5f); lineTo(19f, 7f) }
+    }
 }

@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -412,6 +413,9 @@ fun StyleControls(editor: BoardEditor, item: Item, painter: ItemPainter, modifie
                 onDone = editor::restyleDone,
             )
             DashChoices("Line style", item.dash) { d -> editor.setDash(d) }
+        } else if (item.kind == ItemKind.Icon) {
+            StyleLabel("Icon color")
+            ColorChoices(item.inkColor, recent, allowNone = false, onPick = { c -> editor.restyle { it.copy(textArgb = c) } })
         } else if (item.kind != ItemKind.Text) {
             if (item.kind != ItemKind.Photo) {
                 StyleLabel("Inside")
@@ -483,15 +487,38 @@ fun StyleControls(editor: BoardEditor, item: Item, painter: ItemPainter, modifie
                 onAuto = { editor.restyle { it.copy(textArgb = Look.AUTO) } },
             )
             StyleLabel("Font")
+            var picking by remember { mutableStateOf(false) }
             FlowRow {
                 Look.fonts.forEachIndexed { i, name ->
                     Pill(
                         name,
-                        on = item.font == i,
-                        onClick = { editor.restyle { it.copy(font = i) } },
+                        on = item.fontName.isEmpty() && item.font == i,
+                        onClick = { editor.restyle { it.copy(font = i, fontName = "") } },
                         textStyle = TextStyle(fontFamily = fontFamilyOf(i), fontSize = 16.sp),
                     )
                 }
+                Pill(
+                    item.fontName.ifEmpty { "More fonts" },
+                    on = item.fontName.isNotEmpty(),
+                    onClick = { picking = true },
+                    textStyle = TextStyle(
+                        fontFamily = if (item.fontName.isNotEmpty()) Fonts.family(item.fontName) else FontFamily.Default,
+                        fontSize = 16.sp,
+                    ),
+                )
+            }
+            if (picking) {
+                FontPickerDialog(
+                    current = item.fontName,
+                    onDismiss = { picking = false },
+                    onPick = { name ->
+                        picking = false
+                        editor.restyle { it.copy(fontName = name) }
+                    },
+                    onFailed = { name ->
+                        editor.note = "Couldn't download $name. Check your connection and try again."
+                    },
+                )
             }
             FlowRow {
                 Pill("B", item.bold, { editor.restyle { it.copy(bold = !it.bold) } }, TextStyle(fontWeight = FontWeight.Bold, fontSize = 16.sp))

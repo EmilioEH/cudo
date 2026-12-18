@@ -41,6 +41,7 @@ private fun layerName(item: Item): String {
     val words = when (item.kind) {
         ItemKind.Frame -> item.frameTitle()
         ItemKind.Sticky, ItemKind.Text -> item.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+        ItemKind.Icon -> item.glyph.replace('_', ' ')
         else -> ""
     }
     val kind = kindName(item)
@@ -62,6 +63,7 @@ private fun layerIcon(item: Item): ImageVector = when (item.kind) {
     }
     ItemKind.Frame -> ToolIcons.Frame
     ItemKind.Line -> if (item.endHead || item.startHead) ToolIcons.Arrow else ToolIcons.Line
+    ItemKind.Icon -> ToolIcons.Icon
 }
 
 /**

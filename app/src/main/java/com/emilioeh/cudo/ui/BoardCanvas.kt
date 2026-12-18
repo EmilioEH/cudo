@@ -123,6 +123,7 @@ private fun DrawScope.drawScene(editor: BoardEditor, painter: ItemPainter, backg
     drawRect(background)
     drawDots(cam, dot, density)
     painter.photos?.version // draws again when a picture finishes loading
+    Fonts.generation // draws again when a downloaded font arrives
     val crop = editor.cropView()
     with(painter) {
         drawBoard(editor.items, cam, density, hideTextOf = editor.editingId, crop = crop, croppingId = editor.croppingId)
@@ -191,9 +192,19 @@ private suspend fun AwaitPointerEventScope.transformLoop(editor: BoardEditor) {
 /** A painter that lives as long as the screen, sharing its text cache. */
 @Composable
 fun rememberItemPainter(): ItemPainter {
-    val measurer = rememberTextMeasurer(cacheSize = 64)
+    val resolver = androidx.compose.ui.platform.LocalFontFamilyResolver.current
+    val density = LocalDensity.current
+    val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
+    // A fresh text cache each time a downloaded font arrives, so text laid out with a
+    // stand-in font is laid out again with the real one.
+    val fonts = Fonts.generation
+    val measurer = remember(resolver, density, direction, fonts) {
+        androidx.compose.ui.text.TextMeasurer(resolver, density, direction, 64)
+    }
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    return remember(measurer) { ItemPainter(measurer) }.also { it.dark = dark }
+    val painter = remember { ItemPainter(measurer) }
+    painter.useMeasurer(measurer)
+    return painter.also { it.dark = dark }
 }
 
 private fun DrawScope.drawDots(cam: Camera, color: Color, density: Float) {

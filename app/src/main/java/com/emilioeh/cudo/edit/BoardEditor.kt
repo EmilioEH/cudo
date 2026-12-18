@@ -916,6 +916,7 @@ class BoardEditor(
             )
             ItemKind.Line -> base.copy(startHead = false, endHead = lineHeads, route = lineRoute)
                 .withEnds(wx - Defaults.LINE_LENGTH / 2, wy, wx + Defaults.LINE_LENGTH / 2, wy)
+            ItemKind.Icon -> base.copy(w = Defaults.ICON_SIZE, h = Defaults.ICON_SIZE)
         }
     }
 
@@ -964,6 +965,23 @@ class BoardEditor(
         pick(added.last().id)
         return added
     }
+
+    /**
+     * Puts an icon in the middle of what's on screen and picks it. [char] is its letter in the
+     * icon font and [name] its name, like "home".
+     */
+    fun addIcon(char: String, name: String): Item {
+        if (editingId != null) finishEditing()
+        if (croppingId != null) cancelCrop()
+        placing = null
+        val item = newItem(ItemKind.Icon, cam.centerX, cam.centerY).copy(text = char, glyph = name)
+        change { it + item }
+        pick(item.id)
+        return item
+    }
+
+    /** Draws the picked icons outlined or filled in. */
+    fun setIconFilled(filled: Boolean) = restyle { if (it.kind == ItemKind.Icon) it.copy(filled = filled) else it }
 
     /** Puts a new item with its middle at the board point, selects it, and opens typing for text. */
     fun place(kind: ItemKind, wx: Float, wy: Float): Item {

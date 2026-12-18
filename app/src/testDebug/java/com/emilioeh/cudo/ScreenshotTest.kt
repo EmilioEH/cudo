@@ -16,6 +16,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import com.emilioeh.cudo.model.Board
 import com.emilioeh.cudo.model.Camera
@@ -556,8 +558,9 @@ class ScreenshotTest {
     @Config(qualifiers = COVER) @Test fun moreMenuCover() {
         board()
         tools()
-        tap("Photos, stitching and collages")
+        tap("Photos, icons, stitching and collages")
         compose.onNodeWithContentDescription("Stitch screenshots").assertExists()
+        compose.onNodeWithContentDescription("Add an icon").assertExists()
         compose.onNodeWithContentDescription("Collage").assertExists()
         shot("80-media-ring-cover")
     }
@@ -888,5 +891,64 @@ class ScreenshotTest {
         tap("Frames and layers")
         compose.waitForIdle()
         captureScreenRoboImage("$OUT/90-frames-sheet-cover.png")
+    }
+
+    // ---- fonts and icons
+
+    private val iconBoard = listOf(
+        Item("i1", ItemKind.Icon, -120f, -60f, 96f, 96f, text = "\uE9B2", glyph = "home"),
+        Item("i2", ItemKind.Icon, 0f, -60f, 96f, 96f, text = "\uEF7A", glyph = "search", textArgb = 0xFF3A8DFF),
+        Item("i3", ItemKind.Icon, 120f, -60f, 96f, 96f, text = "\uE87E", glyph = "favorite", filled = true, textArgb = 0xFFF03E3E),
+        Item("i4", ItemKind.Icon, 0f, 90f, 160f, 160f, text = "\uF09A", glyph = "star", filled = true, textArgb = 0xFFFFC107, rotation = 15f),
+        Item("lbl", ItemKind.Text, 0f, 200f, 320f, 46f, fontSize = 28f, text = "Icons on a board", fontName = "Caveat", align = 1),
+        Item("lbl2", ItemKind.Text, 0f, 250f, 320f, 40f, fontSize = 22f, text = "Built-in Merriweather", fontName = "Merriweather", align = 1),
+    )
+
+    @Config(qualifiers = COVER) @Test fun iconsOnBoardCover() {
+        board(items = iconBoard)
+        shot("91-icons-board-cover")
+    }
+    @Config(qualifiers = COVER) @Test fun iconStyleCover() {
+        board(items = iconBoard, selected = "i2")
+        actions()
+        tap("Style")
+        compose.onNodeWithContentDescription("Filled icon").assertExists()
+        compose.onNodeWithText("Icon color").assertExists()
+        shot("92-icon-style-cover")
+        tap("Filled icon")
+        compose.onNodeWithContentDescription("Filled icon").assertIsSelected()
+    }
+    @Config(qualifiers = COVER) @Test fun iconPickerCover() {
+        board()
+        tools()
+        tap("Photos, icons, stitching and collages")
+        tap("Add an icon")
+        compose.onNodeWithText("Common").assertExists()
+        captureScreenRoboImage("$OUT/93-icon-picker-cover.png")
+        compose.onNodeWithContentDescription("Search icons").performTextInput("arrow")
+        compose.waitForIdle()
+        captureScreenRoboImage("$OUT/94-icon-search-cover.png")
+        compose.onAllNodesWithContentDescription("Icon: arrow forward").onFirst().performClick()
+        compose.waitForIdle()
+        // The icon lands on the board, picked.
+        compose.onNodeWithContentDescription("Item actions").assertExists()
+        shot("95-icon-added-cover")
+    }
+    @Config(qualifiers = INNER) @Test fun fontPickerInner() {
+        board(items = notes, selected = "t")
+        actions()
+        tap("Style")
+        compose.onNodeWithText("More fonts").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Built in, work without a connection").assertExists()
+        captureScreenRoboImage("$OUT/96-font-picker-inner.png")
+        compose.onNodeWithContentDescription("Search fonts").performTextInput("mono")
+        compose.waitForIdle()
+        captureScreenRoboImage("$OUT/97-font-search-inner.png")
+        // A built-in font needs no download, so picking it changes the text at once.
+        compose.onNodeWithContentDescription("JetBrains Mono").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("JetBrains Mono").assertExists()
+        shot("98-font-picked-inner")
     }
 }

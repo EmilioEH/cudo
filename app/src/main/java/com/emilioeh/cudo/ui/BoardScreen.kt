@@ -177,7 +177,21 @@ fun BoardScreen(
     val saveCamera by rememberUpdatedState(onSaveCamera)
     val saveItems by rememberUpdatedState(onSaveItems)
     var renaming by remember { mutableStateOf(false) }
+    var pickingIcon by remember { mutableStateOf(false) }
     var styling by remember { mutableStateOf(false) }
+    // Downloads the Google fonts this board uses that aren't on the phone yet.
+    val fontResolver = androidx.compose.ui.platform.LocalFontFamilyResolver.current
+    val boardFonts = editor.items.mapNotNullTo(HashSet()) { it.fontName.ifEmpty { null } }
+    LaunchedEffect(boardFonts) {
+        val missing = Fonts.loadAll(boardFonts, fontResolver)
+        if (missing.isNotEmpty()) {
+            editor.note = if (missing.size == 1) {
+                "Couldn't download the font ${missing.first()}, so a stand-in shows until you're online."
+            } else {
+                "Couldn't download ${missing.size} fonts, so stand-ins show until you're online."
+            }
+        }
+    }
     LaunchedEffect(editor.selectedId) { styling = false }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -448,6 +462,7 @@ fun BoardScreen(
                     picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }
             },
+            icons = { pickingIcon = true },
             rename = { renaming = true },
             layers = { layersOpen = true },
             miniMapShown = mapShown,
@@ -655,6 +670,16 @@ fun BoardScreen(
     }
 
     ExportDialog(editor, board.name, photosDir, photoSource ?: library, ::tell)
+
+    if (pickingIcon) {
+        IconPickerDialog(
+            onDismiss = { pickingIcon = false },
+            onPick = { symbol ->
+                pickingIcon = false
+                editor.addIcon(symbol.char, symbol.name)
+            },
+        )
+    }
 
     if (renaming) {
         RenameDialog(
@@ -918,6 +943,10 @@ private fun LookButtons(editor: BoardEditor, item: Item) {
             ShapeButton(editor, item)
             LabeledButton(ToolIcons.Outline, "Outline", { editor.setFilled(false) }, on = !item.hasFill, description = "Outline ${item.shape.label.lowercase()}", toggle = true)
             LabeledButton(ToolIcons.Filled, "Filled", { editor.setFilled(true) }, on = item.hasFill, description = "Filled ${item.shape.label.lowercase()}", toggle = true)
+        }
+        ItemKind.Icon -> Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            LabeledButton(ToolIcons.Outline, "Outline", { editor.setIconFilled(false) }, on = !item.filled, description = "Outline icon", toggle = true)
+            LabeledButton(ToolIcons.Filled, "Filled", { editor.setIconFilled(true) }, on = item.filled, description = "Filled icon", toggle = true)
         }
         ItemKind.Line -> Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             EndsButton(editor, item)

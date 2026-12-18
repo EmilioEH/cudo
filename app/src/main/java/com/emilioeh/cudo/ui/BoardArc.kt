@@ -62,6 +62,7 @@ class ArcState {
 /** What the corner menu needs from the screen around it. */
 class ArcHooks(
     val addPhotos: () -> Unit,
+    val icons: () -> Unit,
     val rename: () -> Unit,
     val layers: () -> Unit,
     val miniMapShown: Boolean,
@@ -93,7 +94,7 @@ fun arcItems(arc: ArcState, editor: BoardEditor, hooks: ArcHooks): List<ArcItem>
     return when (arc.ring) {
         Ring.Make -> listOf(
             ArcItem("Add", ToolIcons.Plus, "Add items") { arc.ring = Ring.Add },
-            ArcItem("Media", ToolIcons.Photo, "Photos, stitching and collages") { arc.ring = Ring.Media },
+            ArcItem("Media", ToolIcons.Photo, "Photos, icons, stitching and collages") { arc.ring = Ring.Media },
             ArcItem("View", ToolIcons.Eye, "View options") { arc.ring = Ring.View },
             ArcItem("Board", ToolIcons.Grid, "Board options") { arc.ring = Ring.Board },
         )
@@ -145,6 +146,12 @@ fun arcItems(arc: ArcState, editor: BoardEditor, hooks: ArcHooks): List<ArcItem>
                 editor.placing = null
                 close()
                 hooks.addPhotos()
+            },
+            ArcItem("Icon", ToolIcons.Icon, "Add an icon") {
+                editor.finishEditing()
+                editor.placing = null
+                close()
+                hooks.icons()
             },
             ArcItem("Stitch", ToolIcons.Stitch, "Stitch screenshots") {
                 close()
@@ -360,6 +367,7 @@ fun kindName(item: Item) = when (item.kind) {
     }
     ItemKind.Frame -> "Frame"
     ItemKind.Line -> if (item.endHead || item.startHead) "Arrow" else "Line"
+    ItemKind.Icon -> "Icon"
 }
 
 /** The label by the menu for what's picked. */
