@@ -5,6 +5,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.emilioeh.cudo.model.Angles
 import com.emilioeh.cudo.model.Camera
 import com.emilioeh.cudo.model.Crop
 import com.emilioeh.cudo.model.Dash
@@ -22,12 +23,14 @@ import com.emilioeh.cudo.model.Collage
 import com.emilioeh.cudo.model.StitchPart
 import com.emilioeh.cudo.model.itemsBounds
 import com.emilioeh.cudo.model.routeLines
+import com.emilioeh.cudo.model.squareSnap
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /** How tall an item's wrapped text is, in board units, at its font, size and width. */
@@ -39,7 +42,8 @@ fun interface TextHeight {
 sealed interface Drag {
     /** Moves the picked items, and [carry]: what sits on a picked frame. */
     data class Move(val id: String, val lastX: Float, val lastY: Float, val carry: Set<String> = emptySet()) : Drag
-    data class Resize(val id: String, val sx: Int, val sy: Int) : Drag
+    /** Sizes by the corner ([sx], [sy]); the corner sits ([offX], [offY]) from the finger, on the board. */
+    data class Resize(val id: String, val sx: Int, val sy: Int, val offX: Float = 0f, val offY: Float = 0f) : Drag
     data class Rotate(val id: String) : Drag
     /** Sizes a picked group by its corner ([sx], [sy]), from the items and their [box] as they were. */
     data class GroupResize(val sx: Int, val sy: Int, val start: List<Item>, val box: FloatArray) : Drag
@@ -47,7 +51,7 @@ sealed interface Drag {
     /** Draws a new line from where the finger went down. */
     data class DrawLine(val id: String, val startX: Float, val startY: Float) : Drag
     /** Moves one end of a line: the start when [start] is true. */
-    data class LineEnd(val id: String, val start: Boolean) : Drag
+    data class LineEnd(val id: String, val start: Boolean, val offX: Float = 0f, val offY: Float = 0f) : Drag
     /** Draws a selection box from where the finger went down on empty board. */
     data class SelectBox(val startX: Float, val startY: Float) : Drag
     /** Moves a crop edge: [sx] and [sy] are -1 or 1 for the side that moves, 0 for neither. */
@@ -186,6 +190,17 @@ class BoardEditor(
      * Null the rest of the time.
      */
     var loupe by mutableStateOf<Pair<Float, Float>?>(null)
+        private set
+
+    /**
+     * The exact point being moved, in screen pixels, which the magnifier centers on. It can sit a
+     * little away from the finger when the finger took a handle off-center. Null with [loupe].
+     */
+    var loupeTarget by mutableStateOf<Pair<Float, Float>?>(null)
+        private set
+
+    /** A short label shown by the finger while sizing, turning or drawing: a size or an angle. */
+    var readout by mutableStateOf<Readout?>(null)
         private set
 
     var width = 1f
@@ -460,18 +475,55 @@ class BoardEditor(
         if (selected == null) return groupHandles()
         val item = selected ?: return null
         if (item.locked || editingId == item.id || croppingId != null) return null
+        val spread = HANDLE_SPREAD_DP * density
         if (item.isLine) {
-            val ends = listOf(item.lineStart(), item.lineEnd()).map { (x, y) -> screenX(x) to screenY(y) }
+            var ends = listOf(item.lineStart(), item.lineEnd()).map { (x, y) -> screenX(x) to screenY(y) }
+            // A short line's ends move apart on screen, so each can still be taken.
+            val mx = (ends[0].first + ends[1].first) / 2
+            val my = (ends[0].second + ends[1].second) / 2
+            val half = hypot(ends[1].first - mx, ends[1].second - my)
+            if (half < spread) {
+                val (dx, dy) = if (half > 0.01f) (ends[1].first - mx) / half to (ends[1].second - my) / half else 1f to 0f
+                ends = listOf(mx - dx * spread to my - dy * spread, mx + dx * spread to my + dy * spread)
+            }
             return Handles(ends, ends[0], null)
         }
-        val corners = item.corners().map { (x, y) -> screenX(x) to screenY(y) }
-        val (tx, ty) = item.toWorld(0f, -item.h / 2)
-        val (ux, uy) = item.toWorld(0f, -item.h / 2 - 1f)
-        val len = hypot((screenX(ux) - screenX(tx)).toDouble(), (screenY(uy) - screenY(ty)).toDouble()).toFloat().coerceAtLeast(0.0001f)
+        // The item's own across and down directions on screen, and how many pixels a board unit is.
+        val cx = screenX(item.x)
+        val cy = screenY(item.y)
+        val (ax, ay) = item.toWorld(1f, 0f)
+        val (bx, by) = item.toWorld(0f, 1f)
+        val ux = screenX(ax) - cx
+        val uy = screenY(ay) - cy
+        val vx = screenX(bx) - cx
+        val vy = screenY(by) - cy
+        val pu = hypot(ux, uy).coerceAtLeast(0.0001f)
+        val pv = hypot(vx, vy).coerceAtLeast(0.0001f)
+        // A small item's handles sit a little outside it, so they never pile up on each other.
+        val ha = max(item.w / 2 * pu, spread)
+        val hb = max(item.h / 2 * pv, spread)
+        val corners = listOf(-1 to -1, 1 to -1, 1 to 1, -1 to 1).map { (sx, sy) ->
+            cx + sx * ha * ux / pu + sy * hb * vx / pv to cy + sx * ha * uy / pu + sy * hb * vy / pv
+        }
+        val tx = cx - hb * vx / pv
+        val ty = cy - hb * vy / pv
         val reach = ROTATE_REACH_DP * density
-        val rx = screenX(tx) + (screenX(ux) - screenX(tx)) / len * reach
-        val ry = screenY(ty) + (screenY(uy) - screenY(ty)) / len * reach
-        return Handles(corners, screenX(tx) to screenY(ty), if (item.kind.turns) rx to ry else null)
+        val rx = tx - vx / pv * reach
+        val ry = ty - vy / pv * reach
+        return Handles(corners, tx to ty, if (item.kind.turns) rx to ry else null)
+    }
+
+    /**
+     * A selected item too small to touch: a finger close to its middle, but not on a handle,
+     * picks it up to move it.
+     */
+    private fun tinyGrab(sx: Float, sy: Float): Item? {
+        val item = selected ?: return null
+        if (item.locked || item.isLine || editingId != null || croppingId != null) return null
+        val spread = HANDLE_SPREAD_DP * density
+        val b = item.bounds()
+        val small = screenX(b[2]) - screenX(b[0]) < 2 * spread || screenY(b[3]) - screenY(b[1]) < 2 * spread
+        return if (small && hypot(screenX(item.x) - sx, screenY(item.y) - sy) <= spread) item else null
     }
 
     /** A picked group gets corners on the box around it, to size the whole group. */
@@ -506,13 +558,16 @@ class BoardEditor(
         if (item.isLine) {
             val best = h.corners.indices.filter { near(h.corners[it]) }
                 .minByOrNull { hypot(h.corners[it].first - sx, h.corners[it].second - sy) } ?: return null
-            return Drag.LineEnd(item.id, start = best == 0)
+            val (ex, ey) = if (best == 0) item.lineStart() else item.lineEnd()
+            return Drag.LineEnd(item.id, start = best == 0, offX = ex - worldX(sx), offY = ey - worldY(sy))
         }
         if (h.rotate != null && near(h.rotate)) return Drag.Rotate(item.id)
         val signs = listOf(-1 to -1, 1 to -1, 1 to 1, -1 to 1)
         val best = h.corners.indices.filter { near(h.corners[it]) }
             .minByOrNull { hypot(h.corners[it].first - sx, h.corners[it].second - sy) } ?: return null
-        return Drag.Resize(item.id, signs[best].first, signs[best].second)
+        val (rsx, rsy) = signs[best]
+        val (kx, ky) = item.toWorld(rsx * item.w / 2, rsy * item.h / 2)
+        return Drag.Resize(item.id, rsx, rsy, offX = kx - worldX(sx), offY = ky - worldY(sy))
     }
 
     // ---- gestures (screen pixels)
@@ -589,7 +644,7 @@ class BoardEditor(
                 Drag.DrawLine(line.id, wx, wy)
             }
             placing != null -> Drag.Pan
-            else -> handleAt(sx, sy) ?: itemAt(sx, sy)?.let {
+            else -> handleAt(sx, sy) ?: tinyGrab(sx, sy)?.let { startMove(it.id, wx, wy) } ?: itemAt(sx, sy)?.let {
                 if (it.id !in selectedIds) {
                     if (addMode) setPicked(selectedIds + it.id) else pick(it.id)
                 }
@@ -597,6 +652,20 @@ class BoardEditor(
             } ?: if (panMode) Drag.Pan else Drag.SelectBox(wx, wy)
         }
         loupe = if (wantsLoupe(drag)) sx to sy else null
+        loupeTarget = if (loupe != null) dragPoint(sx, sy) else null
+        readout = null
+    }
+
+    /** The exact point a drag moves, on screen: the finger, or the corner or end it holds a little off-center. */
+    private fun dragPoint(sx: Float, sy: Float): Pair<Float, Float> = when (val d = drag) {
+        is Drag.Resize -> screenX(worldX(sx) + d.offX) to screenY(worldY(sy) + d.offY)
+        is Drag.LineEnd -> screenX(worldX(sx) + d.offX) to screenY(worldY(sy) + d.offY)
+        else -> sx to sy
+    }
+
+    private fun sizeLabel(item: Item): String {
+        val size = "${item.w.roundToInt()} × ${item.h.roundToInt()}"
+        return if (item.isSquare && (item.snapsSquare || item.keepShape)) "$size · square" else size
     }
 
     /** Drags that put something exact under the finger get the magnifier; big moves and panning don't. */
@@ -637,7 +706,10 @@ class BoardEditor(
     }
 
     fun dragTo(sx: Float, sy: Float, dx: Float, dy: Float) {
-        if (loupe != null) loupe = sx to sy
+        if (loupe != null) {
+            loupe = sx to sy
+            loupeTarget = dragPoint(sx, sy)
+        }
         val wx = worldX(sx)
         val wy = worldY(sy)
         when (val d = drag) {
@@ -652,10 +724,16 @@ class BoardEditor(
                 drag = d.copy(lastX = wx, lastY = wy)
             }
             is Drag.SelectBox -> selectBox = floatArrayOf(minOf(d.startX, wx), minOf(d.startY, wy), maxOf(d.startX, wx), maxOf(d.startY, wy))
-            is Drag.Resize -> live { list ->
-                list.map { if (it.id == d.id) fitText(it.resizeCorner(d.sx, d.sy, wx, wy)) else it }
+            is Drag.Resize -> {
+                live { list ->
+                    list.map { if (it.id == d.id) fitText(it.resizeCorner(d.sx, d.sy, wx + d.offX, wy + d.offY)) else it }
+                }
+                items.firstOrNull { it.id == d.id }?.let { readout = Readout(sizeLabel(it), sx, sy) }
             }
-            is Drag.Rotate -> live { list -> list.map { if (it.id == d.id) it.rotateToward(wx, wy) else it } }
+            is Drag.Rotate -> {
+                live { list -> list.map { if (it.id == d.id) it.rotateToward(wx, wy) else it } }
+                items.firstOrNull { it.id == d.id }?.let { readout = Readout(Angles.label(it.rotation), sx, sy) }
+            }
             is Drag.GroupResize -> {
                 val b = d.box
                 // The opposite corner stays put; the group keeps its shape.
@@ -665,46 +743,52 @@ class BoardEditor(
                 val bh = (b[3] - b[1]).coerceAtLeast(1f)
                 val smallest = d.start.filterNot { it.isLine }.minOfOrNull { minOf(it.w, it.h) }?.coerceAtLeast(1f) ?: 1f
                 val s = maxOf(d.sx * (wx - ax) / bw, d.sy * (wy - ay) / bh)
-                    .coerceAtLeast(maxOf(GROUP_MIN_SCALE, Defaults.MIN_SIZE / 2f / smallest))
+                    .coerceAtLeast(maxOf(GROUP_MIN_SCALE, Defaults.MIN_ITEM / smallest))
                 val scaled = d.start.associate { it.id to it.scaledFrom(ax, ay, s) }
                 live { list -> list.map { scaled[it.id] ?: it } }
             }
-            is Drag.DrawBox -> live { list ->
-                list.map {
-                    if (it.id != d.id) {
-                        it
-                    } else {
-                        it.copy(
-                            x = (d.startX + wx) / 2f,
-                            y = (d.startY + wy) / 2f,
-                            w = abs(wx - d.startX),
-                            h = abs(wy - d.startY),
-                        )
+            is Drag.DrawBox -> {
+                // Close to square pulls to a true square, keeping the corner where the finger started.
+                val (bw, bh) = squareSnap(abs(wx - d.startX), abs(wy - d.startY))
+                val ex = d.startX + if (wx >= d.startX) bw else -bw
+                val ey = d.startY + if (wy >= d.startY) bh else -bh
+                live { list ->
+                    list.map {
+                        if (it.id != d.id) it else it.copy(x = (d.startX + ex) / 2f, y = (d.startY + ey) / 2f, w = bw, h = bh)
                     }
                 }
+                items.firstOrNull { it.id == d.id }?.let { readout = Readout(sizeLabel(it), sx, sy) }
             }
             is Drag.DrawLine -> {
                 val line = items.firstOrNull { it.id == d.id } ?: return
                 attachHover = attachTargetAt(wx, wy, exclude = setOf(line.fromId))?.id
-                live { list -> list.map { if (it.id == d.id) it.withEnds(d.startX, d.startY, wx, wy).copy(toId = "") else it } }
+                // A free end pulls to standard angles; an end on an item goes where the item is.
+                val (ex, ey) = if (attachHover == null) Angles.snapEnd(d.startX, d.startY, wx, wy) else wx to wy
+                live { list -> list.map { if (it.id == d.id) it.withEnds(d.startX, d.startY, ex, ey).copy(toId = "") else it } }
+                readout = Readout(Angles.lineLabel(Angles.of(d.startX, d.startY, ex, ey)), sx, sy)
             }
             is Drag.LineEnd -> {
                 val line = items.firstOrNull { it.id == d.id } ?: return
                 val other = if (d.start) line.toId else line.fromId
-                attachHover = attachTargetAt(wx, wy, exclude = setOf(other))?.id
+                val px = wx + d.offX
+                val py = wy + d.offY
+                attachHover = attachTargetAt(px, py, exclude = setOf(other))?.id
+                val (fx, fy) = if (d.start) line.lineEnd() else line.lineStart()
+                val (tx, ty) = if (attachHover == null) Angles.snapEnd(fx, fy, px, py) else px to py
                 live { list ->
                     list.map {
                         if (it.id != d.id) {
                             it
                         } else if (d.start) {
                             val (bx, by) = it.lineEnd()
-                            it.withEnds(wx, wy, bx, by).copy(fromId = "")
+                            it.withEnds(tx, ty, bx, by).copy(fromId = "")
                         } else {
                             val (ax, ay) = it.lineStart()
-                            it.withEnds(ax, ay, wx, wy).copy(toId = "")
+                            it.withEnds(ax, ay, tx, ty).copy(toId = "")
                         }
                     }
                 }
+                readout = Readout(Angles.lineLabel(Angles.of(fx, fy, tx, ty)), sx, sy)
             }
             is Drag.CropSide -> {
                 val (u, v) = cropPoint(wx, wy) ?: return
@@ -734,6 +818,8 @@ class BoardEditor(
         val d = drag
         drag = null
         loupe = null
+        loupeTarget = null
+        readout = null
         if (d is Drag.SelectBox) {
             val box = selectBox
             selectBox = null
@@ -744,10 +830,16 @@ class BoardEditor(
             return
         }
         if (d is Drag.DrawBox) {
-            // A box too small to see becomes a standard one where the finger started.
+            // A box too small to see on screen was a tap, so it becomes a standard one where the
+            // finger started. Anything bigger stays as drawn, however small on the board.
+            val tiny = TAP_SIZE_DP * density * unitsPerPx
             live { list ->
                 list.map {
-                    if (it.id == d.id && (it.w < Defaults.MIN_SIZE || it.h < Defaults.MIN_SIZE)) {
+                    if (it.id == d.id && it.w < tiny && it.h < tiny) {
+                        val std = newItem(it.kind, d.startX, d.startY)
+                        it.copy(x = std.x, y = std.y, w = std.w, h = std.h)
+                    } else if (it.id == d.id && (it.w < Defaults.MIN_ITEM || it.h < Defaults.MIN_ITEM)) {
+                        it.copy(w = max(it.w, Defaults.MIN_ITEM), h = max(it.h, Defaults.MIN_ITEM))
                         val std = newItem(it.kind, d.startX, d.startY)
                         it.copy(x = std.x, y = std.y, w = std.w, h = std.h)
                     } else {
@@ -768,7 +860,7 @@ class BoardEditor(
                         d is Drag.LineEnd && d.start -> it.copy(fromId = hover ?: "")
                         hover != null -> it.copy(toId = hover)
                         // A line too short to see, ending on nothing, becomes a standard one.
-                        d is Drag.DrawLine && it.w < Defaults.MIN_SIZE -> {
+                        d is Drag.DrawLine && it.w < TAP_SIZE_DP * density * unitsPerPx -> {
                             val (ax, ay) = it.lineStart()
                             it.withEnds(ax, ay, ax + Defaults.LINE_LENGTH, ay)
                         }
@@ -787,6 +879,8 @@ class BoardEditor(
      */
     fun dragCancel() {
         loupe = null
+        loupeTarget = null
+        readout = null
         if (drag is Drag.SelectBox) {
             drag = null
             selectBox = null
@@ -1254,6 +1348,18 @@ class BoardEditor(
     /** Solid, dashed or dotted, for the selected line or border. */
     fun setDash(dash: Dash) = restyle { it.copy(dash = dash) }
 
+    /** Resizing keeps the selected item's proportions, or stops keeping them. */
+    fun setKeepShape(on: Boolean) = restyle { if (it.isLine || it.kind == ItemKind.Text || it.kind == ItemKind.Photo) it else it.copy(keepShape = on) }
+
+    /** Makes the selected shape a true square (or a true circle), using its longer side. */
+    fun makeSquare() = restyle { it.squared() }
+
+    /** Turns the selected item [deg] more. */
+    fun turnBy(deg: Float) = restyle { it.turnedBy(deg) }
+
+    /** Sets the selected item upright again. */
+    fun straighten() = restyle { if (it.kind.turns) it.copy(rotation = 0f) else it }
+
     /** Names the selected frame. */
     fun setTitle(title: String) = restyle { if (it.kind == ItemKind.Frame) it.copy(title = title.trim()) else it }
 
@@ -1498,7 +1604,11 @@ class BoardEditor(
         const val ROTATE_REACH_DP = 30f
         /** How far the box around a group sits outside its items, matching the dashed outline. */
         const val GROUP_PAD_DP = 6f
-        const val GROUP_MIN_SCALE = 0.05f
+        const val GROUP_MIN_SCALE = 0.01f
+        /** A selected item's handles sit at least this far from its middle, across and down, on screen. */
+        const val HANDLE_SPREAD_DP = 26f
+        /** A new box or line smaller than this on screen was a tap, so it gets the standard size. */
+        const val TAP_SIZE_DP = 12f
         /** The longest gap between two taps that still counts as a double tap. */
         const val DOUBLE_TAP_MS = 400L
         /** [exportTarget] value for exporting the whole board. */
@@ -1512,6 +1622,9 @@ class BoardEditor(
  * Screen positions of the selection handles: corners (TL, TR, BR, BL), the top middle, and the
  * turn handle, which frames and lines don't have. A line's two corners are its start and end.
  */
+/** The label shown while dragging, and the finger it sits by, in screen pixels. */
+data class Readout(val text: String, val x: Float, val y: Float)
+
 data class Handles(
     val corners: List<Pair<Float, Float>>,
     val topMiddle: Pair<Float, Float>,
