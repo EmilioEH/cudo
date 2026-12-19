@@ -3,7 +3,19 @@ package com.emilioeh.cudo.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -26,7 +38,7 @@ import kotlin.math.min
  * view there.
  */
 @Composable
-fun MiniMap(editor: BoardEditor, modifier: Modifier = Modifier) {
+fun MiniMap(editor: BoardEditor, modifier: Modifier = Modifier, mapW: Dp = 150.dp, mapH: Dp = 104.dp) {
     val scheme = MaterialTheme.colorScheme
     val colors = LocalCanvasColors.current
     // Read the camera so the map follows the view.
@@ -45,11 +57,12 @@ fun MiniMap(editor: BoardEditor, modifier: Modifier = Modifier) {
     val w = (r0 - l0) + pad * 2
     val h = (b0 - t0) + pad * 2
 
-    Chrome(modifier, shape = RoundedCornerShape(14.dp)) {
-        Box(Modifier.size(width = 150.dp, height = 104.dp)) {
+    Chrome(modifier, shape = RoundedCornerShape(16.dp)) {
+      Column {
+        Box(Modifier.size(width = mapW, height = mapH)) {
             Canvas(
                 Modifier
-                    .size(width = 150.dp, height = 104.dp)
+                    .size(width = mapW, height = mapH)
                     .semantics { contentDescription = "Mini map. Tap to move the view there" }
                     .pointerInput(l, t, w, h) {
                         fun go(at: Offset) {
@@ -96,5 +109,30 @@ fun MiniMap(editor: BoardEditor, modifier: Modifier = Modifier) {
                 drawRect(colors.chromeContent, viewAt, viewSize, style = Stroke(1.5.dp.toPx()))
             }
         }
+        // Zoom back to 100%, or fit the whole board on screen.
+        Row(Modifier.width(mapW).height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clickable(role = Role.Button) { editor.camera.value = editor.camera.value.withZoom(1f) }
+                    .semantics { contentDescription = "Zoom ${editor.camera.value.zoomPercent}%, tap for 100%" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("${editor.camera.value.zoomPercent}%", style = MaterialTheme.typography.labelLarge, color = colors.chromeContent)
+            }
+            Box(Modifier.width(1.dp).height(20.dp).background(colors.chromeBorder))
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clickable(role = Role.Button) { editor.fitBoard() }
+                    .semantics { contentDescription = "Fit board" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(ToolIcons.FitAll, contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.chromeContent)
+            }
+        }
+      }
     }
 }

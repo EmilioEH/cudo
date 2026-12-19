@@ -1,5 +1,7 @@
 package com.emilioeh.cudo.ui
 
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.ui.geometry.Offset
 import com.emilioeh.cudo.model.itemsBounds
 import androidx.compose.animation.core.animate
@@ -166,6 +168,8 @@ fun BoardScreen(
     onSaveItems: (List<Item>) -> Unit,
     onRename: (String) -> Unit,
     onBack: () -> Unit,
+    onDuplicate: () -> Unit = {},
+    onDelete: () -> Unit = {},
     startSelected: String? = null,
     startPicked: List<String> = emptyList(),
     photosDir: File? = null,
@@ -184,8 +188,14 @@ fun BoardScreen(
     val itemsSaver = remember(board.id) { Saver(board.items) }
     val saveCamera by rememberUpdatedState(onSaveCamera)
     val saveItems by rememberUpdatedState(onSaveItems)
-    // What a corner menu choice opened at the top of the screen, if anything.
-    var panel by remember(board.id) { mutableStateOf<Panel?>(null) }
+    // The right-hand panel for what's picked, the page it's on, and what it widens for.
+    var rightOpen by remember(board.id) { mutableStateOf(false) }
+    var rightTab by remember(board.id) { mutableStateOf(PanelTab.Style) }
+    var wide by remember(board.id) { mutableStateOf<WidePanel?>(null) }
+    // What's asking how to export, and which names are being changed.
+    var exportAsk by remember(board.id) { mutableStateOf<String?>(null) }
+    var renamingBoard by remember(board.id) { mutableStateOf(false) }
+    var namingFrame by remember(board.id) { mutableStateOf<String?>(null) }
     var exportRequest by remember(board.id) { mutableStateOf<ExportRequest?>(null) }
     // Downloads the Google fonts this board uses that aren't on the phone yet.
     val fontResolver = androidx.compose.ui.platform.LocalFontFamilyResolver.current
@@ -200,13 +210,13 @@ fun BoardScreen(
             }
         }
     }
-    fun closePanel() {
-        if (panel is Panel.AnyColor) editor.restyleDone()
-        panel = null
+    fun closeWide() {
+        if (wide is WidePanel.AnyColor) editor.restyleDone()
+        wide = null
     }
-    // A panel about the picked item goes when the pick changes.
+    // The font list and color picker are about the picked item, so they go when the pick changes.
     LaunchedEffect(editor.selectedId) {
-        if (panel is Panel.AnyColor || panel == Panel.Fonts || panel == Panel.NameFrame) closePanel()
+        if (wide is WidePanel.AnyColor || wide == WidePanel.Fonts) closeWide()
     }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -446,81 +456,75 @@ fun BoardScreen(
     // The corner menu, and the settings for which side it sits on and whether the mini map shows.
     val prefs = remember(context) { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     var arcLeft by remember { mutableStateOf(prefs.getBoolean(PREF_ARC_LEFT, false)) }
-    var mapOnWide by remember { mutableStateOf(prefs.getBoolean(PREF_MAP_WIDE, true)) }
-    var mapOnCover by remember { mutableStateOf(prefs.getBoolean(PREF_MAP_COVER, false)) }
     val arc = remember(board.id) { ArcState() }
     var layersOpen by remember { mutableStateOf(false) }
     val hasPick = editor.selectedIds.isNotEmpty()
     // Picking something opens the menu by itself to what you can do with it; letting go of
     // everything, like tapping empty board, folds it back.
     LaunchedEffect(editor.selectedIds) {
-        if (editor.selectedIds.isNotEmpty()) arc.openAt(Ring.Act) else if (arc.open) arc.close()
+        if (editor.selectedIds.isNotEmpty()) {
+            arc.openAt(Ring.Item)
+        } else {
+            if (arc.open && arc.ring == Ring.Item) arc.close()
+            if (wide != WidePanel.Icons) rightOpen = false
+        }
     }
     BackHandler(enabled = layersOpen) { layersOpen = false }
+    BackHandler(enabled = rightOpen) { if (wide != null) closeWide() else rightOpen = false }
     BackHandler(enabled = arc.open) { arc.back() }
-    BackHandler(enabled = panel != null) { closePanel() }
 
     TypingRoom(editor)
     BoxWithConstraints(Modifier.fillMaxSize().background(LocalCanvasColors.current.background)) {
-        val wide = maxWidth >= WIDE_LAYOUT
+        val openScreen = maxWidth >= WIDE_LAYOUT
         val showHint = editor.items.isEmpty() && editor.editingId == null && editor.placing == null && importing == 0
         val cropping = editor.croppingId != null
         val typing = editor.editingId != null
-        val mapShown = if (wide) mapOnWide else mapOnCover
+        val addPhotos = {
+            if (photosDir == null) {
+                tell("Photos can't be added here.")
+            } else {
+                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+        }
         val hooks = ArcHooks(
-            addPhotos = {
-                if (photosDir == null) {
-                    tell("Photos can't be added here.")
-                } else {
-                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }
+            addPhotos = addPhotos,
+            cutOut = { tell("Removing backgrounds comes with the test build.") },
+            icons = {
+                wide = WidePanel.Icons
+                rightOpen = true
             },
-            icons = { panel = Panel.Icons },
-            rename = { panel = Panel.RenameBoard },
-            layers = { layersOpen = true },
-            miniMapShown = mapShown,
-            toggleMiniMap = {
-                if (wide) {
-                    mapOnWide = !mapOnWide
-                    prefs.edit().putBoolean(PREF_MAP_WIDE, mapOnWide).apply()
-                } else {
-                    mapOnCover = !mapOnCover
-                    prefs.edit().putBoolean(PREF_MAP_COVER, mapOnCover).apply()
-                }
-            },
-            nameFrame = { panel = Panel.NameFrame },
-            flip = {
-                arcLeft = !arcLeft
-                prefs.edit().putBoolean(PREF_ARC_LEFT, arcLeft).apply()
-            },
-            anyColor = { title, initial, apply -> panel = Panel.AnyColor(title, initial, apply) },
-            fonts = { panel = Panel.Fonts },
-            stickyFont = { painter.stickyFont(it) },
-            export = { exportRequest = it },
-            frameCount = editor.items.count { it.kind == ItemKind.Frame },
+            export = { exportAsk = if (editor.selected?.let { it.kind == ItemKind.Photo || it.kind == ItemKind.Frame } == true) editor.selectedId else BoardEditor.EXPORT_PICKED },
         )
-        // The corner button only opens and closes the menu. Opening it while drawing stops drawing.
+        val panelHooks = PanelHooks(
+            style = StyleHooks(
+                anyColor = { title, initial, apply -> wide = WidePanel.AnyColor(title, initial, apply) },
+                fonts = { wide = WidePanel.Fonts },
+                stickyFont = { painter.stickyFont(it) },
+            ),
+            nameFrame = { namingFrame = editor.selectedId },
+            cutOut = { tell("Removing backgrounds comes with the test build.") },
+        )
+        // The corner button steps back out: one ring up, or closed at the top. Opening it while
+        // drawing stops drawing.
         val onHub = {
             if (arc.open) {
-                arc.close()
+                arc.back()
             } else {
                 if (editor.placing != null) editor.back()
                 if (hasPick) {
-                    arc.openAt(Ring.Act)
+                    arc.openAt(Ring.Item)
                 } else {
                     editor.addMode = false
-                    arc.openAt(Ring.Make)
+                    arc.openAt(Ring.Top)
                 }
             }
         }
-        val arcSize = if (wide) ArcSize.Large else ArcSize.Small
+        val arcSize = if (openScreen) ArcSize.Large else ArcSize.Small
         val density = LocalDensity.current
-        var panelBottom by remember { mutableStateOf(0f) }
-        val panelShown = panel != null && !typing && !cropping
         // When the picked item sits under the menu or the panel, the board moves so it shows.
         val arcPx = with(density) { (arcSize.outer + 8.dp).toPx() }
         val insetBottom = WindowInsets.safeDrawing.getBottom(density).toFloat()
-        LaunchedEffect(arc.open, editor.selectedIds, panelShown, panelBottom, arcLeft, wide) {
+        LaunchedEffect(arc.open, editor.selectedIds, arcLeft, openScreen) {
             if (!hasPick) return@LaunchedEffect
             val bounds = itemsBounds(editor.picked) ?: return@LaunchedEffect
             val shift = keepClear(
@@ -532,7 +536,7 @@ fun BoardScreen(
                 arcRadius = if (arc.open) arcPx else 0f,
                 arcLeft = arcLeft,
                 insetBottom = insetBottom,
-                topLimit = if (panelShown) panelBottom else 0f,
+                topLimit = 0f,
                 margin = with(density) { 12.dp.toPx() },
             ) ?: return@LaunchedEffect
             var done = Offset.Zero
@@ -543,23 +547,50 @@ fun BoardScreen(
                 editor.camera.value = editor.camera.value.panBy(step.x, step.y, density.density)
             }
         }
-        val topRoom = if (mapShown && !wide) 128.dp else 76.dp
+        // The side panels push the board over, so what's picked stays in view beside them.
+        val columns = if (openScreen) 3 else 2
+        val rightWidth = when {
+            !rightOpen || typing || cropping -> 0.dp
+            wide != null -> if (openScreen) 400.dp else minOf(360.dp, maxWidth * 0.86f)
+            else -> panelWidth(columns)
+        }
+        val leftWidth = if (layersOpen && !typing && !cropping) (if (openScreen) 320.dp else minOf(300.dp, maxWidth * 0.8f)) else 0.dp
+        val pushPx = with(density) { (leftWidth - rightWidth).toPx() }
+        var pushed by remember { mutableStateOf(0f) }
+        LaunchedEffect(pushPx) {
+            val from = pushed
+            var done = 0f
+            animate(0f, 1f, animationSpec = tween(220)) { t, _ ->
+                val now = (pushPx - from) * t
+                editor.camera.value = editor.camera.value.panBy(now - done, 0f, density.density)
+                done = now
+                pushed = from + now
+            }
+        }
+        val topRoom = 76.dp
         Box(Modifier.fillMaxSize()) {
             BoardCanvas(editor, painter, Modifier.fillMaxSize())
             EditOverlay(editor, painter)
-            if (showHint) EmptyHint(Modifier.align(Alignment.Center).padding(horizontal = if (wide) 96.dp else 32.dp))
+            if (showHint) EmptyHint(Modifier.align(Alignment.Center).padding(horizontal = if (openScreen) 96.dp else 32.dp))
+            val chromeShown = !typing && !cropping
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 TopPill(
                     name = board.name,
-                    showName = wide,
                     editor = editor,
                     onBack = leave,
-                    onRename = { panel = Panel.RenameBoard },
+                    onRename = { renamingBoard = true },
+                    onExport = { exportAsk = BoardEditor.EXPORT_BOARD },
+                    onFlip = {
+                        arcLeft = !arcLeft
+                        prefs.edit().putBoolean(PREF_ARC_LEFT, arcLeft).apply()
+                    },
+                    onDuplicate = {
+                        onDuplicate()
+                        tell("Made a copy of ${board.name} in your boards.")
+                    },
+                    onDelete = onDelete,
                     modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
                 )
-                if (mapShown && !typing && !cropping) {
-                    MiniMap(editor, Modifier.align(Alignment.TopEnd).padding(12.dp))
-                }
                 PlaceHint(editor, Modifier.align(Alignment.TopCenter).padding(top = topRoom))
                 if (exportRequest != null) {
                     Chrome(Modifier.align(Alignment.TopCenter).padding(top = topRoom)) {
@@ -567,81 +598,111 @@ fun BoardScreen(
                     }
                 }
                 TopNotes(editor, importing, Modifier.align(Alignment.TopCenter).padding(top = topRoom))
-                if (!typing && !cropping && !layersOpen) {
-                    LayersTab(
-                        onClick = {
-                            arc.close()
-                            layersOpen = true
-                        },
-                        modifier = Modifier.align(Alignment.CenterStart),
+                if (chromeShown) {
+                    // The mini map sits in the bottom corner away from the menu.
+                    MiniMap(
+                        editor,
+                        modifier = Modifier.align(if (arcLeft) Alignment.BottomEnd else Alignment.BottomStart).padding(12.dp),
+                        mapW = if (openScreen) 168.dp else 132.dp,
+                        mapH = if (openScreen) 112.dp else 84.dp,
                     )
                 }
-                if (cropping) {
-                    CropBar(editor, Modifier.align(Alignment.BottomCenter).padding(12.dp))
-                } else if (!typing) {
-                    ArcMenu(
-                        open = arc.open,
-                        items = if (arc.open) arcItems(arc, editor, hooks) else emptyList(),
-                        name = ringName(arc, editor),
-                        onHub = onHub,
-                        left = arcLeft,
-                        size = arcSize,
-                        modifier = Modifier.align(if (arcLeft) Alignment.BottomStart else Alignment.BottomEnd),
-                    )
-                }
-                val shownPanel = panel
-                if (shownPanel != null && panelShown) {
-                    ArcPanel(
-                        title = shownPanel.title,
-                        onDone = { closePanel() },
-                        modifier = Modifier
-                            .align(if (wide) (if (arcLeft) Alignment.TopStart else Alignment.TopEnd) else Alignment.TopCenter)
-                            .padding(top = 68.dp, start = 12.dp, end = 12.dp)
-                            .widthIn(max = 420.dp)
-                            .fillMaxWidth()
-                            .heightIn(max = this@BoxWithConstraints.maxHeight * (if (wide) 0.6f else 0.46f))
-                            .onGloballyPositioned { panelBottom = it.boundsInRoot().bottom },
-                    ) {
-                        PanelContent(shownPanel, editor, board.name, onRename, close = { closePanel() })
-                    }
-                }
+                if (cropping) CropBar(editor, Modifier.align(Alignment.BottomCenter).padding(12.dp))
                 SnackbarHost(
                     snackbar,
                     Modifier
                         .align(Alignment.BottomCenter)
                         .padding(
                             bottom = if (cropping) 84.dp else 16.dp,
-                            start = if (arcLeft) arcSize.hub + 16.dp else 16.dp,
-                            end = if (arcLeft) 16.dp else arcSize.hub + 16.dp,
+                            start = if (arcLeft) arcSize.outer else 160.dp,
+                            end = if (arcLeft) 160.dp else arcSize.outer,
                         ),
                 )
             }
+            // The menu pivots on the very corner of the screen.
+            if (chromeShown) {
+                ArcMenu(
+                    open = arc.open,
+                    items = if (arc.open) arcItems(arc, editor, hooks) else emptyList(),
+                    name = arc.ring.name,
+                    onHub = onHub,
+                    left = arcLeft,
+                    size = arcSize,
+                    canGoBack = arc.depth > 1,
+                    modifier = Modifier.align(if (arcLeft) Alignment.BottomStart else Alignment.BottomEnd),
+                )
+            }
             DoneTyping(editor, Modifier.align(Alignment.BottomCenter))
-            run {
-                AnimatedVisibility(
-                    visible = layersOpen && !typing && !cropping,
-                    enter = slideInHorizontally { -it },
-                    exit = slideOutHorizontally { -it },
-                    modifier = Modifier.align(Alignment.CenterStart),
-                ) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 6.dp,
-                        modifier = Modifier.width(if (wide) 300.dp else minOf(300.dp, this@BoxWithConstraints.maxWidth * 0.82f)).fillMaxHeight(),
+            // Frames and layers, from a handle on the left edge.
+            if (chromeShown) {
+                Row(Modifier.align(Alignment.CenterStart).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                    AnimatedVisibility(
+                        visible = layersOpen,
+                        enter = expandHorizontally(expandFrom = Alignment.Start),
+                        exit = shrinkHorizontally(shrinkTowards = Alignment.Start),
                     ) {
-                        LayersPanel(
-                            editor,
-                            onClose = { layersOpen = false },
-                            onPicked = {},
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .windowInsetsPadding(
-                                    WindowInsets.safeDrawing.only(
-                                        WindowInsetsSides.Start + WindowInsetsSides.Top + WindowInsetsSides.Bottom,
-                                    ),
-                                )
-                                .padding(top = 8.dp),
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+                            shadowElevation = 6.dp,
+                            modifier = Modifier.width(leftWidth.coerceAtLeast(1.dp)).fillMaxHeight(),
+                        ) {
+                            LayersPanel(
+                                editor,
+                                onClose = { layersOpen = false },
+                                onPicked = {},
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Top + WindowInsetsSides.Bottom))
+                                    .padding(top = 16.dp),
+                            )
+                        }
+                    }
+                    EdgeHandle(
+                        icon = ToolIcons.Layers,
+                        description = if (layersOpen) "Close frames and layers" else "Frames and layers",
+                        left = true,
+                        onClick = { layersOpen = !layersOpen },
+                    )
+                }
+                // Style, Arrange and Align, from a handle on the right edge.
+                if (hasPick || rightOpen) {
+                    Row(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                        EdgeHandle(
+                            icon = ToolIcons.Style,
+                            description = if (rightOpen) "Close style panel" else "Style, arrange and align",
+                            left = false,
+                            onClick = {
+                                if (rightOpen) {
+                                    closeWide()
+                                    rightOpen = false
+                                } else {
+                                    rightOpen = true
+                                }
+                            },
                         )
+                        AnimatedVisibility(
+                            visible = rightOpen,
+                            enter = expandHorizontally(expandFrom = Alignment.End),
+                            exit = shrinkHorizontally(shrinkTowards = Alignment.End),
+                        ) {
+                            ItemPanel(
+                                editor = editor,
+                                hooks = panelHooks,
+                                tab = rightTab,
+                                onTab = { rightTab = it },
+                                wide = wide,
+                                onWideDone = {
+                                    val wasIcons = wide == WidePanel.Icons
+                                    closeWide()
+                                    if (wasIcons && !hasPick) rightOpen = false
+                                },
+                                columns = columns,
+                                modifier = Modifier
+                                    .width(rightWidth.coerceAtLeast(1.dp))
+                                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End + WindowInsetsSides.Top + WindowInsetsSides.Bottom)),
+                            )
+                        }
                     }
                 }
             }
@@ -690,41 +751,33 @@ fun BoardScreen(
     }
 
     ExportRunner(editor, board.name, photosDir, photoSource ?: library, exportRequest, ::tell) { exportRequest = null }
-}
-
-/** What's in the panel at the top of the screen. */
-@Composable
-private fun PanelContent(panel: Panel, editor: BoardEditor, boardName: String, onRename: (String) -> Unit, close: () -> Unit) {
-    when (panel) {
-        Panel.Fonts -> FontChooser(
-            current = editor.selected?.fontName.orEmpty(),
-            onPick = { name -> editor.restyle { it.copy(fontName = name) } },
-            onFailed = { name -> editor.note = "Couldn't download $name. Check your connection and try again." },
+    exportAsk?.let { target ->
+        ExportDialog(
+            target = target,
+            editor = editor,
+            onDismiss = { exportAsk = null },
+            onGo = {
+                exportAsk = null
+                exportRequest = it
+            },
         )
-        Panel.Icons -> IconChooser(onPick = { symbol ->
-            close()
-            editor.addIcon(symbol.char, symbol.name)
-        })
-        Panel.RenameBoard -> NameField(boardName, BoardStore.MAX_NAME, { BoardStore.cleanName(it) }) {
-            close()
+    }
+    if (renamingBoard) {
+        RenameDialog(board.name, onDismiss = { renamingBoard = false }, onRename = {
+            renamingBoard = false
             onRename(it)
+        })
+    }
+    namingFrame?.let { id ->
+        val frame = editor.items.firstOrNull { it.id == id }
+        if (frame == null) {
+            namingFrame = null
+        } else {
+            RenameDialog(frame.frameTitle(), title = "Name frame", onDismiss = { namingFrame = null }, onRename = {
+                namingFrame = null
+                editor.setTitle(it)
+            })
         }
-        Panel.NameFrame -> {
-            val frame = editor.selected?.takeIf { it.kind == ItemKind.Frame }
-            if (frame == null) {
-                LaunchedEffect(Unit) { close() }
-            } else {
-                NameField(frame.frameTitle(), BoardStore.MAX_NAME, { BoardStore.cleanName(it) }) {
-                    close()
-                    editor.setTitle(it)
-                }
-            }
-        }
-        is Panel.AnyColor -> ColorChooser(
-            initial = if (panel.initial == Look.NONE || panel.initial == Look.AUTO) Palette.argb[Palette.RED] else panel.initial,
-            onChange = { c -> editor.restyleLive { panel.apply(it, c) } },
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-        )
     }
 }
 
@@ -906,36 +959,55 @@ private fun PlaceHint(editor: BoardEditor, modifier: Modifier = Modifier) {
 /** Where the board screen keeps its own settings. */
 private const val PREFS = "cudo_prefs"
 private const val PREF_ARC_LEFT = "arc_left"
-private const val PREF_MAP_WIDE = "mini_map_open_screen"
-private const val PREF_MAP_COVER = "mini_map_cover_screen"
 
 /** Back, the board's name on the open screen, then undo and redo, in one small bar at the top left. */
+/** Back, the board's menu, and undo and redo, in the top corner. */
 @Composable
 private fun TopPill(
     name: String,
-    showName: Boolean,
     editor: BoardEditor,
     onBack: () -> Unit,
     onRename: () -> Unit,
+    onExport: () -> Unit,
+    onFlip: () -> Unit,
+    onDuplicate: () -> Unit,
+    onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var menu by remember { mutableStateOf(false) }
     Chrome(modifier, shape = RoundedCornerShape(24.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to boards")
             }
-            if (showName) {
-                Text(
-                    name,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .widthIn(max = 220.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClickLabel = "Rename board", role = Role.Button, onClick = onRename)
-                        .padding(horizontal = 6.dp, vertical = 10.dp),
-                )
+            Box {
+                IconButton(onClick = { menu = true }) {
+                    Icon(ToolIcons.Burger, contentDescription = "Board menu")
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(16.dp)) {
+                    Text(
+                        name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 260.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+                    )
+                    HorizontalDivider()
+                    fun pick(action: () -> Unit) {
+                        menu = false
+                        action()
+                    }
+                    DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { Icon(ToolIcons.Pencil, null) }, onClick = { pick(onRename) })
+                    DropdownMenuItem(text = { Text("Export") }, leadingIcon = { Icon(ToolIcons.Export, null) }, onClick = { pick(onExport) })
+                    DropdownMenuItem(text = { Text("Move menu to the other side") }, leadingIcon = { Icon(ToolIcons.Flip, null) }, onClick = { pick(onFlip) })
+                    DropdownMenuItem(text = { Text("Duplicate board") }, leadingIcon = { Icon(ToolIcons.Copy, null) }, onClick = { pick(onDuplicate) })
+                    DropdownMenuItem(
+                        text = { Text("Delete board", color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = { Icon(ToolIcons.Trash, null, tint = MaterialTheme.colorScheme.error) },
+                        onClick = { pick(onDelete) },
+                    )
+                }
             }
             Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(22.dp).background(LocalCanvasColors.current.chromeBorder))
             IconButton(
@@ -957,21 +1029,23 @@ private fun TopPill(
 }
 
 /** A thin tab on the left edge that opens the frames and layers list. */
+/** A tab on the side of the screen that opens and closes a side panel. */
 @Composable
-private fun LayersTab(onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun EdgeHandle(icon: ImageVector, description: String, left: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = LocalCanvasColors.current
+    val shape = if (left) RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp) else RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp)
     Box(
         modifier
-            .width(28.dp)
-            .height(76.dp)
-            .clip(RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp))
+            .width(32.dp)
+            .height(84.dp)
+            .clip(shape)
             .background(colors.chrome)
-            .border(1.dp, colors.chromeBorder, RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp))
+            .border(1.dp, colors.chromeBorder, shape)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "Frames and layers" },
+            .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(ToolIcons.Layers, contentDescription = null, modifier = Modifier.size(18.dp), tint = colors.chromeContent)
+        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.chromeContent)
     }
 }
 
@@ -1133,3 +1207,72 @@ internal fun keepClear(
     }
     return if (dx == 0f && dy == 0f) null else Offset(dx, dy)
 }
+
+/** Asks which format to export in, then saves to the phone or shares. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ExportDialog(target: String, editor: BoardEditor, onDismiss: () -> Unit, onGo: (ExportRequest) -> Unit) {
+    val isBoard = target == BoardEditor.EXPORT_BOARD
+    val isPicked = target == BoardEditor.EXPORT_PICKED
+    val picked = if (isBoard || isPicked) null else editor.items.firstOrNull { it.id == target }
+    val photo = picked?.takeIf { it.kind == ItemKind.Photo }
+    val frame = picked?.takeIf { it.kind == ItemKind.Frame }
+    val frameCount = if (isBoard) editor.items.count { it.kind == ItemKind.Frame } else 0
+    var format by remember { mutableStateOf(ExportFormat.PNG) }
+    var perFrame by remember { mutableStateOf(true) }
+    val pages = format == ExportFormat.PDF && frameCount > 0 && perFrame
+    fun go(share: Boolean) = onGo(ExportRequest(target, format, pages, share))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                when {
+                    isPicked -> "Export picked items"
+                    photo?.isStitch == true -> "Export stitch"
+                    photo?.isCollage == true -> "Export collage"
+                    photo != null -> "Export photo"
+                    frame != null -> "Export frame"
+                    else -> "Export board"
+                },
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    when {
+                        isPicked -> "Just the picked items, with nothing else around them."
+                        photo != null -> "The picture at full size, cut as it shows on the board."
+                        frame != null -> "${frame.frameTitle()} and everything on it."
+                        else -> "Everything on the board."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (f in ExportFormat.entries) {
+                        FilterChip(selected = format == f, onClick = { format = f }, label = { Text(f.label) })
+                    }
+                }
+                if (format == ExportFormat.PDF && frameCount > 0) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = perFrame, onClick = { perFrame = true }, label = { Text(if (frameCount == 1) "Frame as a page" else "Page per frame") })
+                        FilterChip(selected = !perFrame, onClick = { perFrame = false }, label = { Text("Whole board") })
+                    }
+                }
+                Text(
+                    when {
+                        format == ExportFormat.PNG -> "Sharpest for screens and text."
+                        format == ExportFormat.JPG -> "Smaller file, good for photos."
+                        pages && frameCount == 1 -> "One page with just the frame, good for printing."
+                        pages -> "$frameCount pages, one for each frame, top to bottom and left to right."
+                        else -> "One page, good for printing."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { go(share = false) }) { Text("Save to phone") } },
+        dismissButton = { TextButton(onClick = { go(share = true) }) { Text("Share") } },
+    )
+}
+

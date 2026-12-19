@@ -79,7 +79,7 @@ fun LayersPanel(editor: BoardEditor, onClose: () -> Unit, onPicked: () -> Unit, 
     val layers = items.asReversed()
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Frames and layers", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text("Frames and layers", style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, modifier = Modifier.weight(1f))
             IconButton(onClick = onClose) { Icon(ToolIcons.Close, contentDescription = "Close frames and layers") }
         }
         TabRow(selectedTabIndex = tab) {

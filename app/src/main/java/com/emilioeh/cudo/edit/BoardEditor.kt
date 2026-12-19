@@ -150,6 +150,10 @@ class BoardEditor(
     /** The shape the box tool makes. */
     var boxShape by mutableStateOf(Shape.Box)
 
+    /** The color and shape new sticky notes come in. */
+    var stickyColor by mutableStateOf(Palette.defaultFor(ItemKind.Sticky))
+    var stickyWide by mutableStateOf(false)
+
     /** A stitch waiting to be opened by the screen, or null. The screen clears it. */
     var stitchAsk by mutableStateOf<StitchAsk?>(null)
 
@@ -902,7 +906,11 @@ class BoardEditor(
     private fun newItem(kind: ItemKind, wx: Float, wy: Float): Item {
         val base = Item(id = newId(), kind = kind, x = wx, y = wy, w = 0f, h = 0f, color = Palette.defaultFor(kind))
         return when (kind) {
-            ItemKind.Sticky -> base.copy(w = Defaults.STICKY_SIZE, h = Defaults.STICKY_SIZE)
+            ItemKind.Sticky -> if (stickyWide) {
+                base.copy(w = Defaults.STICKY_SIZE * 1.6f, h = Defaults.STICKY_SIZE * 0.8f, color = stickyColor)
+            } else {
+                base.copy(w = Defaults.STICKY_SIZE, h = Defaults.STICKY_SIZE, color = stickyColor)
+            }
             ItemKind.Box -> when (boxShape) {
                 Shape.Circle, Shape.Diamond, Shape.Triangle -> base.copy(w = Defaults.BOX_H, h = Defaults.BOX_H, shape = boxShape)
                 else -> base.copy(w = Defaults.BOX_W, h = Defaults.BOX_H, shape = boxShape)

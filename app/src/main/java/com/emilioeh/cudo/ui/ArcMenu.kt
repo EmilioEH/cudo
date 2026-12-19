@@ -99,9 +99,9 @@ class ArcItem(
 class ArcSize(val hub: Dp, val inner: Dp, val outer: Dp, val labelSp: Float) {
     companion object {
         /** The cover screen. */
-        val Small = ArcSize(hub = 62.dp, inner = 104.dp, outer = 166.dp, labelSp = 10.5f)
+        val Small = ArcSize(hub = 64.dp, inner = 122.dp, outer = 184.dp, labelSp = 10.5f)
         /** The open screen: a little bigger, same layout. */
-        val Large = ArcSize(hub = 68.dp, inner = 116.dp, outer = 184.dp, labelSp = 11f)
+        val Large = ArcSize(hub = 68.dp, inner = 126.dp, outer = 190.dp, labelSp = 11f)
     }
 }
 
@@ -122,6 +122,7 @@ fun ArcMenu(
     left: Boolean,
     size: ArcSize,
     modifier: Modifier = Modifier,
+    canGoBack: Boolean = false,
 ) {
     val colors = LocalCanvasColors.current
     val scheme = MaterialTheme.colorScheme
@@ -238,13 +239,13 @@ fun ArcMenu(
             }
         }
 
-        Hub(open, name, onHub, left, size, Modifier.align(if (left) Alignment.BottomStart else Alignment.BottomEnd))
+        Hub(open, name, canGoBack, onHub, left, size, Modifier.align(if (left) Alignment.BottomStart else Alignment.BottomEnd))
     }
 }
 
 /** The corner button: opens the menu, or folds it away. While open it shows the ring's name. */
 @Composable
-private fun Hub(open: Boolean, name: String, onClick: () -> Unit, left: Boolean, size: ArcSize, modifier: Modifier) {
+private fun Hub(open: Boolean, name: String, canGoBack: Boolean, onClick: () -> Unit, left: Boolean, size: ArcSize, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val quarter = remember(left) {
         GenericShape { s, _ ->
@@ -268,7 +269,11 @@ private fun Hub(open: Boolean, name: String, onClick: () -> Unit, left: Boolean,
             .clip(quarter)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics {
-                contentDescription = if (open) "Close menu" else "Open menu"
+                contentDescription = when {
+                    !open -> "Open menu"
+                    canGoBack -> "Back"
+                    else -> "Close menu"
+                }
                 if (open) stateDescription = name
             },
     ) {
@@ -283,32 +288,18 @@ private fun Hub(open: Boolean, name: String, onClick: () -> Unit, left: Boolean,
                     val deg = (if (left) 270f + 18f + k * 27f else 270f - 18f - k * 27f) * (PI / 180f).toFloat()
                     drawCircle(ink, radius = 3.4.dp.toPx(), center = Offset(cx + rr * cos(deg), r + rr * sin(deg)))
                 }
-            } else {
-                // A small mark pointing into the corner: tap to fold the menu away.
-                val m = 5.dp.toPx()
-                val px = if (left) r * 0.20f else this.size.width - r * 0.20f
-                val py = r - r * 0.20f
-                val dir = if (left) -1f else 1f
-                val p = Path().apply {
-                    moveTo(px - dir * m, py)
-                    lineTo(px, py)
-                    lineTo(px, py - m)
-                }
-                drawPath(p, ink, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
             }
         }
         if (open) {
-            BasicText(
-                name,
-                style = TextStyle(color = ink, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, lineHeight = 11.sp),
-                // A single word shrinks to fit rather than breaking in the middle.
-                maxLines = if (' ' in name) 2 else 1,
-                softWrap = ' ' in name,
-                autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 11.sp, stepSize = 0.5.sp),
+            // The corner button steps back out: one ring up, or closed at the top.
+            Icon(
+                ToolIcons.BackArrow,
+                contentDescription = null,
+                tint = ink,
                 modifier = Modifier
                     .offset { IntOffset(bx.roundToInt(), by.roundToInt()) }
                     .size(box)
-                    .clearAndSetSemantics { },
+                    .padding(box * 0.14f),
             )
         }
     }
@@ -338,16 +329,9 @@ private fun Wedge(item: ArcItem, w: Dp, h: Dp, labelSp: Float) {
         verticalArrangement = Arrangement.Center,
     ) {
         when {
-            item.labeled && item.swatch != null -> {
-                Swatch(item, 22.dp, ringed = false)
-                FitLabel(item.label, tint, labelSp, Modifier.padding(top = 2.dp))
-            }
             item.swatch != null || item.rainbow -> Swatch(item, minOf(w, h, 26.dp))
             item.icon == null -> GlyphLabel(item, tint, labelSp)
-            else -> {
-                Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-                FitLabel(item.label, tint, labelSp, Modifier.padding(top = 2.dp))
-            }
+            else -> Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(26.dp))
         }
     }
 }

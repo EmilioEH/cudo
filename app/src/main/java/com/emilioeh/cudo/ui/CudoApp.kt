@@ -178,6 +178,12 @@ fun CudoApp(store: BoardStore, clock: () -> Long = System::currentTimeMillis) {
             onSaveCamera = { camera -> state.saveCamera(board.id, camera) },
             onSaveItems = { items -> state.saveItems(board.id, items) },
             onRename = { name -> state.rename(board, name) },
+            onDuplicate = { state.duplicate(board) },
+            onDelete = {
+                openId = null
+                state.close()
+                state.delete(board)
+            },
             photosDir = remember(board.id) { state.photosDir(board.id) },
             onBack = {
                 openId = null
