@@ -264,6 +264,19 @@ fun panelSections(tab: PanelTab, editor: BoardEditor, hooks: PanelHooks): List<P
     PanelTab.Align -> alignSections(editor)
 }
 
+/** Color dots for a second color on the item, named for what they color. */
+private fun named(items: List<ArcItem>, what: String): List<ArcItem> = items.map {
+    if (it.swatch == null && !it.rainbow) return@map it
+    val desc = when (it.description) {
+        "More colors" -> "More ${what.lowercase()} colors"
+        "Automatic color" -> "Automatic ${what.lowercase()} color"
+        "No color" -> "No ${what.lowercase()}"
+        "Outline" -> it.description
+        else -> "$what ${it.description.lowercase()}"
+    }
+    ArcItem(it.label, it.icon, desc, on = it.on, enabled = it.enabled, swatch = it.swatch, rainbow = it.rainbow, onClick = it.onClick)
+}
+
 private fun dashItems(editor: BoardEditor, item: Item) = Dash.entries.map { d ->
     val mark = when (d) {
         Dash.Solid -> "—"
@@ -293,7 +306,7 @@ private fun styleSections(editor: BoardEditor, hooks: PanelHooks): List<Pair<Str
         val label = "${deg.toInt()}°"
         ArcItem(label, null, "Turn to $label", on = sameAngle(item.rotation, deg)) { editor.setAngle(deg) }
     }
-    val border = colorItems(editor, sh, "Border color", item.strokeColor, none = !outlineOnly(item)) { it, c -> it.withBorderColor(c) } +
+    val border = named(colorItems(editor, sh, "Border color", item.strokeColor, none = !outlineOnly(item)) { it, c -> it.withBorderColor(c) }, "Border") +
         thicknessItems(editor, item) + dashItems(editor, item)
     val corners = if (item.hasCorners) cornerItems(editor, item) else emptyList()
     return buildList {
@@ -301,7 +314,7 @@ private fun styleSections(editor: BoardEditor, hooks: PanelHooks): List<Pair<Str
             ItemKind.Box -> {
                 add("Shape" to Shape.picks.map { s -> ArcItem(s.short, shapeIcon(s), s.label, on = item.shape == s) { editor.setShape(s) } } + squareItems(editor, item))
                 add("Color" to color)
-                add("Fill" to fillItems(editor, sh, item))
+                add("Fill" to named(fillItems(editor, sh, item), "Fill"))
                 add("Border" to border)
                 if (corners.isNotEmpty()) add("Corners" to corners)
                 add("Angle" to angles)
@@ -323,7 +336,7 @@ private fun styleSections(editor: BoardEditor, hooks: PanelHooks): List<Pair<Str
             }
             ItemKind.Icon -> {
                 add("Color" to color)
-                add("Fill" to fillItems(editor, sh, item))
+                add("Fill" to named(fillItems(editor, sh, item), "Fill"))
                 add("Angle" to angles)
             }
             ItemKind.Photo -> {
@@ -347,7 +360,7 @@ private fun styleSections(editor: BoardEditor, hooks: PanelHooks): List<Pair<Str
                     ),
                 )
                 add("Color" to color)
-                add("Name color" to colorItems(editor, sh, "Name color", item.titleArgb, none = false, auto = item.titleArgb == Look.AUTO) { it, c -> it.copy(titleArgb = c) })
+                add("Name color" to named(colorItems(editor, sh, "Name color", item.titleArgb, none = false, auto = item.titleArgb == Look.AUTO) { it, c -> it.copy(titleArgb = c) }, "Name"))
                 add("Border" to border)
                 add("Corners" to corners)
                 add("Size" to squareItems(editor, item))
@@ -400,11 +413,7 @@ private fun textItems(editor: BoardEditor, hooks: StyleHooks, item: Item): List<
             },
         )
         if (item.kind == ItemKind.Sticky) {
-            addAll(
-                colorItems(editor, hooks, "Text color", item.inkColor, none = false, auto = item.textArgb == Look.AUTO) { it, c -> it.copy(textArgb = c) }
-                    .map { if (it.description == "More colors") ArcItem(it.label, null, "More text colors", rainbow = true, onClick = it.onClick) else it }
-                    .map { if (it.swatch != null && it.description != "Automatic color") ArcItem(it.label, null, "Text ${it.description.lowercase()}", swatch = it.swatch, on = it.on, onClick = it.onClick) else it },
-            )
+            addAll(named(colorItems(editor, hooks, "Text color", item.inkColor, none = false, auto = item.textArgb == Look.AUTO) { it, c -> it.copy(textArgb = c) }, "Text"))
         }
     }
 }

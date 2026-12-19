@@ -62,12 +62,12 @@ class AppFlowTest {
         compose.waitUntilAtLeastOneExists(hasText("Board 1"), 5_000)
         compose.onNodeWithText("Board 1").performClick()
 
-        // Notes are in the corner menu: + opens it, then Add, then Note.
+        // Notes are in the corner menu: open it, then Sticky notes, then a square note.
         compose.waitUntilAtLeastOneExists(hasContentDescription("Open menu"), 5_000)
         compose.onNodeWithContentDescription("Open menu").performClick()
-        compose.onNodeWithContentDescription("Add items").performClick()
-        compose.waitUntilAtLeastOneExists(hasContentDescription("Sticky note"), 5_000)
-        compose.onNodeWithContentDescription("Sticky note").performClick()
+        compose.onNodeWithContentDescription("Sticky notes").performClick()
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Square sticky note"), 5_000)
+        compose.onNodeWithContentDescription("Square sticky note").performClick()
         compose.waitUntilAtLeastOneExists(hasTestTag("typing"), 5_000)
         compose.onNodeWithTag("typing").performTextInput("Hello")
         compose.onNodeWithText("Done").performClick()
