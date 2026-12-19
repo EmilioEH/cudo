@@ -423,7 +423,7 @@ private fun ColorCell(prop: ColorProp, width: Dp, labeled: Boolean) {
                             open = false
                             choice.onClick()
                         },
-                        52.dp,
+                        56.dp,
                     )
                 }
             }
