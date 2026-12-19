@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -117,6 +118,10 @@ class ReviewShots {
         shot("r5-item-picked-$screen")
         tap("Style, arrange and align")
         shot("r6-right-panel-$screen")
+        compose.onNodeWithContentDescription("Bigger").assertExists()
+        compose.onNode(androidx.compose.ui.test.hasScrollAction()).performScrollToNode(androidx.compose.ui.test.hasContentDescription("Bigger"))
+        compose.waitForIdle()
+        shot("r6a-text-size-$screen")
         tap("Arrange")
         shot("r6b-arrange-$screen")
         tap("Style")

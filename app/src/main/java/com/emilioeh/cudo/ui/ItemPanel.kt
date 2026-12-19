@@ -307,6 +307,7 @@ private fun styleSections(editor: BoardEditor, hooks: PanelHooks): List<Pair<Str
             ItemKind.Sticky -> {
                 add("Color" to color)
                 add("Text" to textItems(editor, sh, item))
+                add(sizeSection(editor, sh, item))
                 add("Border" to border)
                 add("Corners" to corners)
                 add("Size" to squareItems(editor, item))
@@ -315,6 +316,7 @@ private fun styleSections(editor: BoardEditor, hooks: PanelHooks): List<Pair<Str
             ItemKind.Text -> {
                 add("Color" to color)
                 add("Text" to textItems(editor, sh, item))
+                add(sizeSection(editor, sh, item))
                 add("Angle" to angles)
             }
             ItemKind.Icon -> {
@@ -371,6 +373,13 @@ private fun styleSections(editor: BoardEditor, hooks: PanelHooks): List<Pair<Str
     }
 }
 
+/** Smaller and bigger in one row, with the size itself in the section's title so the row fits. */
+private fun sizeSection(editor: BoardEditor, hooks: StyleHooks, item: Item): Pair<String, List<ArcItem>> {
+    val all = textSizeItems(editor, hooks, item)
+    val value = all.firstOrNull { it.description.startsWith("Text size ") }
+    return "Size ${value?.label ?: ""}".trim() to all.filter { it !== value }
+}
+
 /** Font, size, bold, italic, underline and alignment, and for a note its text color. */
 private fun textItems(editor: BoardEditor, hooks: StyleHooks, item: Item): List<ArcItem> {
     val name = item.fontName.ifEmpty { Look.fonts.getOrElse(item.font) { "Font" } }
@@ -380,7 +389,6 @@ private fun textItems(editor: BoardEditor, hooks: StyleHooks, item: Item): List<
         add(ArcItem("Edit", ToolIcons.Pencil, "Edit text") { editor.startEditing(item.id) })
         // The font's name in its own font, across the panel; it opens the full list.
         add(ArcItem(name, null, "Font", glyph = TextStyle(fontFamily = family), weight = 2f) { hooks.fonts() })
-        addAll(textSizeItems(editor, hooks, item))
         add(ArcItem("B", null, "Bold", on = item.bold, glyph = TextStyle(fontWeight = FontWeight.Bold)) { editor.restyle { it.copy(bold = !it.bold) } })
         add(ArcItem("I", null, "Italic", on = item.italic, glyph = TextStyle(fontStyle = FontStyle.Italic)) { editor.restyle { it.copy(italic = !it.italic) } })
         add(ArcItem("U", null, "Underline", on = item.underline, glyph = TextStyle(textDecoration = TextDecoration.Underline)) { editor.restyle { it.copy(underline = !it.underline) } })
