@@ -161,7 +161,7 @@ fun ItemPanel(
                 tab.title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(start = 14.dp, top = 6.dp, bottom = 2.dp),
+                modifier = Modifier.padding(start = 14.dp, top = 6.dp, bottom = 8.dp),
             )
             Column(
                 Modifier
