@@ -106,7 +106,7 @@ class PanelHooks(
 val PANEL_CELL = 60.dp
 
 /** The panel's width for [columns] cells across. */
-fun panelWidth(columns: Int): Dp = PANEL_CELL * columns + 16.dp
+fun panelWidth(columns: Int): Dp = PANEL_CELL * columns + 22.dp
 
 /** A thing about the picked item that the panel shows and changes. */
 sealed interface Prop {
