@@ -506,7 +506,7 @@ fun BoardScreen(
         )
         // The corner button steps back out: one ring up, or closed at the top. Opening it while
         // drawing stops drawing.
-        val onHub = {
+        val onHub: () -> Unit = {
             if (arc.open) {
                 arc.back()
             } else {

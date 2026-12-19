@@ -24,13 +24,13 @@ class LayoutTest {
 
     @Test fun backWalksUpOneRingThenCloses() {
         val arc = ArcState()
-        arc.openAt(Ring.Make)
+        arc.openAt(Ring.Top)
         arc.go(Ring.Add)
-        arc.go(Ring.Shapes)
+        arc.go(Ring.Shape)
         assertTrue(arc.back())
         assertEquals(Ring.Add, arc.ring)
         assertTrue(arc.back())
-        assertEquals(Ring.Make, arc.ring)
+        assertEquals(Ring.Top, arc.ring)
         assertTrue(arc.back())
         assertFalse(arc.open)
         assertFalse(arc.back())
@@ -38,10 +38,10 @@ class LayoutTest {
 
     @Test fun moreGoesBackToTheItemActions() {
         val arc = ArcState()
-        arc.openAt(Ring.Act)
-        arc.go(Ring.More)
+        arc.openAt(Ring.Item)
+        arc.go(Ring.Add)
         arc.back()
-        assertEquals(Ring.Act, arc.ring)
+        assertEquals(Ring.Item, arc.ring)
     }
 
     @Test fun anItemUnderTheMenuMovesUpOrAside() {
