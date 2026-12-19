@@ -237,7 +237,7 @@ fun ItemPanel(
                     FlowRow(maxItemsInEachRow = columns) {
                         for (prop in section.props) {
                             val cells = when (prop) {
-                                is NumberProp -> if (openScreen) 2 else 1
+                                is NumberProp, is ColorProp -> if (openScreen) 2 else 1
                                 else -> min(prop.span, columns)
                             }
                             val w = PANEL_CELL * cells
@@ -296,7 +296,7 @@ private fun NumberCell(editor: BoardEditor, prop: NumberProp, width: Dp, labeled
         Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             when {
                 prop.icon != null -> Icon(prop.icon, contentDescription = null, modifier = Modifier.size(14.dp), tint = scheme.onSurfaceVariant)
-                prop.mark != null -> Text(prop.mark, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                prop.mark != null && !labeled -> Text(prop.mark, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
             }
             if (labeled) {
                 Text(
@@ -606,7 +606,7 @@ fun propSections(editor: BoardEditor, hooks: PanelHooks): List<PropSection> {
     }
 
     // Corners.
-    if (item.hasCorners) {
+    if (item.hasCorners && item.kind != ItemKind.Text) {
         val most = min(Defaults.MAX_CORNER, min(item.w, item.h) / 2f)
         sections += PropSection(
             "Corners",

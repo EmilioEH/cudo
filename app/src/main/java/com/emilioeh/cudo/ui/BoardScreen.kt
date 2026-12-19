@@ -524,6 +524,7 @@ fun BoardScreen(
         // When the picked item sits under the menu or the panel, the board moves so it shows.
         val arcPx = with(density) { (arcSize.outer + 8.dp).toPx() }
         val insetBottom = WindowInsets.safeDrawing.getBottom(density).toFloat()
+        val insetTop = WindowInsets.safeDrawing.getTop(density).toFloat()
         LaunchedEffect(arc.open, editor.selectedIds, arcLeft, openScreen) {
             if (!hasPick) return@LaunchedEffect
             val bounds = itemsBounds(editor.picked) ?: return@LaunchedEffect
@@ -585,7 +586,19 @@ fun BoardScreen(
                 l < lo -> lo - l
                 else -> 0f
             }
-            if (dx != 0f) slide(dx)
+            // And below the buttons in the top corner, when a panel is open.
+            val t = cam.toScreenY(bounds[1], constraints.maxHeight.toFloat(), density.density)
+            val topClear = insetTop + with(density) { 76.dp.toPx() }
+            val dy = if (rightWidth > 0.dp && t < topClear) topClear - t else 0f
+            if (dx != 0f || dy != 0f) {
+                var done = Offset.Zero
+                animate(0f, 1f, animationSpec = tween(220)) { f, _ ->
+                    val now = Offset(dx, dy) * f
+                    val step = now - done
+                    editor.camera.value = editor.camera.value.panBy(step.x, step.y, density.density)
+                    done = now
+                }
+            }
         }
         val topRoom = 76.dp
         Box(Modifier.fillMaxSize()) {
