@@ -131,7 +131,7 @@ class ReviewShots {
         board()
         tap("Frames and layers")
         shot("r7-left-panel-$screen")
-        tap("Close frames and layers")
+        tap("Hide frames and layers")
         tap("Board menu")
         shot("r8-burger-$screen")
     }

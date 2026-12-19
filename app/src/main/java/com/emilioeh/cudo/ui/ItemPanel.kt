@@ -188,7 +188,7 @@ fun ItemPanel(
 }
 
 /** The narrow panel's width for [columns] choices across. */
-fun panelWidth(columns: Int): Dp = PANEL_CELL * columns + 16.dp
+fun panelWidth(columns: Int): Dp = PANEL_CELL * columns + 22.dp
 
 /** One choice in the panel: a color dot, an icon, or a short word. */
 @Composable

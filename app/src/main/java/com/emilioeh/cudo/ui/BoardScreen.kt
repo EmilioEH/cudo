@@ -551,21 +551,41 @@ fun BoardScreen(
         val columns = if (openScreen) 3 else 2
         val rightWidth = when {
             !rightOpen || typing || cropping -> 0.dp
-            wide != null -> if (openScreen) 400.dp else minOf(360.dp, maxWidth * 0.86f)
+            wide != null -> if (openScreen) 400.dp else minOf(300.dp, maxWidth * 0.64f)
             else -> panelWidth(columns)
         }
+        val narrowRight = if (rightWidth > 0.dp) panelWidth(columns) else 0.dp
         val leftWidth = if (layersOpen && !typing && !cropping) (if (openScreen) 320.dp else minOf(300.dp, maxWidth * 0.8f)) else 0.dp
-        val pushPx = with(density) { (leftWidth - rightWidth).toPx() }
+        val pushPx = with(density) { (leftWidth - narrowRight).toPx() }
         var pushed by remember { mutableStateOf(0f) }
-        LaunchedEffect(pushPx) {
-            val from = pushed
-            var done = 0f
-            animate(0f, 1f, animationSpec = tween(220)) { t, _ ->
-                val now = (pushPx - from) * t
-                editor.camera.value = editor.camera.value.panBy(now - done, 0f, density.density)
-                done = now
-                pushed = from + now
+        LaunchedEffect(pushPx, rightWidth, leftWidth) {
+            suspend fun slide(dx: Float) {
+                var done = 0f
+                animate(0f, 1f, animationSpec = tween(220)) { t, _ ->
+                    val now = dx * t
+                    editor.camera.value = editor.camera.value.panBy(now - done, 0f, density.density)
+                    done = now
+                }
             }
+            val from = pushed
+            pushed = pushPx
+            if (pushPx != from) slide(pushPx - from)
+            // Whatever is picked stays in view between the open panels.
+            val bounds = itemsBounds(editor.picked) ?: return@LaunchedEffect
+            val cam = editor.camera.value
+            val w = constraints.maxWidth.toFloat()
+            val margin = with(density) { 16.dp.toPx() }
+            val l = cam.toScreenX(bounds[0], w, density.density)
+            val r = cam.toScreenX(bounds[2], w, density.density)
+            val lo = with(density) { leftWidth.toPx() } + margin
+            val hi = w - with(density) { rightWidth.toPx() } - margin
+            val dx = when {
+                r - l > hi - lo -> lo - l
+                r > hi -> hi - r
+                l < lo -> lo - l
+                else -> 0f
+            }
+            if (dx != 0f) slide(dx)
         }
         val topRoom = 76.dp
         Box(Modifier.fillMaxSize()) {
@@ -635,7 +655,12 @@ fun BoardScreen(
             DoneTyping(editor, Modifier.align(Alignment.BottomCenter))
             // Frames and layers, from a handle on the left edge.
             if (chromeShown) {
-                Row(Modifier.align(Alignment.CenterStart).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                // A side panel stops above the menu when the menu is on its side.
+                val clearArc = arcSize.outer + 8.dp
+                Row(
+                    Modifier.align(Alignment.TopStart).fillMaxHeight().padding(bottom = if (arcLeft) clearArc else 0.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     AnimatedVisibility(
                         visible = layersOpen,
                         enter = expandHorizontally(expandFrom = Alignment.Start),
@@ -660,17 +685,20 @@ fun BoardScreen(
                     }
                     EdgeHandle(
                         icon = ToolIcons.Layers,
-                        description = if (layersOpen) "Close frames and layers" else "Frames and layers",
+                        description = if (layersOpen) "Hide frames and layers" else "Frames and layers",
                         left = true,
                         onClick = { layersOpen = !layersOpen },
                     )
                 }
                 // Style, Arrange and Align, from a handle on the right edge.
                 if (hasPick || rightOpen) {
-                    Row(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.align(Alignment.TopEnd).fillMaxHeight().padding(bottom = if (arcLeft) 0.dp else clearArc),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         EdgeHandle(
                             icon = ToolIcons.Style,
-                            description = if (rightOpen) "Close style panel" else "Style, arrange and align",
+                            description = if (rightOpen) "Hide style panel" else "Style, arrange and align",
                             left = false,
                             onClick = {
                                 if (rightOpen) {
