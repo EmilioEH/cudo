@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
@@ -38,7 +39,18 @@ import kotlin.math.min
  * view there.
  */
 @Composable
-fun MiniMap(editor: BoardEditor, modifier: Modifier = Modifier, mapW: Dp = 150.dp, mapH: Dp = 104.dp) {
+fun MiniMap(
+    editor: BoardEditor,
+    modifier: Modifier = Modifier,
+    mapW: Dp = 150.dp,
+    mapH: Dp = 104.dp,
+    collapsed: Boolean = false,
+    onCollapse: (Boolean) -> Unit = {},
+) {
+    if (collapsed) {
+        MapPill(editor, onOpen = { onCollapse(false) }, modifier = modifier)
+        return
+    }
     val scheme = MaterialTheme.colorScheme
     val colors = LocalCanvasColors.current
     // Read the camera so the map follows the view.
@@ -132,7 +144,55 @@ fun MiniMap(editor: BoardEditor, modifier: Modifier = Modifier, mapW: Dp = 150.d
             ) {
                 Icon(ToolIcons.FitAll, contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.chromeContent)
             }
+            Box(Modifier.width(1.dp).height(20.dp).background(colors.chromeBorder))
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clickable(role = Role.Button) { onCollapse(true) }
+                    .semantics { contentDescription = "Hide map" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(ToolIcons.Collapse, contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.chromeContent)
+            }
         }
       }
+    }
+}
+
+/** The map folded away: the zoom level, which brings the map back, and fit. */
+@Composable
+private fun MapPill(editor: BoardEditor, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = LocalCanvasColors.current
+    Chrome(modifier, shape = RoundedCornerShape(22.dp)) {
+        Row(Modifier.height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier
+                    .fillMaxHeight()
+                    .clickable(role = Role.Button, onClick = onOpen)
+                    .semantics { contentDescription = "Show map, zoom ${editor.camera.value.zoomPercent}%" }
+                    .padding(start = 14.dp, end = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(ToolIcons.Map, contentDescription = null, modifier = Modifier.size(18.dp), tint = colors.chromeContent)
+                Text(
+                    "${editor.camera.value.zoomPercent}%",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.chromeContent,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+            Box(Modifier.width(1.dp).height(20.dp).background(colors.chromeBorder))
+            Box(
+                Modifier
+                    .width(48.dp)
+                    .fillMaxHeight()
+                    .clickable(role = Role.Button) { editor.fitBoard() }
+                    .semantics { contentDescription = "Fit board" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(ToolIcons.FitAll, contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.chromeContent)
+            }
+        }
     }
 }

@@ -152,4 +152,26 @@ class ReviewShots {
 
     @Config(qualifiers = REAL_COVER) @Test fun flippedCover() = flipped("cover")
     @Config(qualifiers = REAL_INNER) @Test fun flippedInner() = flipped("inner")
+
+    private fun folded(screen: String) {
+        board()
+        tap("Hide map")
+        shot("r1b-map-folded-$screen")
+        compose.onNodeWithContentDescription("Show map, zoom 100%").assertExists()
+        tap("Show map, zoom 100%")
+        compose.onNodeWithContentDescription("Hide map").assertExists()
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun foldedCover() = folded("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun foldedInner() = folded("inner")
+
+    private fun foldedLeft(screen: String) {
+        board(arcLeft = true)
+        tap("Hide map")
+        tap("Open menu")
+        shot("r9b-map-folded-flipped-$screen")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun foldedLeftCover() = foldedLeft("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun foldedLeftInner() = foldedLeft("inner")
 }

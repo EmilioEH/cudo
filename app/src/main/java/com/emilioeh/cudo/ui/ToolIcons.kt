@@ -596,4 +596,14 @@ object ToolIcons {
         device(2.5f, 4f, 21.5f, 16.5f)
         line { moveTo(12f, 16.5f); lineTo(12f, 20f); moveTo(8f, 20.5f); lineTo(16f, 20.5f) }
     }
+
+    /** Fold something small: two marks drawing in toward a corner. */
+    val Collapse = icon("Collapse") {
+        line {
+            moveTo(4f, 14f); lineTo(10f, 14f); lineTo(10f, 20f)
+            moveTo(20f, 10f); lineTo(14f, 10f); lineTo(14f, 4f)
+            moveTo(4f, 20f); lineTo(10f, 14f)
+            moveTo(20f, 4f); lineTo(14f, 10f)
+        }
+    }
 }

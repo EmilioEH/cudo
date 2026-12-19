@@ -456,6 +456,7 @@ fun BoardScreen(
     // The corner menu, and the settings for which side it sits on and whether the mini map shows.
     val prefs = remember(context) { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     var arcLeft by remember { mutableStateOf(prefs.getBoolean(PREF_ARC_LEFT, false)) }
+    var mapFolded by remember { mutableStateOf(prefs.getBoolean(PREF_MAP_FOLDED, false)) }
     val arc = remember(board.id) { ArcState() }
     var layersOpen by remember { mutableStateOf(false) }
     val hasPick = editor.selectedIds.isNotEmpty()
@@ -625,6 +626,11 @@ fun BoardScreen(
                         modifier = Modifier.align(if (arcLeft) Alignment.BottomEnd else Alignment.BottomStart).padding(12.dp),
                         mapW = if (openScreen) 168.dp else 132.dp,
                         mapH = if (openScreen) 112.dp else 84.dp,
+                        collapsed = mapFolded,
+                        onCollapse = {
+                            mapFolded = it
+                            prefs.edit().putBoolean(PREF_MAP_FOLDED, it).apply()
+                        },
                     )
                 }
                 if (cropping) CropBar(editor, Modifier.align(Alignment.BottomCenter).padding(12.dp))
@@ -987,6 +993,7 @@ private fun PlaceHint(editor: BoardEditor, modifier: Modifier = Modifier) {
 /** Where the board screen keeps its own settings. */
 private const val PREFS = "cudo_prefs"
 private const val PREF_ARC_LEFT = "arc_left"
+private const val PREF_MAP_FOLDED = "mini_map_folded"
 
 /** Back, the board's name on the open screen, then undo and redo, in one small bar at the top left. */
 /** Back, the board's menu, and undo and redo, in the top corner. */
