@@ -95,14 +95,21 @@ class ReviewShots {
                 )
             }
         }
-        // The phone's status bar and gesture bar, so the screens show the room they take.
+        bars(keyboard = 0)
+    }
+
+    /** The phone's status bar and gesture bar, and the keyboard when [keyboard] dp tall. */
+    private fun bars(keyboard: Int) {
         compose.runOnUiThread {
             val d = compose.activity.resources.displayMetrics.density
-            val bars = WindowInsetsCompat.Builder()
+            val b = WindowInsetsCompat.Builder()
                 .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, (40 * d).toInt(), 0, 0))
                 .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, (16 * d).toInt()))
-                .build()
-            ViewCompat.dispatchApplyWindowInsets(compose.activity.window.decorView, bars)
+            if (keyboard > 0) {
+                b.setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, (keyboard * d).toInt()))
+                b.setVisible(WindowInsetsCompat.Type.ime(), true)
+            }
+            ViewCompat.dispatchApplyWindowInsets(compose.activity.window.decorView, b.build())
         }
         compose.waitForIdle()
     }
@@ -235,4 +242,27 @@ class ReviewShots {
         compose.onNodeWithContentDescription("Type width").performTextReplacement("18")
         shot("p8-number-typing-$screen")
     }
+
+    // ---- scrolling the panel, and typing a number with the keyboard up
+
+    private fun panelScrolled(screen: String) {
+        openPanel("p2")
+        compose.onNodeWithContentDescription("Border color").performScrollTo()
+        shot("p9-panel-scrolled-$screen")
+    }
+
+    private fun panelKeyboard(screen: String, keyboard: Int) {
+        openPanel("p2")
+        compose.onNode(hasContentDescription("Corners", substring = true)).performScrollTo().performClick()
+        compose.waitForIdle()
+        bars(keyboard)
+        compose.mainClock.advanceTimeBy(1_000)
+        shot("p10-keyboard-$screen")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun panelScrolledCover() = panelScrolled("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun panelScrolledInner() = panelScrolled("inner")
+    // The phone's keyboard is about 330dp tall on the cover screen and 300dp on the inner screen.
+    @Config(qualifiers = REAL_COVER) @Test fun panelKeyboardCover() = panelKeyboard("cover", 330)
+    @Config(qualifiers = REAL_INNER) @Test fun panelKeyboardInner() = panelKeyboard("inner", 300)
 }

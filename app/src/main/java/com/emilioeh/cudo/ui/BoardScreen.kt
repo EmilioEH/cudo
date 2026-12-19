@@ -1,5 +1,6 @@
 package com.emilioeh.cudo.ui
 
+import kotlin.math.max
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.ui.geometry.Offset
@@ -559,7 +560,10 @@ fun BoardScreen(
         val leftWidth = if (layersOpen && !typing && !cropping) (if (openScreen) 320.dp else minOf(300.dp, maxWidth * 0.8f)) else 0.dp
         val pushPx = with(density) { (leftWidth - narrowRight).toPx() }
         var pushed by remember { mutableStateOf(0f) }
-        LaunchedEffect(pushPx, rightWidth, leftWidth) {
+        // The keyboard, while a number in the panel is typed.
+        val imeBottom = WindowInsets.ime.getBottom(density).toFloat()
+        val keyboardUp = imeBottom > 0f
+        LaunchedEffect(pushPx, rightWidth, leftWidth, keyboardUp) {
             suspend fun slide(dx: Float) {
                 var done = 0f
                 animate(0f, 1f, animationSpec = tween(220)) { t, _ ->
@@ -589,7 +593,15 @@ fun BoardScreen(
             // And below the buttons in the top corner, when a panel is open.
             val t = cam.toScreenY(bounds[1], constraints.maxHeight.toFloat(), density.density)
             val topClear = insetTop + with(density) { 76.dp.toPx() }
-            val dy = if (rightWidth > 0.dp && t < topClear) topClear - t else 0f
+            val h = constraints.maxHeight.toFloat()
+            val b = cam.toScreenY(bounds[3], h, density.density)
+            val bottomLimit = h - imeBottom - margin
+            val dy = when {
+                rightWidth > 0.dp && t < topClear -> topClear - t
+                // Above the keyboard, but never up under the top buttons.
+                keyboardUp && b > bottomLimit -> max(bottomLimit - b, topClear - t)
+                else -> 0f
+            }
             if (dx != 0f || dy != 0f) {
                 var done = Offset.Zero
                 animate(0f, 1f, animationSpec = tween(220)) { f, _ ->
@@ -631,7 +643,7 @@ fun BoardScreen(
                     }
                 }
                 TopNotes(editor, importing, Modifier.align(Alignment.TopCenter).padding(top = topRoom))
-                if (chromeShown) {
+                if (chromeShown && !keyboardUp) {
                     // The mini map sits in the bottom corner away from the menu.
                     MiniMap(
                         editor,
@@ -657,8 +669,8 @@ fun BoardScreen(
                         ),
                 )
             }
-            // The menu pivots on the very corner of the screen.
-            if (chromeShown) {
+            // The menu pivots on the very corner of the screen. It hides behind the keyboard.
+            if (chromeShown && !keyboardUp) {
                 ArcMenu(
                     open = arc.open,
                     items = if (arc.open) arcItems(arc, editor, hooks) else emptyList(),
@@ -674,7 +686,7 @@ fun BoardScreen(
             // Frames and layers, from a handle on the left edge.
             if (chromeShown) {
                 // A side panel stops above the menu when the menu is on its side.
-                val clearArc = arcSize.outer + 8.dp
+                val clearArc = if (keyboardUp) 0.dp else arcSize.outer + 8.dp
                 Row(
                     Modifier.align(Alignment.TopStart).fillMaxHeight().padding(bottom = if (arcLeft) clearArc else 0.dp),
                     verticalAlignment = Alignment.CenterVertically,

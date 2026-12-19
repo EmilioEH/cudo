@@ -1,6 +1,15 @@
 package com.emilioeh.cudo.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -216,13 +225,32 @@ fun ItemPanel(
                     )
                 }
             }
+            // A line under the heading, and a soft fade where rows scroll out of sight, so a row
+            // half under the heading or the bottom edge reads as scrolled, not cut off.
+            val scroll = rememberScrollState()
+            val bg = scheme.surfaceContainerLow
+            HorizontalDivider(color = if (scroll.value > 0) scheme.outlineVariant else Color.Transparent)
             Column(
                 Modifier
                     .fillMaxWidth()
                     .weight(1f)
                     .clipToBounds()
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = 8.dp, end = 8.dp, bottom = 24.dp),
+                    .drawWithContent {
+                        drawContent()
+                        val fade = 28.dp.toPx()
+                        if (scroll.value > 0) {
+                            drawRect(Brush.verticalGradient(listOf(bg, Color.Transparent), 0f, fade), size = Size(size.width, fade))
+                        }
+                        if (scroll.canScrollForward) {
+                            drawRect(
+                                Brush.verticalGradient(listOf(Color.Transparent, bg), size.height - fade, size.height),
+                                topLeft = Offset(0f, size.height - fade),
+                                size = Size(size.width, fade),
+                            )
+                        }
+                    }
+                    .verticalScroll(scroll)
+                    .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 24.dp),
             ) {
                 propSections(editor, hooks).forEachIndexed { i, section ->
                     if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 6.dp, vertical = 6.dp), color = scheme.outlineVariant)
@@ -260,12 +288,14 @@ fun ItemPanel(
 private fun NumberCell(editor: BoardEditor, prop: NumberProp, width: Dp, labeled: Boolean) {
     val scheme = MaterialTheme.colorScheme
     var editing by remember(prop.name) { mutableStateOf(false) }
+    val seen = remember { BringIntoViewRequester() }
     val latest by rememberUpdatedState(prop)
     val shown = prop.value.roundToInt().toString() + prop.suffix
     Box(
         Modifier
             .width(width)
             .height(PANEL_CELL)
+            .bringIntoViewRequester(seen)
             .padding(3.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(if (editing) scheme.secondaryContainer else scheme.surfaceContainerHigh)
@@ -332,6 +362,11 @@ private fun NumberCell(editor: BoardEditor, prop: NumberProp, width: Dp, labeled
                         .semantics { contentDescription = "Type ${prop.name.lowercase()}" },
                 )
                 LaunchedEffect(Unit) { focus.requestFocus() }
+                val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
+                LaunchedEffect(keyboard) {
+                    delay(60)
+                    seen.bringIntoView()
+                }
             } else {
                 BasicText(
                     shown,
