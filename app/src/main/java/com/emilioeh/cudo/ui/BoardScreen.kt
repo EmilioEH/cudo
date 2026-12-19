@@ -190,7 +190,6 @@ fun BoardScreen(
     val saveItems by rememberUpdatedState(onSaveItems)
     // The right-hand panel for what's picked, the page it's on, and what it widens for.
     var rightOpen by remember(board.id) { mutableStateOf(false) }
-    var rightTab by remember(board.id) { mutableStateOf(PanelTab.Style) }
     var wide by remember(board.id) { mutableStateOf<WidePanel?>(null) }
     // What's asking how to export, and which names are being changed.
     var exportAsk by remember(board.id) { mutableStateOf<String?>(null) }
@@ -549,7 +548,7 @@ fun BoardScreen(
             }
         }
         // The side panels push the board over, so what's picked stays in view beside them.
-        val columns = if (openScreen) 3 else 2
+        val columns = if (openScreen) 4 else 2
         val rightWidth = when {
             !rightOpen || typing || cropping -> 0.dp
             wide != null -> if (openScreen) 400.dp else minOf(300.dp, maxWidth * 0.64f)
@@ -723,8 +722,6 @@ fun BoardScreen(
                             ItemPanel(
                                 editor = editor,
                                 hooks = panelHooks,
-                                tab = rightTab,
-                                onTab = { rightTab = it },
                                 wide = wide,
                                 onWideDone = {
                                     val wasIcons = wide == WidePanel.Icons
@@ -732,6 +729,7 @@ fun BoardScreen(
                                     if (wasIcons && !hasPick) rightOpen = false
                                 },
                                 columns = columns,
+                                openScreen = openScreen,
                                 modifier = Modifier
                                     .width(rightWidth.coerceAtLeast(1.dp))
                                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End + WindowInsetsSides.Top + WindowInsetsSides.Bottom)),

@@ -1,6 +1,8 @@
 package com.emilioeh.cudo
 
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.foundation.layout.fillMaxSize
@@ -293,18 +295,21 @@ class ScreenshotTest {
         board(items = styled, selected = "s2")
         actions()
         panel()
-        compose.onNodeWithContentDescription("Style").assertIsSelected()
         shot("14-style-panel-cover")
-        tapIn("Blue")
+        tapIn("Color")
+        compose.mainClock.advanceTimeBy(500)
+        captureScreenRoboImage("$OUT/14a-color-popup-cover.png")
+        tap("Blue")
+        tapIn("Color")
         compose.onNodeWithContentDescription("Blue").assertIsSelected()
-        shot("14b-blue-picked-cover")
     }
     @Config(qualifiers = COVER) @Test fun colorPickerCover() {
         board(items = styled, selected = "frame")
         actions()
         panel()
-        tapIn("More colors")
-        compose.onNodeWithContentDescription("Done with color").assertExists()
+        tapIn("Fill")
+        tap("More fill colors")
+        compose.onNodeWithContentDescription("Back to the item").assertExists()
         shot("15-color-panel-cover")
     }
     @Config(qualifiers = INNER) @Test fun styledInnerDark() { board(dark = true, items = styled); shot("16-styled-inner-dark") }
@@ -336,18 +341,15 @@ class ScreenshotTest {
         board(items = notes, selected = "s1")
         actions()
         panel()
-        tap("Arrange")
-        compose.onNodeWithContentDescription("Bring forward").assertExists()
+        inPanel("Bring forward").assertExists()
         shot("24-arrange-panel-cover")
     }
     @Config(qualifiers = COVER) @Test fun alignMenuCover() {
         board(items = notes, picked = listOf("s1", "s2", "hl"))
         actions()
         panel()
-        tap("Arrange")
-        compose.onNodeWithContentDescription("Group picked items").assertExists()
-        tap("Align")
-        compose.onNodeWithContentDescription("Space evenly across").assertExists()
+        inPanel("Group picked items").assertExists()
+        inPanel("Space evenly across").assertExists()
         shot("25-align-panel-cover")
     }
     @Config(qualifiers = INNER) @Test fun groupInner() { board(items = notes, picked = listOf("s1", "s2")); shot("26-group-inner") }
@@ -444,8 +446,7 @@ class ScreenshotTest {
         compose.waitForIdle()
         actions()
         panel()
-        tapIn("Large corners")
-        compose.onNodeWithContentDescription("Large corners").assertIsSelected()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Corners", substring = true)).performScrollTo().assertExists()
         shot("45-corners-panel-cover")
     }
     @Config(qualifiers = COVER) @Test fun roundedPhotoAndNoteCover() {
@@ -457,7 +458,7 @@ class ScreenshotTest {
         shot("46-rounded-photo-and-note-cover")
         actions()
         panel()
-        inPanel("Large corners").assertExists()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Corners", substring = true)).performScrollTo().assertExists()
     }
     @Config(qualifiers = COVER) @Test fun itemsAtTheEdgesCover() {
         // Each item reaches onto the screen only partly; all of them still have to show.
@@ -620,8 +621,7 @@ class ScreenshotTest {
         board(items = playButton, selected = "ring")
         actions()
         panel()
-        tap("Arrange")
-        compose.onNodeWithContentDescription("Ungroup picked items").assertExists()
+        inPanel("Ungroup picked items").assertExists()
         shot("62-grouped-cover")
     }
 
@@ -630,7 +630,6 @@ class ScreenshotTest {
         board(items = playButton.map { it.copy(group = "") }, picked = listOf("ring", "tri"))
         actions()
         panel()
-        tap("Arrange")
         tapIn("Group picked items")
         compose.onNodeWithContentDescription("Ungroup picked items").assertExists()
         shot("63-group-made-cover")
@@ -822,8 +821,11 @@ class ScreenshotTest {
         actions()
         panel()
         inPanel("Lock proportions").assertExists()
-        tapIn("Turn to 45°")
-        compose.onNodeWithContentDescription("Turn to 45°").assertIsSelected()
+        tapIn("Angle 0°")
+        compose.onNodeWithContentDescription("Type angle").performTextReplacement("45")
+        compose.onNodeWithContentDescription("Type angle").performImeAction()
+        compose.waitForIdle()
+        inPanel("Angle 45°").assertExists()
         shot("79-angle-panel-cover")
     }
 

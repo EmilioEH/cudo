@@ -18,6 +18,11 @@ import com.emilioeh.cudo.model.Palette
 import com.emilioeh.cudo.ui.BoardScreen
 import com.emilioeh.cudo.ui.CudoTheme
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,7 +55,26 @@ class ReviewShots {
         Item("a1", ItemKind.Line, 0f, 0f, 0f, 0f, fromId = "b1", toId = "p2", endHead = true),
         Item("t", ItemKind.Text, 0f, -190f, 320f, 40f, fontSize = 30f, bold = true, text = "Play flow"),
         Item("s2", ItemKind.Sticky, -10f, 330f, 150f, 150f, color = Palette.BLUE, text = "Bigger play button?"),
+        Item("ph", ItemKind.Photo, 230f, 360f, 160f, 112f, src = "land.jpg", corner = 12f),
     ))
+
+    private val photos = object : com.emilioeh.cudo.ui.PhotoSource {
+        override val version = 0
+        private val made by lazy {
+            val bmp = android.graphics.Bitmap.createBitmap(800, 560, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(bmp)
+            val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            p.shader = android.graphics.LinearGradient(0f, 0f, 0f, 560f, 0xFF7EC8F2.toInt(), 0xFFFCE3B0.toInt(), android.graphics.Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, 800f, 560f, p)
+            p.shader = null
+            p.color = 0xFFFFD43B.toInt(); c.drawCircle(620f, 150f, 70f, p)
+            p.color = 0xFF2F7D4E.toInt()
+            val hill = android.graphics.Path().apply { moveTo(0f, 560f); lineTo(0f, 380f); quadTo(260f, 240f, 520f, 400f); quadTo(680f, 330f, 800f, 360f); lineTo(800f, 560f); close() }
+            c.drawPath(hill, p)
+            bmp.asImageBitmap()
+        }
+        override fun bitmap(src: String, need: Int) = made
+    }
 
     private fun board(selected: String? = null, arcLeft: Boolean = false) {
         if (arcLeft) {
@@ -67,6 +91,7 @@ class ReviewShots {
                     onRename = {},
                     onBack = {},
                     startSelected = selected,
+                    photoSource = photos,
                 )
             }
         }
@@ -113,24 +138,6 @@ class ReviewShots {
     @Config(qualifiers = REAL_COVER) @Test fun menuCover() = all("cover")
     @Config(qualifiers = REAL_INNER) @Test fun menuInner() = all("inner")
 
-    private fun picked(screen: String) {
-        board(selected = "s1")
-        shot("r5-item-picked-$screen")
-        tap("Style, arrange and align")
-        shot("r6-right-panel-$screen")
-        compose.onNodeWithContentDescription("Bigger").assertExists()
-        compose.onNode(androidx.compose.ui.test.hasScrollAction()).performScrollToNode(androidx.compose.ui.test.hasContentDescription("Bigger"))
-        compose.waitForIdle()
-        shot("r6a-text-size-$screen")
-        tap("Arrange")
-        shot("r6b-arrange-$screen")
-        tap("Style")
-        tap("Font")
-        shot("r6c-fonts-wide-$screen")
-    }
-
-    @Config(qualifiers = REAL_COVER) @Test fun pickedCover() = picked("cover")
-    @Config(qualifiers = REAL_INNER) @Test fun pickedInner() = picked("inner")
 
     private fun sides(screen: String) {
         board()
@@ -174,4 +181,58 @@ class ReviewShots {
 
     @Config(qualifiers = REAL_COVER) @Test fun foldedLeftCover() = foldedLeft("cover")
     @Config(qualifiers = REAL_INNER) @Test fun foldedLeftInner() = foldedLeft("inner")
+
+    // ---- the right-hand panel, like a design app's sidebar
+
+    private fun openPanel(id: String) {
+        board(selected = id)
+        tap("Style, arrange and align")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun panelKindsCover() {
+        openPanel("s1"); shot("p1-sticky-cover")
+    }
+    @Config(qualifiers = REAL_COVER) @Test fun panelShapeCover() { openPanel("p2"); shot("p2-shape-cover") }
+    @Config(qualifiers = REAL_COVER) @Test fun panelTextCover() { openPanel("t"); shot("p3-text-cover") }
+    @Config(qualifiers = REAL_COVER) @Test fun panelPhotoCover() { panelPhoto("cover") }
+    @Config(qualifiers = REAL_COVER) @Test fun panelArrowCover() { openPanel("a1"); shot("p5-arrow-cover") }
+    @Config(qualifiers = REAL_COVER) @Test fun panelColorCover() { panelColor("cover") }
+    @Config(qualifiers = REAL_COVER) @Test fun panelFontCover() { panelFont("cover") }
+    @Config(qualifiers = REAL_COVER) @Test fun panelNumberCover() { panelNumber("cover") }
+
+    @Config(qualifiers = REAL_INNER) @Test fun panelStickyInner() { openPanel("s1"); shot("p1-sticky-inner") }
+    @Config(qualifiers = REAL_INNER) @Test fun panelShapeInner() { openPanel("p2"); shot("p2-shape-inner") }
+    @Config(qualifiers = REAL_INNER) @Test fun panelTextInner() { openPanel("t"); shot("p3-text-inner") }
+    @Config(qualifiers = REAL_INNER) @Test fun panelPhotoInner() { panelPhoto("inner") }
+    @Config(qualifiers = REAL_INNER) @Test fun panelArrowInner() { openPanel("a1"); shot("p5-arrow-inner") }
+    @Config(qualifiers = REAL_INNER) @Test fun panelColorInner() { panelColor("inner") }
+    @Config(qualifiers = REAL_INNER) @Test fun panelFontInner() { panelFont("inner") }
+    @Config(qualifiers = REAL_INNER) @Test fun panelNumberInner() { panelNumber("inner") }
+
+    private fun panelPhoto(screen: String) {
+        openPanel("ph")
+        shot("p4-photo-$screen")
+        compose.onNodeWithContentDescription("Crop photo").performScrollTo()
+        shot("p4b-photo-tools-$screen")
+    }
+
+    private fun panelColor(screen: String) {
+        openPanel("s1")
+        compose.onNodeWithContentDescription("Color").performScrollTo().performClick()
+        shot("p6-color-popup-$screen")
+    }
+
+    private fun panelFont(screen: String) {
+        openPanel("t")
+        compose.onNodeWithContentDescription("Font").performScrollTo().performClick()
+        shot("p7-font-drill-$screen")
+    }
+
+    private fun panelNumber(screen: String) {
+        openPanel("s1")
+        compose.onNode(hasContentDescription("Width", substring = true)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Type width").performTextReplacement("18")
+        shot("p8-number-typing-$screen")
+    }
 }

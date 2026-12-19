@@ -52,7 +52,7 @@ private fun layerName(item: Item): String {
     }
 }
 
-private fun layerIcon(item: Item): ImageVector = when (item.kind) {
+fun layerIcon(item: Item): ImageVector = when (item.kind) {
     ItemKind.Sticky -> ToolIcons.Sticky
     ItemKind.Text -> ToolIcons.Text
     ItemKind.Box -> shapeIcon(item.shape)

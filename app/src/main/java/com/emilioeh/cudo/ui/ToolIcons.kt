@@ -606,4 +606,9 @@ object ToolIcons {
             moveTo(20f, 4f); lineTo(14f, 10f)
         }
     }
+
+    /** A small arrow pointing right, for a value that opens more. */
+    val ChevronRight = icon("ChevronRight") {
+        line { moveTo(9f, 5f); lineTo(16f, 12f); lineTo(9f, 19f) }
+    }
 }
