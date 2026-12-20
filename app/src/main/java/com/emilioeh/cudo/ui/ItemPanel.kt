@@ -80,6 +80,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.emilioeh.cudo.edit.Align
@@ -219,8 +226,8 @@ fun ItemPanel(
         var editing by remember { mutableStateOf<String?>(null) }
         Column(Modifier.fillMaxSize()) {
             HeaderRow(header, openScreen)
-            // A line under the top row, and a soft fade where rows scroll out of sight, so a row
-            // half under the top row or the bottom edge reads as scrolled, not cut off.
+            // Rows scroll under a clean line below the top row; only the bottom edge fades, to show
+            // there's more below.
             val scroll = rememberScrollState()
             val bg = scheme.surfaceContainerLow
             HorizontalDivider(color = if (scroll.value > 0) scheme.outlineVariant else Color.Transparent)
@@ -232,9 +239,6 @@ fun ItemPanel(
                     .drawWithContent {
                         drawContent()
                         val fade = 28.dp.toPx()
-                        if (scroll.value > 0) {
-                            drawRect(Brush.verticalGradient(listOf(bg, Color.Transparent), 0f, fade), size = Size(size.width, fade))
-                        }
                         if (scroll.canScrollForward) {
                             drawRect(
                                 Brush.verticalGradient(listOf(Color.Transparent, bg), size.height - fade, size.height),
@@ -268,7 +272,7 @@ fun ItemPanel(
                             }
                             is StripRow -> StripRowView(row, if (openScreen) 304.dp else 200.dp)
                             is PresetRow -> StripRowView(StripRow(listOf(row.presets)), if (openScreen) 304.dp else 200.dp, quiet = true)
-                            is ColorRow -> ColorRowView(row.color)
+                            is ColorRow -> ColorRowView(row.color, openScreen)
                             is DrillRow -> DrillRowView(row.drill)
                             is ButtonRow -> ButtonRowView(row.item)
                         }
@@ -598,7 +602,7 @@ private fun ButtonRowView(item: ArcItem) {
 /** A color: its swatch and name; a tap brings a small pop-up of colors by the row. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ColorRowView(prop: ColorProp) {
+private fun ColorRowView(prop: ColorProp, openScreen: Boolean) {
     val scheme = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
     Box {
@@ -633,8 +637,13 @@ private fun ColorRowView(prop: ColorProp) {
             )
             Icon(ToolIcons.ChevronDown, contentDescription = null, modifier = Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = RoundedCornerShape(16.dp)) {
-            FlowRow(maxItemsInEachRow = 4, modifier = Modifier.padding(horizontal = 6.dp)) {
+        if (open) Popup(
+            popupPositionProvider = BesidePanel(with(LocalDensity.current) { 8.dp.roundToPx() }),
+            onDismissRequest = { open = false },
+            properties = PopupProperties(focusable = true),
+        ) {
+          Surface(shape = RoundedCornerShape(16.dp), color = scheme.surfaceContainer, shadowElevation = 8.dp) {
+            FlowRow(maxItemsInEachRow = if (openScreen) 4 else 2, modifier = Modifier.padding(6.dp)) {
                 for (choice in prop.choices) {
                     Box(
                         Modifier
@@ -659,7 +668,17 @@ private fun ColorRowView(prop: ColorProp) {
                     }
                 }
             }
+          }
         }
+    }
+}
+
+/** Puts a pop-up to the left of the row that opened it, level with the row, kept on the screen. */
+private class BesidePanel(private val gap: Int) : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+        val x = (anchorBounds.left - gap * 2 - popupContentSize.width).coerceAtLeast(gap)
+        val y = anchorBounds.top.coerceAtMost(windowSize.height - popupContentSize.height - gap).coerceAtLeast(gap)
+        return IntOffset(x, y)
     }
 }
 
