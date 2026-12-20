@@ -1,0 +1,325 @@
+package com.emilioeh.cudo
+
+import android.content.Context
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performScrollToNode
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import com.emilioeh.cudo.model.Board
+import com.emilioeh.cudo.model.Camera
+import com.emilioeh.cudo.model.Item
+import com.emilioeh.cudo.model.ItemKind
+import com.emilioeh.cudo.model.Palette
+import com.emilioeh.cudo.ui.BoardScreen
+import com.emilioeh.cudo.ui.CudoTheme
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+private const val OUT = "build/outputs/roborazzi"
+
+// The Fold 8 at its own density (420 dpi): cover screen 1248 x 1972 px, inner screen 2448 x 1848 px.
+private const val REAL_COVER = "w475dp-h751dp-420dpi"
+private const val REAL_INNER = "w933dp-h704dp-420dpi"
+
+/** The new layout at the phone's real size, for review before any test build. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35])
+class ReviewShots {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val now = 1_765_800_000_000L
+
+    private val items = com.emilioeh.cudo.model.routeLines(listOf(
+        Item("f1", ItemKind.Frame, -120f, 60f, 170f, 320f, title = "Home"),
+        Item("f2", ItemKind.Frame, 110f, 60f, 170f, 320f, title = "Player"),
+        Item("p1", ItemKind.Box, -120f, 10f, 130f, 90f, filled = true, color = Palette.BLUE),
+        Item("b1", ItemKind.Box, -120f, 150f, 120f, 44f, filled = true, color = Palette.RED),
+        Item("p2", ItemKind.Box, 110f, 20f, 130f, 130f, filled = true, color = Palette.PURPLE),
+        Item("s1", ItemKind.Sticky, 110f, 170f, 130f, 110f, text = "Tap plays the song"),
+        Item("a1", ItemKind.Line, 0f, 0f, 0f, 0f, fromId = "b1", toId = "p2", endHead = true),
+        Item("t", ItemKind.Text, 0f, -190f, 320f, 40f, fontSize = 30f, bold = true, text = "Play flow"),
+        Item("s2", ItemKind.Sticky, -10f, 330f, 150f, 150f, color = Palette.BLUE, text = "Bigger play button?"),
+        Item("ph", ItemKind.Photo, 230f, 360f, 160f, 112f, src = "land.jpg", corner = 12f),
+    ))
+
+    private val photos = object : com.emilioeh.cudo.ui.PhotoSource {
+        override val version = 0
+        private val made by lazy {
+            val bmp = android.graphics.Bitmap.createBitmap(800, 560, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(bmp)
+            val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            p.shader = android.graphics.LinearGradient(0f, 0f, 0f, 560f, 0xFF7EC8F2.toInt(), 0xFFFCE3B0.toInt(), android.graphics.Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, 800f, 560f, p)
+            p.shader = null
+            p.color = 0xFFFFD43B.toInt(); c.drawCircle(620f, 150f, 70f, p)
+            p.color = 0xFF2F7D4E.toInt()
+            val hill = android.graphics.Path().apply { moveTo(0f, 560f); lineTo(0f, 380f); quadTo(260f, 240f, 520f, 400f); quadTo(680f, 330f, 800f, 360f); lineTo(800f, 560f); close() }
+            c.drawPath(hill, p)
+            bmp.asImageBitmap()
+        }
+        override fun bitmap(src: String, need: Int) = made
+    }
+
+    private fun board(selected: String? = null, arcLeft: Boolean = false) {
+        if (arcLeft) {
+            val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<Context>()
+            app.getSharedPreferences("cudo_prefs", Context.MODE_PRIVATE).edit().putBoolean("arc_left", true).commit()
+        }
+        compose.activity.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
+        compose.setContent {
+            CudoTheme(dark = true) {
+                BoardScreen(
+                    Board("a", "Vox Motif player", now, now, colorIndex = 0, camera = Camera(60f, 70f, 1f), items = items),
+                    onSaveCamera = {},
+                    onSaveItems = {},
+                    onRename = {},
+                    onBack = {},
+                    startSelected = selected,
+                    photoSource = photos,
+                )
+            }
+        }
+        bars(keyboard = 0)
+    }
+
+    /** The phone's status bar and gesture bar, and the keyboard when [keyboard] dp tall. */
+    private fun bars(keyboard: Int) {
+        compose.runOnUiThread {
+            val d = compose.activity.resources.displayMetrics.density
+            val b = WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, (40 * d).toInt(), 0, 0))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, (16 * d).toInt()))
+            if (keyboard > 0) {
+                b.setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, (keyboard * d).toInt()))
+                b.setVisible(WindowInsetsCompat.Type.ime(), true)
+            }
+            ViewCompat.dispatchApplyWindowInsets(compose.activity.window.decorView, b.build())
+        }
+        compose.waitForIdle()
+    }
+
+    private fun tap(description: String) {
+        compose.onNodeWithContentDescription(description).performClick()
+        compose.waitForIdle()
+    }
+
+    private fun shot(name: String) {
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(600)
+        captureScreenRoboImage("$OUT/$name.png")
+    }
+
+    private fun all(screen: String) {
+        board()
+        shot("r1-nothing-picked-$screen")
+        tap("Open menu")
+        shot("r2-menu-open-$screen")
+        tap("Add items")
+        shot("r3-add-ring-$screen")
+        tap("Shapes")
+        shot("r3b-shape-ring-$screen")
+        tap("Back")
+        tap("Back")
+        tap("Sticky notes")
+        shot("r4-sticky-ring-$screen")
+        tap("Sticky note color")
+        shot("r4b-sticky-colors-$screen")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun menuCover() = all("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun menuInner() = all("inner")
+
+
+    private fun sides(screen: String) {
+        board()
+        tap("Frames and layers")
+        shot("r7-left-panel-$screen")
+        tap("Hide frames and layers")
+        tap("Board menu")
+        shot("r8-burger-$screen")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun sidesCover() = sides("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun sidesInner() = sides("inner")
+
+    private fun flipped(screen: String) {
+        board(arcLeft = true)
+        tap("Open menu")
+        shot("r9-flipped-left-$screen")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun flippedCover() = flipped("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun flippedInner() = flipped("inner")
+
+    private fun folded(screen: String) {
+        board()
+        tap("Hide map")
+        shot("r1b-map-folded-$screen")
+        compose.onNodeWithContentDescription("Show map, zoom 100%").assertExists()
+        tap("Show map, zoom 100%")
+        compose.onNodeWithContentDescription("Hide map").assertExists()
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun foldedCover() = folded("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun foldedInner() = folded("inner")
+
+    private fun foldedLeft(screen: String) {
+        board(arcLeft = true)
+        tap("Hide map")
+        tap("Open menu")
+        shot("r9b-map-folded-flipped-$screen")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun foldedLeftCover() = foldedLeft("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun foldedLeftInner() = foldedLeft("inner")
+
+    // ---- the right-hand panel, laid out like Figma's right sidebar (props-panel-v2)
+
+    private fun openPanel(id: String) {
+        board(selected = id)
+        tap("Style, arrange and align")
+    }
+
+    private fun kinds(screen: String) {
+        openPanel("s1"); shot("v1-sticky-$screen")
+        compose.onNodeWithContentDescription("Text color").performScrollTo(); shot("v1b-sticky-text-$screen")
+    }
+    private fun shape(screen: String) {
+        openPanel("p2"); shot("v2-shape-$screen")
+        compose.onNodeWithContentDescription("Add border").performScrollTo(); shot("v2b-shape-border-$screen")
+        compose.onNode(hasContentDescription("Change kind", substring = true)).performClick(); shot("v2c-shape-kind-$screen")
+    }
+    private fun text(screen: String) {
+        openPanel("t"); shot("v3-text-$screen")
+        compose.onNodeWithContentDescription("Bold").performScrollTo(); shot("v3b-text-type-$screen")
+    }
+    private fun photo(screen: String) {
+        openPanel("ph"); shot("v4-photo-$screen")
+        compose.onNodeWithContentDescription("Crop photo").performScrollTo(); shot("v4b-photo-tools-$screen")
+    }
+    private fun arrow(screen: String) {
+        openPanel("a1"); shot("v5-arrow-$screen")
+        compose.onNodeWithContentDescription("Curved").performScrollTo(); shot("v5b-arrow-ends-$screen")
+    }
+    private fun frame(screen: String) {
+        openPanel("f2"); shot("v6-frame-$screen")
+        compose.onNodeWithContentDescription("Name color").performScrollTo(); shot("v6b-frame-name-$screen")
+    }
+    private fun color(screen: String) {
+        openPanel("s1")
+        compose.onNodeWithContentDescription("Color").performScrollTo().performClick()
+        shot("v7-color-popup-$screen")
+    }
+    private fun font(screen: String) {
+        openPanel("t")
+        compose.onNodeWithContentDescription("Font").performScrollTo().performClick()
+        shot("v8-font-drill-$screen")
+    }
+    private fun keyboard(screen: String, keyboard: Int) {
+        openPanel("p2")
+        compose.onNode(hasContentDescription("Corners", substring = true)).performScrollTo().performClick()
+        compose.waitForIdle()
+        bars(keyboard)
+        compose.mainClock.advanceTimeBy(1_000)
+        shot("v9-keyboard-$screen")
+    }
+    private fun scrolled(screen: String) {
+        openPanel("s1")
+        compose.onNodeWithContentDescription("Bold").performScrollTo()
+        shot("v10-scrolled-$screen")
+    }
+
+    private fun eyedropper(screen: String, xDp: Float, yDp: Float) {
+        openPanel("s1")
+        compose.onNodeWithContentDescription("Color").performScrollTo().performClick()
+        shot("v11-eyedropper-popup-$screen")
+        tap("Pick a color from the board")
+        val d = compose.activity.resources.displayMetrics.density
+        val board = compose.onNodeWithContentDescription("Board")
+        board.performTouchInput { down(androidx.compose.ui.geometry.Offset(xDp * d, yDp * d)) }
+        board.performTouchInput { moveTo(androidx.compose.ui.geometry.Offset((xDp + 6) * d, (yDp + 4) * d)) }
+        shot("v11b-eyedropper-picking-$screen")
+        board.performTouchInput { up() }
+        compose.waitForIdle()
+        shot("v11c-eyedropper-picked-$screen")
+    }
+
+    // ---- props-panel-v3: sections fold
+
+    private val foldedMatcher = androidx.compose.ui.test.SemanticsMatcher("folded section") { node ->
+        node.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { null }
+            ?.any { it.startsWith("Open ") && it.endsWith(" section") } == true
+    }
+    private val openMatcher = androidx.compose.ui.test.SemanticsMatcher("open section") { node ->
+        node.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { null }
+            ?.any { it.startsWith("Fold ") && it.endsWith(" section") } == true
+    }
+
+    private fun foldAll() {
+        repeat(12) {
+            if (compose.onAllNodes(openMatcher).fetchSemanticsNodes().isEmpty()) return
+            compose.onAllNodes(openMatcher)[0].performScrollTo().performClick()
+            compose.waitForIdle()
+        }
+    }
+
+    private fun folds(screen: String) {
+        openPanel("s1"); shot("f1-sticky-default-$screen")
+        compose.onNodeWithContentDescription("Fold Typography section").performScrollTo()
+        shot("f5-sticky-scrolled-$screen")
+        foldAll(); shot("f3-sticky-all-folded-$screen")
+        tap("Open Fill section"); shot("f4-sticky-fill-open-$screen")
+    }
+    private fun foldsShape(screen: String) {
+        openPanel("p2"); shot("f2-shape-default-$screen")
+        foldAll(); shot("f3b-shape-all-folded-$screen")
+        tap("Open Position section"); shot("f4b-shape-position-open-$screen")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun f1Cover() = folds("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun f1Inner() = folds("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun f2Cover() = foldsShape("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun f2Inner() = foldsShape("inner")
+
+    @Config(qualifiers = REAL_COVER) @Test fun v11Cover() = eyedropper("cover", 200f, 665f)
+    @Config(qualifiers = REAL_INNER) @Test fun v11Inner() = eyedropper("inner", 300f, 640f)
+
+    @Config(qualifiers = REAL_COVER) @Test fun v1Cover() = kinds("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun v1Inner() = kinds("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun v2Cover() = shape("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun v2Inner() = shape("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun v3Cover() = text("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun v3Inner() = text("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun v4Cover() = photo("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun v4Inner() = photo("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun v5Cover() = arrow("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun v5Inner() = arrow("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun v6Cover() = frame("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun v6Inner() = frame("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun v7Cover() = color("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun v7Inner() = color("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun v8Cover() = font("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun v8Inner() = font("inner")
+    // The phone's keyboard is about 330dp tall on the cover screen and 300dp on the inner screen.
+    @Config(qualifiers = REAL_COVER) @Test fun v9Cover() = keyboard("cover", 330)
+    @Config(qualifiers = REAL_INNER) @Test fun v9Inner() = keyboard("inner", 300)
+    @Config(qualifiers = REAL_COVER) @Test fun v10Cover() = scrolled("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun v10Inner() = scrolled("inner")
+}

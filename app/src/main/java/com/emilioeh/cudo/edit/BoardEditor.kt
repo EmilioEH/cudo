@@ -150,6 +150,10 @@ class BoardEditor(
     /** The shape the box tool makes. */
     var boxShape by mutableStateOf(Shape.Box)
 
+    /** The color and shape new sticky notes come in. */
+    var stickyColor by mutableStateOf(Palette.defaultFor(ItemKind.Sticky))
+    var stickyWide by mutableStateOf(false)
+
     /** A stitch waiting to be opened by the screen, or null. The screen clears it. */
     var stitchAsk by mutableStateOf<StitchAsk?>(null)
 
@@ -199,6 +203,49 @@ class BoardEditor(
      */
     var loupeTarget by mutableStateOf<Pair<Float, Float>?>(null)
         private set
+
+    /** While the eyedropper is out: how to put the picked color on the picked items. */
+    var colorPick by mutableStateOf<((Item, Long) -> Item)?>(null)
+        private set
+
+    /** The color under the finger while the eyedropper drags. */
+    var pickedColor by mutableStateOf<Long?>(null)
+        private set
+
+    /** Colors taken with the eyedropper, newest first. */
+    var recentColors by mutableStateOf<List<Long>>(emptyList())
+        private set
+
+    /** Takes out the eyedropper; the next touch on the board picks a color for [apply]. */
+    fun startColorPick(apply: (Item, Long) -> Item) {
+        colorPick = apply
+        pickedColor = null
+    }
+
+    /** Puts the eyedropper away without picking. */
+    fun cancelColorPick() {
+        colorPick = null
+        pickedColor = null
+        loupe = null
+        loupeTarget = null
+    }
+
+    /** Shows the magnifier at the finger and the color under it, while the eyedropper drags. */
+    fun colorPickAt(sx: Float, sy: Float, argb: Long) {
+        loupe = sx to sy
+        loupeTarget = null
+        pickedColor = argb
+    }
+
+    /** The finger lifted: the color under it goes on the picked items and into the recent colors. */
+    fun finishColorPick() {
+        val apply = colorPick
+        val c = pickedColor
+        cancelColorPick()
+        if (apply == null || c == null) return
+        restyle { apply(it, c) }
+        recentColors = (listOf(c) + recentColors.filter { it != c }).take(6)
+    }
 
     /** A short label shown by the finger while sizing, turning or drawing: a size or an angle. */
     var readout by mutableStateOf<Readout?>(null)
@@ -902,7 +949,11 @@ class BoardEditor(
     private fun newItem(kind: ItemKind, wx: Float, wy: Float): Item {
         val base = Item(id = newId(), kind = kind, x = wx, y = wy, w = 0f, h = 0f, color = Palette.defaultFor(kind))
         return when (kind) {
-            ItemKind.Sticky -> base.copy(w = Defaults.STICKY_SIZE, h = Defaults.STICKY_SIZE)
+            ItemKind.Sticky -> if (stickyWide) {
+                base.copy(w = Defaults.STICKY_SIZE * 1.6f, h = Defaults.STICKY_SIZE * 0.8f, color = stickyColor)
+            } else {
+                base.copy(w = Defaults.STICKY_SIZE, h = Defaults.STICKY_SIZE, color = stickyColor)
+            }
             ItemKind.Box -> when (boxShape) {
                 Shape.Circle, Shape.Diamond, Shape.Triangle -> base.copy(w = Defaults.BOX_H, h = Defaults.BOX_H, shape = boxShape)
                 else -> base.copy(w = Defaults.BOX_W, h = Defaults.BOX_H, shape = boxShape)
@@ -916,6 +967,7 @@ class BoardEditor(
             )
             ItemKind.Line -> base.copy(startHead = false, endHead = lineHeads, route = lineRoute)
                 .withEnds(wx - Defaults.LINE_LENGTH / 2, wy, wx + Defaults.LINE_LENGTH / 2, wy)
+            ItemKind.Icon -> base.copy(w = Defaults.ICON_SIZE, h = Defaults.ICON_SIZE)
         }
     }
 
@@ -964,6 +1016,23 @@ class BoardEditor(
         pick(added.last().id)
         return added
     }
+
+    /**
+     * Puts an icon in the middle of what's on screen and picks it. [char] is its letter in the
+     * icon font and [name] its name, like "home".
+     */
+    fun addIcon(char: String, name: String): Item {
+        if (editingId != null) finishEditing()
+        if (croppingId != null) cancelCrop()
+        placing = null
+        val item = newItem(ItemKind.Icon, cam.centerX, cam.centerY).copy(text = char, glyph = name)
+        change { it + item }
+        pick(item.id)
+        return item
+    }
+
+    /** Draws the picked icons outlined or filled in. */
+    fun setIconFilled(filled: Boolean) = restyle { if (it.kind == ItemKind.Icon) it.copy(filled = filled) else it }
 
     /** Puts a new item with its middle at the board point, selects it, and opens typing for text. */
     fun place(kind: ItemKind, wx: Float, wy: Float): Item {
@@ -1362,19 +1431,34 @@ class BoardEditor(
     /** Sets the selected item upright again. */
     fun straighten() = restyle { if (it.kind.turns) it.copy(rotation = 0f) else it }
 
+    /** Turns the selected item to exactly [deg] degrees. */
+    fun setAngle(deg: Float) = restyle { if (it.kind.turns) it.copy(rotation = deg) else it }
+
+    /** How round the selected item's corners are, as one undo step. */
+    fun setCorner(radius: Float) = restyle { if (it.hasCorners) it.copy(corner = radius) else it }
+
     /** Names the selected frame. */
     fun setTitle(title: String) = restyle { if (it.kind == ItemKind.Frame) it.copy(title = title.trim()) else it }
 
     /** Changes the selected item's look as one undo step. Text is measured again. */
     fun restyle(block: (Item) -> Item) {
-        val id = selectedId ?: return
-        updateItem(id) { fitText(block(it)) }
+        val ids = restyleIds()
+        if (ids.isEmpty()) return
+        change { list -> list.map { if (it.id in ids) fitText(block(it)) else it } }
     }
 
-    /** Changes the selected item's look while a slider moves; [restyleDone] makes it one undo step. */
+    /** Changes the picked items' look while a value moves; [restyleDone] makes it one undo step. */
     fun restyleLive(block: (Item) -> Item) {
-        val id = selectedId ?: return
-        live { list -> list.map { if (it.id == id) fitText(block(it)) else it } }
+        val ids = restyleIds()
+        if (ids.isEmpty()) return
+        live { list -> list.map { if (it.id in ids) fitText(block(it)) else it } }
+    }
+
+    /** What a style change acts on: the picked items that aren't locked. */
+    private fun restyleIds(): Set<String> {
+        val ids = selectedIds
+        if (ids.isEmpty()) return emptySet()
+        return items.filter { it.id in ids && !it.locked }.mapTo(HashSet()) { it.id }
     }
 
     fun restyleDone() = endLive()
@@ -1576,6 +1660,10 @@ class BoardEditor(
 
     /** Back: stop typing, then let go of the selection, then leave the board. True if handled. */
     fun back(): Boolean = when {
+        colorPick != null -> {
+            cancelColorPick()
+            true
+        }
         croppingId != null -> {
             cancelCrop()
             true

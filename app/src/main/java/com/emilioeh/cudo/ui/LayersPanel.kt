@@ -41,6 +41,7 @@ private fun layerName(item: Item): String {
     val words = when (item.kind) {
         ItemKind.Frame -> item.frameTitle()
         ItemKind.Sticky, ItemKind.Text -> item.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+        ItemKind.Icon -> item.glyph.replace('_', ' ')
         else -> ""
     }
     val kind = kindName(item)
@@ -51,7 +52,7 @@ private fun layerName(item: Item): String {
     }
 }
 
-private fun layerIcon(item: Item): ImageVector = when (item.kind) {
+fun layerIcon(item: Item): ImageVector = when (item.kind) {
     ItemKind.Sticky -> ToolIcons.Sticky
     ItemKind.Text -> ToolIcons.Text
     ItemKind.Box -> shapeIcon(item.shape)
@@ -62,6 +63,7 @@ private fun layerIcon(item: Item): ImageVector = when (item.kind) {
     }
     ItemKind.Frame -> ToolIcons.Frame
     ItemKind.Line -> if (item.endHead || item.startHead) ToolIcons.Arrow else ToolIcons.Line
+    ItemKind.Icon -> ToolIcons.Icon
 }
 
 /**
@@ -77,7 +79,7 @@ fun LayersPanel(editor: BoardEditor, onClose: () -> Unit, onPicked: () -> Unit, 
     val layers = items.asReversed()
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Frames and layers", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text("Frames and layers", style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, modifier = Modifier.weight(1f))
             IconButton(onClick = onClose) { Icon(ToolIcons.Close, contentDescription = "Close frames and layers") }
         }
         TabRow(selectedTabIndex = tab) {

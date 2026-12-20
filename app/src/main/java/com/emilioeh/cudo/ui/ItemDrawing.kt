@@ -52,6 +52,9 @@ fun paletteColor(i: Int) = Color(Palette.argb[Palette.index(i)])
 
 fun argbColor(argb: Long) = Color(argb)
 
+/** The font an item's text is drawn in: its Google font, or one of the phone's own. */
+fun fontFamilyOf(item: Item): FontFamily = if (item.fontName.isNotEmpty()) Fonts.family(item.fontName) else fontFamilyOf(item.font)
+
 /** The font family for an index into [com.emilioeh.cudo.model.Look.fonts]. */
 fun fontFamilyOf(i: Int): FontFamily = when (i) {
     1 -> FontFamily.Serif
@@ -74,7 +77,14 @@ fun strokeFor(dash: Dash, bw: Float, join: StrokeJoin = StrokeJoin.Miter): Strok
  * Lays out and draws items. Text is laid out in board units (1 unit is 1 pixel at density 1)
  * and then scaled with the board, so it wraps the same way at every zoom.
  */
-class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
+class ItemPainter(private var measurer: TextMeasurer) : TextHeight {
+    /** Swaps in a new text cache, for when a downloaded font has arrived. */
+    fun useMeasurer(m: TextMeasurer) {
+        if (m === measurer) return
+        measurer = m
+        fitCache.clear()
+    }
+
     /** On a dark board, black ink is drawn light so text and outlines stay visible. */
     var dark: Boolean = false
 
@@ -97,10 +107,11 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
 
     private data class StickyKey(
         val text: String, val w: Float, val h: Float, val font: Int, val bold: Boolean, val italic: Boolean,
+        val fontName: String,
     )
 
     fun textStyle(item: Item, fontSize: Float, color: Color) = TextStyle(
-        fontFamily = fontFamilyOf(item.font),
+        fontFamily = fontFamilyOf(item),
         fontWeight = when {
             item.bold -> FontWeight.Bold
             item.kind == ItemKind.Sticky -> FontWeight.Medium
@@ -133,7 +144,7 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
     /** The sticky's font size: its own size, or the biggest that fits its text inside it. */
     fun stickyFont(item: Item): Float {
         if (!item.autoFit) return item.fontSize
-        val key = StickyKey(item.text, item.w, item.h, item.font, item.bold, item.italic)
+        val key = StickyKey(item.text, item.w, item.h, item.font, item.bold, item.italic, item.fontName)
         fitCache[key]?.let { return it }
         val pad = Defaults.STICKY_PADDING
         val innerW = item.w - 2 * pad
@@ -398,6 +409,7 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
                 ItemKind.Photo -> drawPhoto(item, left, top, alpha, border)
                 ItemKind.Frame -> drawFrame(item, left, top)
                 ItemKind.Line -> Unit
+                ItemKind.Icon -> drawIcon(item, left, top)
                 ItemKind.Text -> {
                     fillAndBorder(item, left, top)
                     if (showText && item.text.isNotEmpty()) {
@@ -407,6 +419,29 @@ class ItemPainter(private val measurer: TextMeasurer) : TextHeight {
                 }
             }
         }
+    }
+
+    /** An icon fills the smaller side of its box, in the middle. */
+    private fun DrawScope.drawIcon(item: Item, left: Float, top: Float) {
+        if (item.text.isEmpty()) return
+        val side = min(item.w, item.h)
+        if (side <= 0f) return
+        val l = measurer.measure(
+            text = item.text,
+            style = TextStyle(
+                fontFamily = Symbols.family(item.filled),
+                fontSize = side.sp,
+                lineHeight = side.sp,
+                color = ink(item.inkColor),
+                textAlign = TextAlign.Center,
+            ),
+            constraints = Constraints.fixedWidth(max(1, ceil(side).toInt())),
+            density = unit,
+        )
+        drawText(
+            l,
+            topLeft = Offset(left + (item.w - side) / 2f, top + (item.h - l.size.height) / 2f),
+        )
     }
 
     /** Whether any part of [item], with its shadow, outline and name, falls in the board area given. */

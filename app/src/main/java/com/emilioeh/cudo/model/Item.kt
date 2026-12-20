@@ -19,7 +19,10 @@ enum class ItemKind {
     Frame,
 
     /** An arrow or a plain line. Its ends can stay attached to items. */
-    Line;
+    Line,
+
+    /** One icon from the built-in icon set, drawn as a letter of the icon font. */
+    Icon;
 
     /** Whether you can type in it. */
     val hasText get() = this == Sticky || this == Text
@@ -156,6 +159,10 @@ data class Item(
     val vertical: Boolean = false,
     /** Resizing keeps the item's proportions, so a square stays square and a circle stays round. */
     val keepShape: Boolean = false,
+    /** Text: a Google font by its family name, or empty to use [font]. */
+    val fontName: String = "",
+    /** Icons: the icon's name, like "home". Its letter in the icon font is in [text]. */
+    val glyph: String = "",
     /** Photos made by stitching screenshots: the screenshots and their trims, so it can be changed later. */
     val stitch: List<StitchPart> = emptyList(),
     /** Whether the stitch runs across, side by side, instead of down. */
@@ -219,7 +226,7 @@ data class Item(
         get() = when (kind) {
             ItemKind.Sticky -> fillColor
             ItemKind.Box -> if (hasFill) fillColor else strokeColor
-            ItemKind.Text -> inkColor
+            ItemKind.Text, ItemKind.Icon -> inkColor
             ItemKind.Photo, ItemKind.Line -> strokeColor
             ItemKind.Frame -> fillColor
         }
@@ -228,7 +235,7 @@ data class Item(
     fun withMainColor(argb: Long): Item = when (kind) {
         ItemKind.Sticky -> copy(fillArgb = argb)
         ItemKind.Box -> if (hasFill) copy(fillArgb = argb) else copy(strokeArgb = argb, strokeWidth = borderWidthOr(Defaults.BOX_STROKE))
-        ItemKind.Text -> copy(textArgb = argb)
+        ItemKind.Text, ItemKind.Icon -> copy(textArgb = argb)
         ItemKind.Photo -> copy(strokeArgb = argb, strokeWidth = borderWidthOr(Defaults.BOX_STROKE))
         ItemKind.Line -> copy(strokeArgb = argb)
         ItemKind.Frame -> copy(fillArgb = argb)
@@ -441,7 +448,7 @@ data class Item(
     }
 
     /** Whether it has corners to round. Lines and circles don't. */
-    val hasCorners get() = !isLine && !(kind == ItemKind.Box && shape == Shape.Circle)
+    val hasCorners get() = !isLine && kind != ItemKind.Icon && !(kind == ItemKind.Box && shape == Shape.Circle)
 
     /** The corners a kind gets until they're changed: slightly soft on notes, boxes and text, sharp on photos and frames. */
     private fun usualCorner(): Float = when (kind) {
@@ -488,7 +495,7 @@ data class Item(
             // The height follows the wrapped text, so the editor fits it afterwards.
             nw = max(nw, max(Defaults.MIN_ITEM, fontSize))
             nh = h
-        } else if ((kind == ItemKind.Photo || keepShape) && w > 0f && h > 0f) {
+        } else if ((kind == ItemKind.Photo || kind == ItemKind.Icon || keepShape) && w > 0f && h > 0f) {
             // Photos, and items with their shape locked, keep their proportions.
             val scale = max(max(nw / w, nh / h), Defaults.MIN_ITEM / minOf(w, h))
             nw = w * scale
@@ -592,6 +599,8 @@ object Defaults {
     const val MAX_BORDER = 24f
     /** New photos fit in a square this big. */
     const val PHOTO_SIZE = 360f
+    /** A new icon's width and height. */
+    const val ICON_SIZE = 96f
     const val PHOTO_GAP = 24f
     /** How wide a new stitch is on the board: about a phone screen. */
     const val STITCH_WIDTH = 200f
@@ -674,6 +683,7 @@ object Palette {
         ItemKind.Photo -> WHITE
         ItemKind.Frame -> WHITE
         ItemKind.Line -> BLACK
+        ItemKind.Icon -> BLACK
     }
 }
 

@@ -3,36 +3,46 @@ package com.emilioeh.cudo.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import kotlin.math.atan2
+import kotlin.math.hypot
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -44,49 +54,61 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.emilioeh.cudo.model.Look
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * One choice on the corner menu. A choice with a [menu] opens a short list beside it instead of
- * acting straight away.
+ * One choice on the corner menu. Every choice either acts, picks a value (shown [on] while it's
+ * the current one), or opens another ring in the same place. Nothing opens a list or sheet.
+ *
+ * A choice shows as a [swatch] color dot, as its [label] alone in [glyph]'s style (a font, B, I,
+ * an angle), or as its [icon] with its label under it. [weight] sets its share of the band.
  */
 class ArcItem(
     val label: String,
-    val icon: ImageVector,
+    val icon: ImageVector? = null,
     val description: String = label,
     val on: Boolean = false,
     val enabled: Boolean = true,
     val danger: Boolean = false,
-    val menu: (@Composable ColumnScope.(close: () -> Unit) -> Unit)? = null,
+    val swatch: Long? = null,
+    val rainbow: Boolean = false,
+    val glyph: TextStyle? = null,
+    val weight: Float = 1f,
+    /** A [swatch] that also shows its label under it, for a choice that opens a ring of colors. */
+    val labeled: Boolean = false,
     val onClick: () -> Unit = {},
 )
 
-/** How big the corner menu is: the round button in the corner, and the ring around it. */
-class ArcSize(val hub: Dp, val outer: Dp, val labelSp: Float) {
-    /** Where the ring starts, a little out from the corner button. */
-    val inner: Dp get() = hub + 8.dp
-
+/**
+ * How big the corner menu is: the corner button, and the thin band of choices around it. The
+ * band stays clear of the corner button so little of the board is covered.
+ */
+class ArcSize(val hub: Dp, val inner: Dp, val outer: Dp, val labelSp: Float) {
     companion object {
-        /** The cover screen: sized for one thumb, with one-word labels. */
-        val Small = ArcSize(hub = 58.dp, outer = 250.dp, labelSp = 11f)
-        /** The open screen: bigger, with room for longer labels. */
-        val Large = ArcSize(hub = 68.dp, outer = 300.dp, labelSp = 12f)
+        /** The cover screen. */
+        val Small = ArcSize(hub = 64.dp, inner = 122.dp, outer = 184.dp, labelSp = 10.5f)
+        /** The open screen: a little bigger, same layout. */
+        val Large = ArcSize(hub = 68.dp, inner = 126.dp, outer = 190.dp, labelSp = 11f)
     }
 }
 
 /**
- * A quarter-circle menu in a bottom corner, made for the thumb. The round button in the corner
- * opens and closes it. One ring of choices shows at a time; a choice can swap the ring for
- * another, and the corner button then goes back.
+ * A quarter-circle menu in a bottom corner, made for the thumb. The corner button only opens and
+ * closes it, and shows the name of the ring that's up. One ring of choices shows at a time on a
+ * thin band; a choice can bring up another ring in its place, and that ring ends with Back.
  *
  * The first choice sits by the side of the screen and the last along the bottom, so the order
  * is the same on either side and on either screen.
@@ -95,13 +117,12 @@ class ArcSize(val hub: Dp, val outer: Dp, val labelSp: Float) {
 fun ArcMenu(
     open: Boolean,
     items: List<ArcItem>,
-    title: String?,
-    hubIcon: ImageVector,
-    hubDescription: String,
+    name: String,
     onHub: () -> Unit,
     left: Boolean,
     size: ArcSize,
     modifier: Modifier = Modifier,
+    canGoBack: Boolean = false,
 ) {
     val colors = LocalCanvasColors.current
     val scheme = MaterialTheme.colorScheme
@@ -113,11 +134,16 @@ fun ArcMenu(
     val mid = innerPx + thickness / 2f
     val cx = if (left) 0f else outerPx
     val cy = outerPx
-    val n = items.size.coerceAtLeast(1)
-    val step = 90f / n
+    val total = items.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(0.001f)
+    // Where each choice starts along the band, in degrees from the side of the screen.
+    val starts = FloatArray(items.size + 1)
+    items.forEachIndexed { i, it -> starts[i + 1] = starts[i] + 90f * it.weight / total }
 
-    /** The middle of choice [i], as an angle on screen: degrees clockwise from pointing right. */
-    fun angleOf(i: Int): Float = if (left) 270f + step * (i + 0.5f) else 270f - step * (i + 0.5f)
+    val latestItems by rememberUpdatedState(items)
+    val latestStarts by rememberUpdatedState(starts)
+
+    /** A point [deg] degrees along the band from the side, as an angle on screen. */
+    fun screenAngle(deg: Float): Float = if (left) 270f + deg else 270f - deg
 
     Box(modifier.size(size.outer)) {
         if (progress > 0f && items.isNotEmpty()) {
@@ -125,34 +151,66 @@ fun ArcMenu(
                 Modifier
                     .matchParentSize()
                     .graphicsLayer {
-                        val s = 0.6f + 0.4f * progress
+                        val s = 0.7f + 0.3f * progress
                         scaleX = s
                         scaleY = s
                         alpha = progress
                         transformOrigin = TransformOrigin(if (left) 0f else 1f, 1f)
+                        // Only the band itself takes touches; the board shows and works around it.
+                        clip = true
+                        shape = GenericShape { box, _ ->
+                            val x = if (left) 0f else box.width
+                            val y = box.height
+                            val o = outerPx + 4.dp.toPx()
+                            val n = (innerPx - 4.dp.toPx()).coerceAtLeast(0f)
+                            val start = if (left) 270f else 180f
+                            arcTo(Rect(x - o, y - o, x + o, y + o), start, 90f, true)
+                            arcTo(Rect(x - n, y - n, x + n, y + n), start + 90f, -90f, false)
+                            close()
+                        }
+                    }
+                    .pointerInput(left, outerPx, innerPx) {
+                        // A tap picks the choice by where it falls along the band, so choices
+                        // close together never catch each other's taps.
+                        detectTapGestures { p ->
+                            val dx = p.x - cx
+                            val dy = p.y - cy
+                            if (hypot(dx, dy) > outerPx + 4.dp.toPx()) return@detectTapGestures
+                            val ang = (atan2(dy, dx) * 180f / PI.toFloat() + 360f) % 360f
+                            val deg = if (left) ang - 270f else 270f - ang
+                            if (deg < 0f || deg > 90f) return@detectTapGestures
+                            val now = latestItems
+                            val ends = latestStarts
+                            val i = now.indices.firstOrNull { deg >= ends[it] && deg <= ends[it + 1] } ?: return@detectTapGestures
+                            val item = now[i]
+                            if (item.enabled) item.onClick()
+                        }
                     },
             ) {
                 val ring = colors.chrome
                 val edge = colors.chromeBorder
                 val highlight = scheme.primaryContainer
-                val onFlags = items.map { it.on }
+                val onFlags = items.map { it.on && (it.swatch == null || it.labeled) }
                 Canvas(Modifier.matchParentSize()) {
                     val topLeft = Offset(cx - mid, cy - mid)
                     val oval = Size(mid * 2, mid * 2)
                     val start = if (left) 270f else 180f
-                    drawArc(Color.Black.copy(alpha = 0.10f), start, 90f, false, topLeft, oval, style = Stroke(thickness + 4.dp.toPx()))
+                    drawArc(Color.Black.copy(alpha = 0.10f), start, 90f, false, topLeft, oval, style = Stroke(thickness + 3.dp.toPx()))
                     drawArc(ring, start, 90f, false, topLeft, oval, style = Stroke(thickness))
                     onFlags.forEachIndexed { i, on ->
                         if (on) {
-                            val s = if (left) 270f + step * i else 270f - step * (i + 1)
-                            drawArc(highlight, s, step, false, topLeft, oval, style = Stroke(thickness - 6.dp.toPx()))
+                            val a0 = starts[i]
+                            val sweep = starts[i + 1] - a0
+                            val s = if (left) 270f + a0 else 270f - a0 - sweep
+                            drawArc(highlight, s + 1f, sweep - 2f, false, topLeft, oval, style = Stroke(thickness - 8.dp.toPx()))
                         }
                     }
-                    // Thin lines between the choices.
-                    for (i in 1 until n) {
-                        val a = (if (left) 270f + step * i else 270f - step * i) * (PI / 180f).toFloat()
-                        val r0 = innerPx + 10.dp.toPx()
-                        val r1 = outerPx - 10.dp.toPx()
+                    for (i in 1 until items.size) {
+                        // A thin line between choices, except between color dots.
+                        if (items[i].swatch != null && items[i - 1].swatch != null) continue
+                        val a = screenAngle(starts[i]) * (PI / 180f).toFloat()
+                        val r0 = innerPx + 9.dp.toPx()
+                        val r1 = outerPx - 9.dp.toPx()
                         drawLine(
                             edge,
                             Offset(cx + r0 * cos(a), cy + r0 * sin(a)),
@@ -161,60 +219,33 @@ fun ArcMenu(
                         )
                     }
                     drawArc(edge, start, 90f, false, Offset(cx - outerPx, cy - outerPx), Size(outerPx * 2, outerPx * 2), style = Stroke(1.dp.toPx()))
+                    drawArc(edge, start, 90f, false, Offset(cx - innerPx, cy - innerPx), Size(innerPx * 2, innerPx * 2), style = Stroke(1.dp.toPx()))
                 }
 
-                // Each choice is as wide as its slice of the ring allows.
-                val chord = 2f * mid * sin((step / 2f) * (PI / 180f).toFloat())
-                val wPx = minOf(chord - with(d) { 4.dp.toPx() }, with(d) { 92.dp.toPx() })
-                val hPx = minOf(thickness - with(d) { 16.dp.toPx() }, with(d) { 78.dp.toPx() })
-                val wDp = with(d) { wPx.toDp() }
-                val hDp = with(d) { hPx.toDp() }
+                val hPx = thickness - with(d) { 6.dp.toPx() }
                 items.forEachIndexed { i, item ->
                     key(item.description) {
-                        val a = angleOf(i) * (PI / 180f).toFloat()
+                        val sweep = starts[i + 1] - starts[i]
+                        val chord = 2f * mid * sin((sweep / 2f) * (PI / 180f).toFloat())
+                        val wPx = minOf(chord - with(d) { 2.dp.toPx() }, with(d) { 84.dp.toPx() }).coerceAtLeast(1f)
+                        val a = screenAngle(starts[i] + sweep / 2f) * (PI / 180f).toFloat()
                         val x = cx + mid * cos(a) - wPx / 2f
                         val y = cy + mid * sin(a) - hPx / 2f
                         Box(Modifier.offset { IntOffset(x.roundToInt(), y.roundToInt()) }) {
-                            Wedge(item, wDp, hDp, size.labelSp)
-                        }
-                    }
-                }
-
-                if (title != null) {
-                    // A small label outside the ring, halfway round, says what this ring is for.
-                    val diag = (outerPx + with(d) { 6.dp.toPx() }) * 0.7071f
-                    val px = if (left) cx + diag else cx - diag
-                    val py = cy - diag
-                    Layout(
-                        content = {
-                            Chrome(shape = RoundedCornerShape(10.dp)) {
-                                Text(
-                                    title,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                )
-                            }
-                        },
-                        modifier = Modifier.matchParentSize(),
-                    ) { measurables, constraints ->
-                        val p = measurables.first().measure(Constraints())
-                        layout(constraints.maxWidth, constraints.maxHeight) {
-                            val x = if (left) px else px - p.width
-                            p.place(x.roundToInt(), (py - p.height).roundToInt())
+                            Wedge(item, with(d) { wPx.toDp() }, with(d) { hPx.toDp() }, size.labelSp)
                         }
                     }
                 }
             }
         }
 
-        Hub(hubIcon, hubDescription, onHub, left, size, Modifier.align(if (left) Alignment.BottomStart else Alignment.BottomEnd))
+        Hub(open, name, canGoBack, onHub, left, size, Modifier.align(if (left) Alignment.BottomStart else Alignment.BottomEnd))
     }
 }
 
-/** The round button in the corner: opens the menu, closes it, or goes back a ring. */
+/** The corner button: opens the menu, or folds it away. While open it shows the ring's name. */
 @Composable
-private fun Hub(icon: ImageVector, description: String, onClick: () -> Unit, left: Boolean, size: ArcSize, modifier: Modifier) {
+private fun Hub(open: Boolean, name: String, canGoBack: Boolean, onClick: () -> Unit, left: Boolean, size: ArcSize, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val quarter = remember(left) {
         GenericShape { s, _ ->
@@ -227,100 +258,157 @@ private fun Hub(icon: ImageVector, description: String, onClick: () -> Unit, lef
     }
     val d = LocalDensity.current
     val r = with(d) { size.hub.toPx() }
-    val iconSize = 26.dp
-    val iconPx = with(d) { iconSize.toPx() }
-    // The icon sits halfway out from the corner, on the diagonal.
-    val ix = if (left) r * 0.42f - iconPx / 2f else r - r * 0.42f - iconPx / 2f
-    val iy = r - r * 0.42f - iconPx / 2f
+    // The name sits in the part of the quarter circle away from the corner's edges.
+    val box = size.hub * 0.62f
+    val boxPx = with(d) { box.toPx() }
+    val bx = if (left) r * 0.30f - boxPx * 0.25f else r - r * 0.30f - boxPx * 0.75f
+    val by = r - r * 0.30f - boxPx * 0.75f
     Box(
         modifier
             .size(size.hub)
             .clip(quarter)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = description },
+            .semantics {
+                contentDescription = when {
+                    !open -> "Open menu"
+                    canGoBack -> "Back"
+                    else -> "Close menu"
+                }
+                if (open) stateDescription = name
+            },
     ) {
+        val ink = scheme.onPrimary
         Canvas(Modifier.fillMaxSize()) {
             val cx = if (left) 0f else this.size.width
-            drawArc(
-                scheme.primary,
-                if (left) 270f else 180f,
-                90f,
-                true,
-                Offset(cx - r, 0f),
-                Size(2 * r, 2 * r),
+            drawArc(scheme.primary, if (left) 270f else 180f, 90f, true, Offset(cx - r, 0f), Size(2 * r, 2 * r))
+            if (!open) {
+                // Three dots along a small curve, like the band that opens from here.
+                val rr = r * 0.52f
+                for (k in 0..2) {
+                    val deg = (if (left) 270f + 18f + k * 27f else 270f - 18f - k * 27f) * (PI / 180f).toFloat()
+                    drawCircle(ink, radius = 3.4.dp.toPx(), center = Offset(cx + rr * cos(deg), r + rr * sin(deg)))
+                }
+            }
+        }
+        if (open) {
+            // The corner button steps back out: one ring up, or closed at the top.
+            Icon(
+                ToolIcons.BackArrow,
+                contentDescription = null,
+                tint = ink,
+                modifier = Modifier
+                    .offset { IntOffset(bx.roundToInt(), by.roundToInt()) }
+                    .size(box)
+                    .padding(box * 0.14f),
             )
         }
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = scheme.onPrimary,
-            modifier = Modifier
-                .offset { IntOffset(ix.roundToInt(), iy.roundToInt()) }
-                .size(iconSize),
-        )
     }
 }
 
-/** One choice on the ring: its icon with its name under it. */
+/** One choice on the band. */
 @Composable
 private fun Wedge(item: ArcItem, w: Dp, h: Dp, labelSp: Float) {
     val scheme = MaterialTheme.colorScheme
+    val colors = LocalCanvasColors.current
     val tint = when {
         item.danger -> scheme.error
         item.on -> scheme.primary
-        else -> LocalCanvasColors.current.chromeContent
+        else -> colors.chromeContent
     }
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        Column(
-            Modifier
-                .size(w, h)
-                .clickable(enabled = item.enabled, role = Role.Button) {
-                    if (item.menu != null) expanded = true else item.onClick()
+    Column(
+        Modifier
+            .size(w, h)
+            .semantics(mergeDescendants = true) {
+                contentDescription = item.description
+                selected = item.on
+                role = Role.Button
+                if (item.enabled) onClick { item.onClick(); true } else disabled()
+            }
+            .alpha(if (item.enabled) 1f else 0.35f),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        when {
+            item.swatch != null || item.rainbow -> Swatch(item, minOf(w, h, 26.dp))
+            item.icon == null -> GlyphLabel(item, tint, labelSp)
+            else -> Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(26.dp))
+        }
+    }
+}
+
+/** A color dot on the band; the picked one has a ring around it. */
+@Composable
+private fun Swatch(item: ArcItem, size: Dp, ringed: Boolean = true) {
+    val scheme = MaterialTheme.colorScheme
+    val outline = LocalCanvasColors.current.chromeBorder
+    val dot = (size - 6.dp).coerceAtLeast(12.dp)
+    Box(
+        Modifier
+            .size(size)
+            .then(if (item.on && ringed) Modifier.border(2.dp, scheme.primary, CircleShape) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        val c = item.swatch
+        val fill = when {
+            item.rainbow -> Modifier.background(Brush.sweepGradient(RainbowStops), CircleShape)
+            c == Look.NONE || c == Look.AUTO -> Modifier.background(scheme.surface, CircleShape)
+            c != null -> Modifier.background(Color(c), CircleShape)
+            else -> Modifier
+        }
+        Box(Modifier.size(dot).clip(CircleShape).then(fill).border(1.dp, outline, CircleShape), contentAlignment = Alignment.Center) {
+            when (c) {
+                Look.NONE -> Canvas(Modifier.fillMaxSize()) {
+                    drawLine(scheme.error, Offset(this.size.width * 0.2f, this.size.height * 0.8f), Offset(this.size.width * 0.8f, this.size.height * 0.2f), 2.dp.toPx())
                 }
-                .semantics(mergeDescendants = true) {
-                    contentDescription = item.description
-                    selected = item.on
-                }
-                .alpha(if (item.enabled) 1f else 0.38f),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
-            // Labels may run a little wider than their slice, and shrink a little more when a word
-            // is long, so a whole word always shows.
-            Layout(
-                content = {
-                    BasicText(
-                        item.label,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = tint,
-                            fontSize = labelSp.sp,
-                            textAlign = TextAlign.Center,
-                        ),
-                        maxLines = 1,
-                        softWrap = false,
-                        autoSize = TextAutoSize.StepBased(
-                            minFontSize = (labelSp - 3f).sp,
-                            maxFontSize = labelSp.sp,
-                            stepSize = 0.5.sp,
-                        ),
-                        modifier = Modifier.clearAndSetSemantics { },
-                    )
-                },
-                modifier = Modifier.padding(top = 3.dp),
-            ) { measurables, constraints ->
-                val room = (constraints.maxWidth * 1.3f).roundToInt()
-                val p = measurables.first().measure(Constraints(maxWidth = room))
-                val width = constraints.maxWidth.coerceAtMost(p.width).coerceAtLeast(0)
-                layout(width, p.height) { p.place((width - p.width) / 2, 0) }
+                Look.AUTO -> BasicText("A", style = TextStyle(color = scheme.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Bold))
+                else -> Unit
             }
         }
-        val menu = item.menu
-        if (menu != null) {
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                menu { expanded = false }
-            }
-        }
+    }
+}
+
+private val RainbowStops = listOf(
+    Color(0xFFFF3B30), Color(0xFFFFCC00), Color(0xFF34C759), Color(0xFF00C7BE),
+    Color(0xFF007AFF), Color(0xFFAF52DE), Color(0xFFFF3B30),
+)
+
+/** A choice shown as its own word, like a font name, B, or 45°. */
+@Composable
+private fun GlyphLabel(item: ArcItem, tint: Color, labelSp: Float) {
+    val base = item.glyph ?: TextStyle(fontWeight = FontWeight.Medium)
+    val big = if (item.glyph != null) (labelSp + 4f) else (labelSp + 1f)
+    BasicText(
+        item.label,
+        style = base.copy(color = tint, textAlign = TextAlign.Center),
+        maxLines = if (' ' in item.label) 2 else 1,
+        softWrap = ' ' in item.label,
+        autoSize = TextAutoSize.StepBased(minFontSize = (labelSp - 4f).sp, maxFontSize = big.sp, stepSize = 0.5.sp),
+        modifier = Modifier
+            .padding(horizontal = 1.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clearAndSetSemantics { },
+    )
+}
+
+/** A label under an icon. It may run a little wider than its slice, and shrinks to fit a whole word. */
+@Composable
+private fun FitLabel(text: String, tint: Color, labelSp: Float, modifier: Modifier = Modifier) {
+    Layout(
+        content = {
+            BasicText(
+                text,
+                style = MaterialTheme.typography.labelSmall.copy(color = tint, fontSize = labelSp.sp, textAlign = TextAlign.Center),
+                maxLines = 1,
+                softWrap = false,
+                autoSize = TextAutoSize.StepBased(minFontSize = (labelSp - 4f).sp, maxFontSize = labelSp.sp, stepSize = 0.5.sp),
+                modifier = Modifier.clearAndSetSemantics { },
+            )
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val room = (constraints.maxWidth * 1.5f).roundToInt()
+        val p = measurables.first().measure(Constraints(maxWidth = room))
+        val width = constraints.maxWidth.coerceAtMost(p.width).coerceAtLeast(0)
+        layout(width, p.height) { p.place((width - p.width) / 2, 0) }
     }
 }
