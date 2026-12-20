@@ -807,7 +807,7 @@ private fun DrillRowView(prop: DrillProp) {
 }
 
 @Composable
-private fun Dot(c: Long?, rainbow: Boolean, on: Boolean, size: Dp, modifier: Modifier = Modifier, square: Boolean = false) {
+internal fun Dot(c: Long?, rainbow: Boolean, on: Boolean, size: Dp, modifier: Modifier = Modifier, square: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     val outline = LocalCanvasColors.current.chromeBorder
     val shape = if (square) RoundedCornerShape(8.dp) else CircleShape

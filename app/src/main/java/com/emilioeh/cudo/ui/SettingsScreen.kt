@@ -1,0 +1,151 @@
+package com.emilioeh.cudo.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.emilioeh.cudo.data.AppSettings
+import com.emilioeh.cudo.data.JpgQuality
+import com.emilioeh.cudo.data.NewColors
+import com.emilioeh.cudo.data.PhotoSharpness
+import com.emilioeh.cudo.model.Palette
+
+/** The settings the whole app shares. The app provides one; screens shown alone make their own. */
+val LocalSettings = compositionLocalOf<AppSettings?> { null }
+
+/** The app's settings, from the app or read straight from the phone. */
+@Composable
+fun appSettings(): AppSettings {
+    val context = LocalContext.current
+    return LocalSettings.current ?: remember(context) { AppSettings.from(context) }
+}
+
+/** Settings: the colors new items start in, and photo sharpness on the board and in JPG exports. */
+@Composable
+fun SettingsScreen(settings: AppSettings, onClose: () -> Unit) {
+    BackHandler(onBack = onClose)
+    val scheme = MaterialTheme.colorScheme
+    Surface(color = scheme.surface, modifier = Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose) { Icon(ToolIcons.BackArrow, contentDescription = "Close settings") }
+                Text("Settings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            }
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Heading("Colors for new items")
+                Text(
+                    "A new note takes the color you last gave a note on that board, and this color when the board has none.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                )
+                val c = settings.newColors
+                ColorChoice("Sticky notes", c.note) { settings.newColors = c.copy(note = it) }
+                ColorChoice("Shapes", c.shape) { settings.newColors = c.copy(shape = it) }
+                ColorChoice("Text", c.text) { settings.newColors = c.copy(text = it) }
+                ColorChoice("Lines and arrows", c.line) { settings.newColors = c.copy(line = it) }
+                ColorChoice("Pencil", c.pen) { settings.newColors = c.copy(pen = it) }
+
+                HorizontalDivider(Modifier.padding(vertical = 6.dp), color = scheme.outlineVariant)
+                Heading("Photos")
+                Choice(
+                    "Photos on the board",
+                    "Sharp keeps new photos with twice the detail when you zoom in, and uses more space. The photo as taken is always kept for exports.",
+                    PhotoSharpness.entries.map { it.label },
+                    settings.photoSharpness.ordinal,
+                ) { settings.photoSharpness = PhotoSharpness.entries[it] }
+                Choice(
+                    "JPG exports",
+                    "Smaller files, or more detail. PNG and PDF exports always keep full detail.",
+                    JpgQuality.entries.map { it.label },
+                    settings.jpgQuality.ordinal,
+                ) { settings.jpgQuality = JpgQuality.entries[it] }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Heading(text: String) {
+    Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+}
+
+/** A row of the one-tap colors; the one in use is ringed. */
+@Composable
+private fun ColorChoice(name: String, current: Long, onPick: (Long) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(name, style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Palette.argb.forEachIndexed { i, argb ->
+                val on = argb == current
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button) { onPick(argb) }
+                        .semantics {
+                            contentDescription = "${Palette.names[i]} $name"
+                            selected = on
+                        },
+                    contentAlignment = Alignment.Center,
+                ) { Dot(argb, false, on, 40.dp) }
+            }
+        }
+    }
+}
+
+/** A choice of a few named options, side by side. */
+@Composable
+private fun Choice(name: String, help: String, options: List<String>, picked: Int, onPick: (Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(name, style = MaterialTheme.typography.labelLarge)
+        SingleChoiceSegmentedButtonRow(Modifier.widthIn(max = 420.dp).fillMaxWidth()) {
+            options.forEachIndexed { i, label ->
+                SegmentedButton(
+                    selected = i == picked,
+                    onClick = { onPick(i) },
+                    shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                    modifier = Modifier.semantics { contentDescription = "$name: $label" },
+                ) { Text(label) }
+            }
+        }
+        Text(help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}

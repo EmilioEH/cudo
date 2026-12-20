@@ -706,4 +706,25 @@ class BoardEditorTest {
         e.dragEnd()
         assertTrue(e.items.single().contains(50f, 100f))
     }
+
+    @Test fun newItemsStartInTheColorsFromSettings() {
+        val e = editor()
+        e.newColors = com.emilioeh.cudo.data.NewColors(
+            note = Palette.argb[Palette.BLUE],
+            shape = Palette.argb[Palette.PURPLE],
+            text = Palette.argb[Palette.RED],
+            line = Palette.argb[Palette.BLUE],
+            pen = Palette.argb[Palette.RED],
+        )
+        val note = e.placeInView(ItemKind.Sticky)
+        e.finishEditing()
+        assertEquals(Palette.argb[Palette.BLUE], note.fillColor)
+        assertEquals(Palette.argb[Palette.PURPLE], e.place(ItemKind.Box, 500f, 500f).mainColor)
+        assertEquals(Palette.argb[Palette.BLUE], e.place(ItemKind.Line, 900f, 900f).strokeColor)
+        val text = e.place(ItemKind.Text, -500f, -500f)
+        assertEquals(Palette.argb[Palette.RED], text.inkColor)
+        e.finishEditing()
+        e.startDrawing()
+        assertEquals(Palette.argb[Palette.RED], e.pen.strokeColor)
+    }
 }
