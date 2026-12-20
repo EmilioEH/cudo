@@ -621,12 +621,15 @@ object ToolIcons {
     }
     val Eyedropper = icon("Eyedropper") {
         line {
-            moveTo(14.5f, 6.5f); lineTo(17.5f, 9.5f)
-            moveTo(16f, 8f); lineTo(6.5f, 17.5f); lineTo(4.5f, 19.5f)
-            moveTo(13f, 5f); lineTo(19f, 11f)
-            moveTo(15.5f, 7.5f); lineTo(17.8f, 5.2f)
-            arcTo(1.8f, 1.8f, 0f, isMoreThanHalf = false, isPositiveArc = true, x1 = 20.3f, y1 = 7.7f)
-            lineTo(18f, 10f)
+            // The bulb.
+            moveTo(15f, 6.5f)
+            arcTo(2.6f, 2.6f, 0f, isMoreThanHalf = true, isPositiveArc = true, x1 = 20.2f, y1 = 6.5f)
+            arcTo(2.6f, 2.6f, 0f, isMoreThanHalf = true, isPositiveArc = true, x1 = 15f, y1 = 6.5f)
+            // The collar.
+            moveTo(12.5f, 6.5f); lineTo(17.5f, 11.5f)
+            // The glass tube, down to its tip.
+            moveTo(14f, 8f); lineTo(5.5f, 16.5f); lineTo(5f, 19f); lineTo(7.5f, 18.5f); lineTo(16f, 10f)
+            moveTo(5f, 19f); lineTo(3.5f, 20.5f)
         }
     }
     val ChevronDown = icon("ChevronDown") {

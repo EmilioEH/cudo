@@ -651,7 +651,7 @@ private fun ColorRowView(editor: BoardEditor, prop: ColorProp, openScreen: Boole
             properties = PopupProperties(focusable = !picking, dismissOnClickOutside = !picking, dismissOnBackPress = !picking),
         ) {
           Surface(shape = RoundedCornerShape(16.dp), color = scheme.surfaceContainer, shadowElevation = 8.dp) {
-           Column(Modifier.padding(6.dp)) {
+           Column(Modifier.padding(6.dp).width(PANEL_TAP * (if (openScreen) 4 else 2))) {
             if (prop.apply != null) {
                 val apply = prop.apply
                 Row(verticalAlignment = Alignment.CenterVertically) {
