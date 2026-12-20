@@ -638,7 +638,7 @@ private fun ColorRowView(prop: ColorProp, openScreen: Boolean) {
             Icon(ToolIcons.ChevronDown, contentDescription = null, modifier = Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
         }
         if (open) Popup(
-            popupPositionProvider = BesidePanel(with(LocalDensity.current) { 8.dp.roundToPx() }),
+            popupPositionProvider = BesidePanel(with(LocalDensity.current) { 4.dp.roundToPx() }),
             onDismissRequest = { open = false },
             properties = PopupProperties(focusable = true),
         ) {
@@ -647,8 +647,7 @@ private fun ColorRowView(prop: ColorProp, openScreen: Boolean) {
                 for (choice in prop.choices) {
                     Box(
                         Modifier
-                            .size(52.dp)
-                            .padding(2.dp)
+                            .size(PANEL_TAP)
                             .clip(CircleShape)
                             .clickable(role = Role.Button) {
                                 open = false
@@ -676,8 +675,12 @@ private fun ColorRowView(prop: ColorProp, openScreen: Boolean) {
 /** Puts a pop-up to the left of the row that opened it, level with the row, kept on the screen. */
 private class BesidePanel(private val gap: Int) : PopupPositionProvider {
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
-        val x = (anchorBounds.left - gap * 2 - popupContentSize.width).coerceAtLeast(gap)
-        val y = anchorBounds.top.coerceAtMost(windowSize.height - popupContentSize.height - gap).coerceAtLeast(gap)
+        val x = (anchorBounds.left - gap - popupContentSize.width).coerceAtLeast(gap)
+        // Level with the row: from its top down, or, near the bottom, from its bottom up.
+        val down = anchorBounds.top
+        val up = anchorBounds.bottom - popupContentSize.height
+        val y = (if (down + popupContentSize.height <= windowSize.height - gap) down else up)
+            .coerceIn(gap, max(gap, windowSize.height - popupContentSize.height - gap))
         return IntOffset(x, y)
     }
 }
