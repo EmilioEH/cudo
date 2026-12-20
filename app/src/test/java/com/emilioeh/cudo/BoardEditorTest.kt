@@ -622,11 +622,11 @@ class BoardEditorTest {
         val s = e.placeInView(ItemKind.Sticky)
         e.finishEditing()
         e.select(s.id)
-        e.setStickyWide(true)
+        e.makeNotesWide(true)
         val wide = e.items.single()
         assertTrue(wide.isWideNote)
         assertEquals(s.w * s.h, wide.w * wide.h, 1f)
-        e.setStickyWide(false)
+        e.makeNotesWide(false)
         assertFalse(e.items.single().isWideNote)
     }
 

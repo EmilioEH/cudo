@@ -908,8 +908,8 @@ fun panelHeader(editor: BoardEditor): PanelHeader {
         item.locked -> emptyList()
         item.kind == ItemKind.Box -> Shape.picks.map { s -> ArcItem(s.label, shapeIcon(s), s.label, on = item.shape == s) { editor.setShape(s) } }
         item.kind == ItemKind.Sticky -> listOf(
-            ArcItem("Square", ToolIcons.Sticky, "Square", on = !item.isWideNote) { editor.setStickyWide(false) },
-            ArcItem("Wide", ToolIcons.StickyWide, "Wide", on = item.isWideNote) { editor.setStickyWide(true) },
+            ArcItem("Square", ToolIcons.Sticky, "Square", on = !item.isWideNote) { editor.makeNotesWide(false) },
+            ArcItem("Wide", ToolIcons.StickyWide, "Wide", on = item.isWideNote) { editor.makeNotesWide(true) },
         )
         else -> emptyList()
     }

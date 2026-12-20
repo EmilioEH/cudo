@@ -1615,7 +1615,7 @@ class BoardEditor(
     }
 
     /** Makes the picked notes square or wide, keeping about the same size. */
-    fun setStickyWide(wide: Boolean) {
+    fun makeNotesWide(wide: Boolean) {
         stickyWide = wide
         restyle {
             if (it.kind != ItemKind.Sticky || it.isWideNote == wide) {
