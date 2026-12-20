@@ -644,7 +644,8 @@ private fun ColorRowView(editor: BoardEditor, prop: ColorProp, openScreen: Boole
             Icon(ToolIcons.ChevronDown, contentDescription = null, modifier = Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
         }
         val picking = open && prop.apply != null && editor.colorPick != null
-        if (open) Popup(
+        // While a finger drags the eyedropper, the pop-up steps away so the magnifier is fully clear.
+        if (open && !(picking && editor.loupe != null)) Popup(
             popupPositionProvider = BesidePanel(with(LocalDensity.current) { 4.dp.roundToPx() }),
             onDismissRequest = { if (editor.colorPick == null) open = false },
             // While the eyedropper is out, touches go through to the board and the pop-up stays.
@@ -705,7 +706,8 @@ private fun ColorRowView(editor: BoardEditor, prop: ColorProp, openScreen: Boole
             }
             // While the eyedropper is out, the pop-up shrinks to its button, so it covers little of the board.
             if (!picking) FlowRow(maxItemsInEachRow = if (openScreen) 4 else 2) {
-                for (choice in prop.choices) {
+                // A color already in the recent row isn't shown again in the grid.
+                for (choice in prop.choices.filter { !(it.label == "Yours" && it.swatch in editor.recentColors) }) {
                     Box(
                         Modifier
                             .size(PANEL_TAP)
