@@ -87,6 +87,10 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
 
+    // Remove background: Google's on-device subject finder, through Play services.
+    implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
+    implementation("com.google.android.gms:play-services-base:18.5.0")
+
     testImplementation("junit:junit:4.13.2")
 
     // Screenshot and flow tests (debug only): draw the screens on the build server

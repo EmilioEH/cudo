@@ -1338,6 +1338,41 @@ class BoardEditor(
         return made
     }
 
+    // ---- cutouts
+
+    /**
+     * Puts a photo with its background taken away beside the photo it came from, at the same
+     * scale and angle, and picks it; the original stays as it was. [trim] is where the cutout
+     * sat in the photo's shown part: left, top, right and bottom as shares. With no [from], the
+     * cutout goes in the middle of the view like any new photo.
+     */
+    fun addCutOut(from: Item?, photo: NewPhoto, trim: FloatArray): Item? {
+        if (photo.width <= 0 || photo.height <= 0) return null
+        if (from == null) return addPhotos(listOf(photo)).lastOrNull()
+        if (editingId != null) finishEditing()
+        val w = max(Defaults.MIN_ITEM, from.w * (trim[2] - trim[0]))
+        val h = max(Defaults.MIN_ITEM, from.h * (trim[3] - trim[1]))
+        val b = from.bounds()
+        val made = Item(
+            id = newId(),
+            kind = ItemKind.Photo,
+            x = b[2] + Defaults.PHOTO_GAP + w / 2,
+            y = from.y,
+            w = w,
+            h = h,
+            rotation = from.rotation,
+            color = Palette.defaultFor(ItemKind.Photo),
+            src = photo.src,
+            group = "",
+        )
+        change { list ->
+            val at = list.indexOfFirst { it.id == from.id }
+            if (at < 0) list + made else list.toMutableList().apply { add(at + 1, made) }
+        }
+        pick(made.id)
+        return made
+    }
+
     // ---- collages
 
     /** Asks the screen to pick photos from the phone for a collage. */
