@@ -652,84 +652,52 @@ private fun ColorRowView(editor: BoardEditor, prop: ColorProp, openScreen: Boole
             properties = PopupProperties(focusable = !picking, dismissOnClickOutside = !picking, dismissOnBackPress = !picking),
         ) {
           Surface(shape = RoundedCornerShape(16.dp), color = scheme.surfaceContainer, shadowElevation = 8.dp) {
-           Column(Modifier.padding(6.dp).width(PANEL_TAP * (if (openScreen) 4 else 2))) {
-            if (prop.apply != null) {
+           // One grid: the colors, then the ones picked from the board, then more colors and the eyedropper.
+           val cols = if (openScreen) 4 else 2
+           FlowRow(maxItemsInEachRow = cols, modifier = Modifier.padding(6.dp).width(if (picking) PANEL_TAP else PANEL_TAP * cols)) {
                 val apply = prop.apply
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier
-                            .size(PANEL_TAP)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (picking) scheme.secondaryContainer else Color.Transparent)
-                            .clickable(role = Role.Button) {
-                                if (editor.colorPick != null) editor.cancelColorPick() else editor.startColorPick(apply)
-                            }
-                            .semantics {
-                                contentDescription = if (picking) "Stop picking a color" else "Pick a color from the board"
-                                selected = picking
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(ToolIcons.Eyedropper, contentDescription = null, modifier = Modifier.size(22.dp), tint = if (picking) scheme.onSecondaryContainer else scheme.onSurface)
-                    }
-                    if (openScreen) {
-                        Text(
-                            if (picking) "Drag on the board" else "Pick from board",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = scheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 4.dp, end = 8.dp),
-                        )
-                    }
+                val recent = if (apply != null) editor.recentColors else emptyList()
+                fun pick(onClick: () -> Unit) {
+                    open = false
+                    onClick()
                 }
-                val recent = editor.recentColors
-                if (!picking && recent.isNotEmpty()) {
-                    FlowRow(maxItemsInEachRow = if (openScreen) 4 else 2) {
-                        for (c in recent.take(if (openScreen) 4 else 2)) {
-                            Box(
-                                Modifier
-                                    .size(PANEL_TAP)
-                                    .clip(CircleShape)
-                                    .clickable(role = Role.Button) {
-                                        open = false
-                                        editor.restyle { apply(it, c) }
-                                    }
-                                    .semantics {
-                                        contentDescription = "Recent color"
-                                        selected = c == prop.current
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) { Dot(c, false, c == prop.current, 38.dp) }
-                        }
-                    }
-                }
-                if (!picking) HorizontalDivider(Modifier.padding(vertical = 4.dp), color = scheme.outlineVariant)
-            }
-            // While the eyedropper is out, the pop-up shrinks to its button, so it covers little of the board.
-            if (!picking) FlowRow(maxItemsInEachRow = if (openScreen) 4 else 2) {
-                // A color already in the recent row isn't shown again in the grid.
-                for (choice in prop.choices.filter { !(it.label == "Yours" && it.swatch in editor.recentColors) }) {
+                @Composable
+                fun Cell(description: String, on: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
                     Box(
                         Modifier
                             .size(PANEL_TAP)
                             .clip(CircleShape)
-                            .clickable(role = Role.Button) {
-                                open = false
-                                choice.onClick()
-                            }
+                            .background(if (on && description.startsWith("Stop")) scheme.secondaryContainer else Color.Transparent)
+                            .clickable(role = Role.Button, onClick = onClick)
                             .semantics {
-                                contentDescription = choice.description
-                                selected = choice.on
+                                contentDescription = description
+                                selected = on
                             },
                         contentAlignment = Alignment.Center,
-                    ) {
-                        if (choice.swatch != null || choice.rainbow) {
-                            Dot(choice.swatch, choice.rainbow, choice.on, 38.dp)
-                        } else if (choice.icon != null) {
-                            Icon(choice.icon, contentDescription = null)
+                    ) { content() }
+                }
+                if (!picking) {
+                    for (choice in prop.choices.filter { !it.rainbow && !(it.label == "Yours" && it.swatch in recent) }) {
+                        Cell(choice.description, choice.on, { pick(choice.onClick) }) {
+                            if (choice.swatch != null) Dot(choice.swatch, false, choice.on, 38.dp) else if (choice.icon != null) Icon(choice.icon, contentDescription = null)
                         }
                     }
+                    if (apply != null) {
+                        for (c in recent.take(6)) {
+                            Cell("Recent color", c == prop.current, { pick { editor.restyle { apply(it, c) } } }) { Dot(c, false, c == prop.current, 38.dp) }
+                        }
+                    }
+                    for (choice in prop.choices.filter { it.rainbow }) {
+                        Cell(choice.description, choice.on, { pick(choice.onClick) }) { Dot(null, true, false, 38.dp) }
+                    }
                 }
-            }
+                if (apply != null) {
+                    Cell(if (picking) "Stop picking a color" else "Pick a color from the board", picking, {
+                        if (editor.colorPick != null) editor.cancelColorPick() else editor.startColorPick(apply)
+                    }) {
+                        Icon(ToolIcons.Eyedropper, contentDescription = null, modifier = Modifier.size(22.dp), tint = if (picking) scheme.onSecondaryContainer else scheme.onSurface)
+                    }
+                }
            }
           }
         }
