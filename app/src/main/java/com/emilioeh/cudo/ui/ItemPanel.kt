@@ -889,6 +889,9 @@ private fun <T> List<Item>.same(of: (Item) -> T): T? {
 fun panelHeader(editor: BoardEditor): PanelHeader {
     val item = editor.selected
     val picked = editor.picked
+    if (picked.isEmpty() && editor.drawing) {
+        return PanelHeader(if (editor.erasing) ToolIcons.Eraser else ToolIcons.Draw, if (editor.erasing) "Eraser" else "Pencil", emptyList(), emptyList())
+    }
     if (item == null) {
         val actions = buildList {
             if (editor.canUngroup) {
@@ -904,6 +907,10 @@ fun panelHeader(editor: BoardEditor): PanelHeader {
     val kinds = when {
         item.locked -> emptyList()
         item.kind == ItemKind.Box -> Shape.picks.map { s -> ArcItem(s.label, shapeIcon(s), s.label, on = item.shape == s) { editor.setShape(s) } }
+        item.kind == ItemKind.Sticky -> listOf(
+            ArcItem("Square", ToolIcons.Sticky, "Square", on = !item.isWideNote) { editor.makeNotesWide(false) },
+            ArcItem("Wide", ToolIcons.StickyWide, "Wide", on = item.isWideNote) { editor.makeNotesWide(true) },
+        )
         else -> emptyList()
     }
     return PanelHeader(layerIcon(item), pickedTitle(editor) ?: kindName(item), kinds, emptyList())
@@ -938,7 +945,12 @@ fun propSections(editor: BoardEditor, hooks: PanelHooks, compact: Boolean = fals
             "Appearance" -> number?.let { "Corners ${n(it)}" } ?: "Mixed"
             "Fill", "Color" -> colorName(color) ?: "None"
             "Border" -> if (color == null) "None" else listOfNotNull(number?.let { n(it) }, dash).joinToString(", ").ifEmpty { "Mixed" }
-            "Line" -> listOfNotNull(number?.let { n(it) }, dash).joinToString(", ").ifEmpty { "Mixed" }
+            "Line" -> if (picked.isEmpty() && editor.drawing) {
+                n(editor.pen.borderWidth)
+            } else {
+                listOfNotNull(number?.let { n(it) }, dash).joinToString(", ").ifEmpty { "Mixed" }
+            }
+            "Tool" -> if (editor.erasing) "Eraser" else "Pencil"
             "Typography" -> {
                 val font = s.rows.filterIsInstance<DrillRow>().firstOrNull()?.drill?.text
                 // On the narrow cover screen the size alone fits beside the pencil.
@@ -957,7 +969,10 @@ private fun buildSections(editor: BoardEditor, hooks: PanelHooks): List<PropSect
     val picked = editor.picked
     val sh = hooks.style
     val sections = mutableListOf<PropSection>()
-    if (picked.isEmpty()) return sections
+    if (picked.isEmpty()) {
+        if (editor.drawing) sections += penSections(editor, sh)
+        return sections
+    }
 
     if (item != null && item.locked) {
         sections += PropSection("Locked", listOf(ButtonRow(ArcItem("Unlock", ToolIcons.Unlock, "Unlock") { editor.toggleLock() })))
@@ -1088,7 +1103,7 @@ private fun buildSections(editor: BoardEditor, hooks: PanelHooks): List<PropSect
             ),
         )
         else -> sections += PropSection(
-            if (kind == ItemKind.Line) "Color" else "Fill",
+            if (kind == ItemKind.Line || kind == ItemKind.Draw) "Color" else "Fill",
             listOf(ColorRow(ColorProp("Color", all.same { it.mainColor }, colorItems(editor, sh, "Color", ref.mainColor, none = false) { it, c -> it.withMainColor(c) }, apply = { it, c -> it.withMainColor(c) }))),
         )
     }
@@ -1101,7 +1116,15 @@ private fun buildSections(editor: BoardEditor, hooks: PanelHooks): List<PropSect
             PresetRow(presets(name, thickness, listOf("1" to 1f, "2" to 2f, "4" to 4f)) { v -> editor.restyle { it.copy(strokeWidth = v) } }),
         )
     }
-    if (kind == ItemKind.Line) {
+    if (kind == ItemKind.Draw) {
+        sections += PropSection(
+            "Line",
+            listOf(
+                NumberRow(NumberProp(null, ToolIcons.Line, "Thickness", thickness, low = 1f, high = Defaults.MAX_BORDER, step = 1f) { it, v -> it.copy(strokeWidth = max(1f, v)) }),
+                PresetRow(presets("Thickness", thickness, PEN_SIZES) { v -> editor.restyle { it.copy(strokeWidth = v) } }),
+            ),
+        )
+    } else if (kind == ItemKind.Line) {
         val start = all.same { it.startHead }
         val end = all.same { it.endHead }
         val route = all.same { it.route }
@@ -1247,4 +1270,39 @@ private fun buildSections(editor: BoardEditor, hooks: PanelHooks): List<PropSect
         }
     }
     return sections
+}
+
+/** The pencil's three thicknesses. */
+private val PEN_SIZES = listOf("2" to 2f, "4" to 4f, "8" to 8f)
+
+/**
+ * The panel while the pencil is out and nothing is picked: pencil or eraser, the stroke color
+ * (with the eyedropper, as everywhere), and three thicknesses.
+ */
+private fun penSections(editor: BoardEditor, sh: StyleHooks): List<PropSection> {
+    val pen = editor.pen
+    val width = pen.borderWidth.roundToInt().toFloat()
+    return listOf(
+        PropSection(
+            "Tool",
+            listOf(
+                StripRow(
+                    listOf(
+                        listOf(
+                            ArcItem("Pencil", ToolIcons.Draw, "Pencil", on = !editor.erasing) { editor.erasing = false },
+                            ArcItem("Eraser", ToolIcons.Eraser, "Eraser", on = editor.erasing) { editor.erasing = true },
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        PropSection(
+            "Color",
+            listOf(ColorRow(ColorProp("Color", pen.strokeColor, colorItems(editor, sh, "Color", pen.strokeColor, none = false) { it, c -> it.withMainColor(c) }, apply = { it, c -> it.withMainColor(c) }))),
+        ),
+        PropSection(
+            "Line",
+            listOf(PresetRow(presets("Thickness", width, PEN_SIZES) { v -> editor.restyle { it.copy(strokeWidth = v) } })),
+        ),
+    )
 }

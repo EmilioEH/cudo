@@ -125,6 +125,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.emilioeh.cudo.edit.Align
 import com.emilioeh.cudo.edit.BoardEditor
 import com.emilioeh.cudo.data.Stitcher
+import com.emilioeh.cudo.data.CutOut
 import com.emilioeh.cudo.data.Collager
 import com.emilioeh.cudo.model.Collage
 import com.emilioeh.cudo.model.CollageCell
@@ -251,6 +252,39 @@ fun BoardScreen(
                     1 -> tell(if (uris.size == 1) "That photo couldn't be added." else "One photo couldn't be added.")
                     else -> tell("$failed photos couldn't be added.")
                 }
+            }
+        }
+    }
+
+    // Remove background: the cutout comes in as a new photo, beside the photo it came from.
+    var cuttingOut by remember { mutableStateOf(false) }
+    fun cutOut(from: Item?, src: String, crop: com.emilioeh.cudo.model.Crop) {
+        val dir = photosDir
+        if (dir == null) {
+            tell("Backgrounds can't be removed here.")
+            return
+        }
+        if (cuttingOut) return
+        cuttingOut = true
+        scope.launch {
+            val result = CutOut.cut(context, dir, src, crop)
+            cuttingOut = false
+            when (result) {
+                is CutOut.Result.Done -> editor.addCutOut(from, result.photo, result.trim)
+                CutOut.Result.NoSubject -> tell("No person, pet or object stood out in that photo, so nothing was cut out.")
+                CutOut.Result.NotReady -> tell("The background remover couldn't download. Check your connection and try again.")
+                CutOut.Result.Failed -> tell("The background couldn't be removed from that photo.")
+            }
+        }
+    }
+    val cutOutPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val dir = photosDir
+        if (dir != null && uri != null) {
+            importing = 1
+            scope.launch {
+                val added = withContext(Dispatchers.IO) { importer.import(uri, dir) }
+                importing = 0
+                if (added == null) tell("That photo couldn't be added.") else cutOut(null, added.src, com.emilioeh.cudo.model.Crop.FULL)
             }
         }
     }
@@ -467,7 +501,16 @@ fun BoardScreen(
             arc.openAt(Ring.Item)
         } else {
             if (arc.open && arc.ring == Ring.Item) arc.close()
-            if (wide != WidePanel.Icons) rightOpen = false
+            if (wide != WidePanel.Icons && !editor.drawing) rightOpen = false
+        }
+    }
+    // The pencil's color, thickness and eraser show in the right panel while it's out.
+    LaunchedEffect(editor.drawing) {
+        if (editor.drawing) {
+            closeWide()
+            rightOpen = true
+        } else if (editor.selectedIds.isEmpty() && wide == null) {
+            rightOpen = false
         }
     }
     BackHandler(enabled = layersOpen) { layersOpen = false }
@@ -489,7 +532,9 @@ fun BoardScreen(
         }
         val hooks = ArcHooks(
             addPhotos = addPhotos,
-            cutOut = { tell("Removing backgrounds comes with the test build.") },
+            cutOut = {
+                if (photosDir == null) tell("Photos can't be added here.") else cutOutPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
             icons = {
                 wide = WidePanel.Icons
                 rightOpen = true
@@ -503,13 +548,16 @@ fun BoardScreen(
                 stickyFont = { painter.stickyFont(it) },
             ),
             nameFrame = { namingFrame = editor.selectedId },
-            cutOut = { tell("Removing backgrounds comes with the test build.") },
+            cutOut = { item -> cutOut(item, item.src, item.crop) },
         )
         // The corner button steps back out: one ring up, or closed at the top. Opening it while
         // drawing stops drawing.
         val onHub: () -> Unit = {
             if (arc.open) {
                 arc.back()
+            } else if (editor.drawing) {
+                // The corner is back: with the pencil out, it puts the pencil away and nothing more.
+                editor.stopDrawing()
             } else {
                 if (editor.placing != null) editor.back()
                 if (hasPick) {
@@ -653,13 +701,13 @@ fun BoardScreen(
                     onDelete = onDelete,
                     modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
                 )
-                PlaceHint(editor, Modifier.align(Alignment.TopCenter).padding(top = topRoom))
+                PlaceHint(editor, Modifier.align(Alignment.TopCenter).padding(top = topRoom, end = rightWidth))
                 if (exportRequest != null) {
                     Chrome(Modifier.align(Alignment.TopCenter).padding(top = topRoom)) {
                         Text("Exporting…", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
                     }
                 }
-                TopNotes(editor, importing, Modifier.align(Alignment.TopCenter).padding(top = topRoom))
+                TopNotes(editor, importing, cuttingOut, Modifier.align(Alignment.TopCenter).padding(top = topRoom, end = rightWidth))
                 if (chromeShown && !keyboardUp) {
                     // The mini map sits in the bottom corner away from the menu.
                     MiniMap(
@@ -696,6 +744,7 @@ fun BoardScreen(
                     left = arcLeft,
                     size = arcSize,
                     canGoBack = arc.depth > 1,
+                    closedBack = if (editor.drawing) "Put the pencil away" else null,
                     modifier = Modifier.align(if (arcLeft) Alignment.BottomStart else Alignment.BottomEnd),
                 )
             }
@@ -738,7 +787,7 @@ fun BoardScreen(
                     )
                 }
                 // Style, Arrange and Align, from a handle on the right edge.
-                if (hasPick || rightOpen) {
+                if (hasPick || rightOpen || editor.drawing) {
                     Row(
                         Modifier.align(Alignment.TopEnd).fillMaxHeight().padding(bottom = if (arcLeft) 0.dp else clearArc),
                         verticalAlignment = Alignment.CenterVertically,
@@ -955,8 +1004,9 @@ private fun EmptyHint(modifier: Modifier = Modifier) {
 
 /** Short notes at the top of the board: photos being added, or how cropping works. */
 @Composable
-private fun TopNotes(editor: BoardEditor, importing: Int, modifier: Modifier = Modifier) {
+private fun TopNotes(editor: BoardEditor, importing: Int, cuttingOut: Boolean, modifier: Modifier = Modifier) {
     val text = when {
+        cuttingOut -> "Removing the background…"
         importing > 0 -> if (importing == 1) "Adding your photo…" else "Adding $importing photos…"
         editor.croppingId != null -> "Drag a corner or edge to crop. Drag inside to move it."
         editor.addMode -> "Tap items to add or remove them"
@@ -1012,6 +1062,7 @@ private fun PlaceHint(editor: BoardEditor, modifier: Modifier = Modifier) {
         } else {
             "Drag from one item to another to connect them with a line"
         }
+        ItemKind.Draw -> if (editor.erasing) "Rub over strokes to erase them" else "Draw with one finger. Two fingers move the board."
         else -> return
     }
     Chrome(modifier.padding(horizontal = 16.dp)) {

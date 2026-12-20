@@ -378,9 +378,38 @@ class ItemPainter(private var measurer: TextMeasurer) : TextHeight {
         if (item.startHead && item.w > 0f) arrow(startTip, startDir)
     }
 
+    /** A pencil stroke: a smooth path through its points, with round ends; one point is a dot. */
+    private fun DrawScope.drawStroke(item: Item) {
+        val c = item.strokeColor
+        if (c == Look.NONE) return
+        val color = ink(c)
+        val pts = item.strokePoints()
+        val bw = item.borderWidth
+        if (pts.isEmpty()) return
+        if (pts.size == 1) {
+            drawCircle(color, bw / 2f, Offset(pts[0].first, pts[0].second))
+            return
+        }
+        val path = Path().apply {
+            moveTo(pts[0].first, pts[0].second)
+            // Curves through the middles between points, with each point as the bend, smooth out the finger's steps.
+            for (i in 1 until pts.size - 1) {
+                val (ax, ay) = pts[i]
+                val (bx, by) = pts[i + 1]
+                quadraticTo(ax, ay, (ax + bx) / 2f, (ay + by) / 2f)
+            }
+            lineTo(pts.last().first, pts.last().second)
+        }
+        drawPath(path, color, style = Stroke(bw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+
     fun DrawScope.drawItem(item: Item, showText: Boolean = true, alpha: Float = 1f, border: Boolean = true) {
         if (item.isLine) {
             drawLineItem(item)
+            return
+        }
+        if (item.isDraw) {
+            drawStroke(item)
             return
         }
         val left = item.x - item.w / 2
@@ -408,7 +437,7 @@ class ItemPainter(private var measurer: TextMeasurer) : TextHeight {
                 ItemKind.Box -> fillAndBorder(item, left, top)
                 ItemKind.Photo -> drawPhoto(item, left, top, alpha, border)
                 ItemKind.Frame -> drawFrame(item, left, top)
-                ItemKind.Line -> Unit
+                ItemKind.Line, ItemKind.Draw -> Unit
                 ItemKind.Icon -> drawIcon(item, left, top)
                 ItemKind.Text -> {
                     fillAndBorder(item, left, top)

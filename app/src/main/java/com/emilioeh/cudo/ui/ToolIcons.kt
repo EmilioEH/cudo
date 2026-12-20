@@ -479,6 +479,35 @@ object ToolIcons {
         }
     }
 
+    /** A pencil drawing a wavy line, for drawing freehand. */
+    val Draw = icon("Draw") {
+        line {
+            moveTo(9f, 15f); lineTo(9.6f, 11.9f); lineTo(17.6f, 3.9f); lineTo(20.1f, 6.4f); lineTo(12.1f, 14.4f); close()
+            moveTo(16f, 5.5f); lineTo(18.5f, 8f)
+        }
+        line(width = 1.8f) {
+            moveTo(3f, 20f); curveTo(5f, 17f, 6.5f, 17f, 7.5f, 19f); curveTo(8.5f, 21f, 11f, 20.5f, 13f, 18.5f)
+        }
+    }
+
+    /** A wavy line on its own, for a pencil stroke in the layers list. */
+    val Scribble = icon("Scribble") {
+        line {
+            moveTo(3.5f, 15f); curveTo(5f, 7f, 8f, 6f, 9.5f, 11f); curveTo(11f, 16f, 13.5f, 17f, 15f, 11f)
+            curveTo(16f, 7f, 18.5f, 6.5f, 20.5f, 10f)
+        }
+    }
+
+    /** An eraser, for rubbing out pencil strokes. */
+    val Eraser = icon("Eraser") {
+        line {
+            moveTo(13.5f, 4.5f); lineTo(20f, 11f); lineTo(11f, 20f); lineTo(7f, 20f); lineTo(3.8f, 16.8f)
+            lineTo(3.8f, 14.2f); close()
+            moveTo(8.5f, 9.5f); lineTo(15f, 16f)
+            moveTo(11f, 20f); lineTo(20.5f, 20f)
+        }
+    }
+
     /** A bin, for delete. */
     val Trash = icon("Trash") {
         line {

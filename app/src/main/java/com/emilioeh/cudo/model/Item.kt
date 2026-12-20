@@ -22,7 +22,10 @@ enum class ItemKind {
     Line,
 
     /** One icon from the built-in icon set, drawn as a letter of the icon font. */
-    Icon;
+    Icon,
+
+    /** One pencil stroke, drawn freehand. Its points are in [Item.points]. */
+    Draw;
 
     /** Whether you can type in it. */
     val hasText get() = this == Sticky || this == Text
@@ -169,8 +172,17 @@ data class Item(
     val stitchAcross: Boolean = false,
     /** Photos made as a collage: its photos and layout, so it can be changed later. */
     val collage: Collage? = null,
+    /**
+     * Pencil strokes: the points the finger went through, as x, y pairs, each a share of the
+     * item's width or height measured from its middle (-0.5 to 0.5), so the stroke sizes with it.
+     */
+    val points: List<Float> = emptyList(),
 ) {
     val isLine get() = kind == ItemKind.Line
+    val isDraw get() = kind == ItemKind.Draw
+
+    /** Notes: whether it's a wide one rather than square. */
+    val isWideNote get() = kind == ItemKind.Sticky && w > h * 1.3f
     val isStitch get() = kind == ItemKind.Photo && stitch.isNotEmpty()
     val isCollage get() = kind == ItemKind.Photo && collage != null
 
@@ -189,7 +201,7 @@ data class Item(
         get() = when {
             strokeArgb != Look.AUTO -> strokeArgb
             kind == ItemKind.Box && !filled -> Palette.argb[Palette.index(color)]
-            kind == ItemKind.Line -> Palette.argb[Palette.index(color)]
+            kind == ItemKind.Line || kind == ItemKind.Draw -> Palette.argb[Palette.index(color)]
             kind == ItemKind.Frame -> Look.FRAME_EDGE
             else -> Look.NONE
         }
@@ -201,6 +213,7 @@ data class Item(
             strokeWidth >= 0f -> strokeWidth
             kind == ItemKind.Box || kind == ItemKind.Photo -> Defaults.BOX_STROKE
             kind == ItemKind.Line -> Defaults.LINE_STROKE
+            kind == ItemKind.Draw -> Defaults.PEN_WIDTH
             kind == ItemKind.Frame -> Defaults.FRAME_BORDER
             else -> Defaults.STICKY_BORDER
         }
@@ -227,7 +240,7 @@ data class Item(
             ItemKind.Sticky -> fillColor
             ItemKind.Box -> if (hasFill) fillColor else strokeColor
             ItemKind.Text, ItemKind.Icon -> inkColor
-            ItemKind.Photo, ItemKind.Line -> strokeColor
+            ItemKind.Photo, ItemKind.Line, ItemKind.Draw -> strokeColor
             ItemKind.Frame -> fillColor
         }
 
@@ -237,7 +250,7 @@ data class Item(
         ItemKind.Box -> if (hasFill) copy(fillArgb = argb) else copy(strokeArgb = argb, strokeWidth = borderWidthOr(Defaults.BOX_STROKE))
         ItemKind.Text, ItemKind.Icon -> copy(textArgb = argb)
         ItemKind.Photo -> copy(strokeArgb = argb, strokeWidth = borderWidthOr(Defaults.BOX_STROKE))
-        ItemKind.Line -> copy(strokeArgb = argb)
+        ItemKind.Line, ItemKind.Draw -> copy(strokeArgb = argb)
         ItemKind.Frame -> copy(fillArgb = argb)
     }
 
@@ -281,6 +294,7 @@ data class Item(
             if (route == Route.Straight) return abs(lx) <= w / 2 + slop && abs(ly) <= borderWidth / 2 + slop + Defaults.LINE_TOUCH
             return distanceToLine(px, py) <= borderWidth / 2 + slop + Defaults.LINE_TOUCH
         }
+        if (isDraw) return distanceToStroke(px, py) <= borderWidth / 2 + slop + Defaults.LINE_TOUCH
         if (kind == ItemKind.Frame) {
             // A frame is picked up by its name or its edge, so what sits on it stays easy to reach.
             val onTitle = lx >= -w / 2 - slop && lx <= -w / 2 + titleWidth() + slop &&
@@ -407,6 +421,27 @@ data class Item(
         return if (s.size == 1) hypot(px - s[0].first, py - s[0].second) else best
     }
 
+    /** Pencil strokes: the points the stroke runs through, on the board. */
+    fun strokePoints(): List<Pair<Float, Float>> {
+        val out = ArrayList<Pair<Float, Float>>(points.size / 2)
+        var i = 0
+        while (i + 1 < points.size) {
+            out += toWorld(points[i] * w, points[i + 1] * h)
+            i += 2
+        }
+        return out
+    }
+
+    /** Pencil strokes: how far the board point is from the stroke's middle line. */
+    fun distanceToStroke(px: Float, py: Float): Float {
+        val s = strokePoints()
+        if (s.isEmpty()) return hypot(px - x, py - y)
+        if (s.size == 1) return hypot(px - s[0].first, py - s[0].second)
+        var best = Float.MAX_VALUE
+        for (i in 0 until s.size - 1) best = min(best, segmentDistance(px, py, s[i], s[i + 1]))
+        return best
+    }
+
     /** Lines: the same line running from ([ax], [ay]) to ([bx], [by]). */
     fun withEnds(ax: Float, ay: Float, bx: Float, by: Float): Item {
         val len = hypot(bx - ax, by - ay)
@@ -448,7 +483,7 @@ data class Item(
     }
 
     /** Whether it has corners to round. Lines and circles don't. */
-    val hasCorners get() = !isLine && kind != ItemKind.Icon && !(kind == ItemKind.Box && shape == Shape.Circle)
+    val hasCorners get() = !isLine && kind != ItemKind.Icon && kind != ItemKind.Draw && !(kind == ItemKind.Box && shape == Shape.Circle)
 
     /** The corners a kind gets until they're changed: slightly soft on notes, boxes and text, sharp on photos and frames. */
     private fun usualCorner(): Float = when (kind) {
@@ -616,6 +651,8 @@ object Defaults {
     const val FIT_PAD = 24f
     const val FRAME_EDGE_TOUCH = 10f
     const val LINE_STROKE = 3f
+    /** How thick new pencil strokes are, until another thickness is picked. */
+    const val PEN_WIDTH = 4f
     /** Extra room around a line for a finger. */
     const val LINE_TOUCH = 10f
     /** A tap with the arrow tool makes one this long. */
@@ -684,6 +721,7 @@ object Palette {
         ItemKind.Frame -> WHITE
         ItemKind.Line -> BLACK
         ItemKind.Icon -> BLACK
+        ItemKind.Draw -> BLACK
     }
 }
 
@@ -766,4 +804,28 @@ fun exportBounds(items: List<Item>, pad: Float = 32f): FloatArray? {
 fun squareSnap(w: Float, h: Float): Pair<Float, Float> {
     val big = max(w, h)
     return if (big > 0f && abs(w - h) <= Defaults.SQUARE_PULL * big) big to big else w to h
+}
+
+/**
+ * A pencil stroke through the board points [pts], [width] thick, in [argb]. The item's box is
+ * the points' bounds with half the thickness around them, so the round ends fit inside it.
+ */
+fun strokeItem(id: String, pts: List<Pair<Float, Float>>, argb: Long, width: Float): Item {
+    val l = pts.minOf { it.first }
+    val t = pts.minOf { it.second }
+    val r = pts.maxOf { it.first }
+    val b = pts.maxOf { it.second }
+    val w = (r - l) + width
+    val h = (b - t) + width
+    val cx = (l + r) / 2
+    val cy = (t + b) / 2
+    val norm = ArrayList<Float>(pts.size * 2)
+    for ((px, py) in pts) {
+        norm += (px - cx) / w
+        norm += (py - cy) / h
+    }
+    return Item(
+        id = id, kind = ItemKind.Draw, x = cx, y = cy, w = w, h = h,
+        color = Palette.BLACK, strokeArgb = argb, strokeWidth = width, points = norm,
+    )
 }

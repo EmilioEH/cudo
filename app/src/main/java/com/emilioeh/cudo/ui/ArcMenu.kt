@@ -123,6 +123,8 @@ fun ArcMenu(
     size: ArcSize,
     modifier: Modifier = Modifier,
     canGoBack: Boolean = false,
+    /** What the closed corner button does instead of opening, like "Stop drawing"; it then shows back. */
+    closedBack: String? = null,
 ) {
     val colors = LocalCanvasColors.current
     val scheme = MaterialTheme.colorScheme
@@ -239,13 +241,13 @@ fun ArcMenu(
             }
         }
 
-        Hub(open, name, canGoBack, onHub, left, size, Modifier.align(if (left) Alignment.BottomStart else Alignment.BottomEnd))
+        Hub(open, name, canGoBack, closedBack, onHub, left, size, Modifier.align(if (left) Alignment.BottomStart else Alignment.BottomEnd))
     }
 }
 
 /** The corner button: opens the menu, or folds it away. While open it shows the ring's name. */
 @Composable
-private fun Hub(open: Boolean, name: String, canGoBack: Boolean, onClick: () -> Unit, left: Boolean, size: ArcSize, modifier: Modifier) {
+private fun Hub(open: Boolean, name: String, canGoBack: Boolean, closedBack: String?, onClick: () -> Unit, left: Boolean, size: ArcSize, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val quarter = remember(left) {
         GenericShape { s, _ ->
@@ -270,6 +272,7 @@ private fun Hub(open: Boolean, name: String, canGoBack: Boolean, onClick: () -> 
             .clickable(role = Role.Button, onClick = onClick)
             .semantics {
                 contentDescription = when {
+                    !open && closedBack != null -> closedBack
                     !open -> "Open menu"
                     canGoBack -> "Back"
                     else -> "Close menu"
@@ -281,7 +284,7 @@ private fun Hub(open: Boolean, name: String, canGoBack: Boolean, onClick: () -> 
         Canvas(Modifier.fillMaxSize()) {
             val cx = if (left) 0f else this.size.width
             drawArc(scheme.primary, if (left) 270f else 180f, 90f, true, Offset(cx - r, 0f), Size(2 * r, 2 * r))
-            if (!open) {
+            if (!open && closedBack == null) {
                 // Three dots along a small curve, like the band that opens from here.
                 val rr = r * 0.52f
                 for (k in 0..2) {
@@ -290,7 +293,7 @@ private fun Hub(open: Boolean, name: String, canGoBack: Boolean, onClick: () -> 
                 }
             }
         }
-        if (open) {
+        if (open || closedBack != null) {
             // The corner button steps back out: one ring up, or closed at the top.
             Icon(
                 ToolIcons.BackArrow,
