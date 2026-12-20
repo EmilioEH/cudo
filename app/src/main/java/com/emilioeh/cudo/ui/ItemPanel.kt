@@ -304,7 +304,7 @@ private fun HeaderRow(header: PanelHeader, openScreen: Boolean) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(header.icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = scheme.onSurface)
-                if (openScreen) {
+                run {
                     Text(
                         header.title,
                         style = MaterialTheme.typography.titleMedium,
@@ -402,7 +402,6 @@ private fun NumberRowView(
     Row(Modifier.fillMaxWidth().height(PANEL_TAP).bringIntoViewRequester(seen), verticalAlignment = Alignment.CenterVertically) {
         if (labeled) {
             Row(Modifier.weight(1f).padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (prop.icon != null) Icon(prop.icon, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(16.dp), tint = scheme.onSurfaceVariant)
                 Text(prop.name, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -619,8 +618,14 @@ private fun ColorRowView(prop: ColorProp) {
             } else {
                 Dot(prop.current, false, false, 28.dp, square = true)
             }
+            val named = prop.choices.firstOrNull { it.swatch != null && it.swatch == prop.current }?.label?.let { if (it == "Yours") "Your color" else it }
             Text(
-                if (prop.current == null) "Mixed" else prop.name,
+                when {
+                    prop.current == null -> "Mixed"
+                    prop.current == Look.AUTO -> "Automatic"
+                    named != null -> named
+                    else -> "Your color"
+                },
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -844,8 +849,8 @@ fun propSections(editor: BoardEditor, hooks: PanelHooks): List<PropSection> {
                 if (item.kind.turns) {
                     add(
                         NumberRow(
-                            NumberProp(null, ToolIcons.Turn, "Angle", ((item.rotation % 360f) + 360f) % 360f, "°", 0f, 359f, step = 15f) { it, v -> it.copy(rotation = v) },
-                            side = ArcItem("Turn 90°", null, "Turn 90 degrees", glyph = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 13.sp)) { editor.turnBy(90f) },
+                            NumberProp(null, ToolIcons.Angle, "Angle", ((item.rotation % 360f) + 360f) % 360f, "°", 0f, 359f, step = 15f) { it, v -> it.copy(rotation = v) },
+                            side = ArcItem("Turn 90°", ToolIcons.Turn, "Turn 90 degrees") { editor.turnBy(90f) },
                         ),
                     )
                 }
@@ -881,8 +886,8 @@ fun propSections(editor: BoardEditor, hooks: PanelHooks): List<PropSection> {
         sections += PropSection(
             "Layout",
             buildList {
-                add(NumberRow(NumberProp("W", null, "Width", item.w, low = Defaults.MIN_ITEM, step = 10f) { it, v -> it.withWidth(v) }, side = lock))
-                if (item.kind != ItemKind.Text) add(NumberRow(NumberProp("H", null, "Height", item.h, low = Defaults.MIN_ITEM, step = 10f) { it, v -> it.withHeight(v) }))
+                add(NumberRow(NumberProp("W", null, "Width", item.w, low = Defaults.MIN_ITEM, step = 10f) { it, v -> it.withWidth(v) }))
+                if (item.kind != ItemKind.Text) add(NumberRow(NumberProp("H", null, "Height", item.h, low = Defaults.MIN_ITEM, step = 10f) { it, v -> it.withHeight(v) }, side = lock))
             },
             actions = if (item.kind == ItemKind.Frame) listOf(ArcItem("Fit", ToolIcons.FitAll, "Fit frame to what's on it") { editor.fitFrame(item.id) }) else emptyList(),
         )
@@ -935,7 +940,7 @@ fun propSections(editor: BoardEditor, hooks: PanelHooks): List<PropSection> {
     val thickness = all.same { it.borderWidth.roundToInt().toFloat() }
     val thick = { name: String ->
         listOf(
-            NumberRow(NumberProp(null, ToolIcons.Outline, name, thickness, low = 1f, high = Defaults.MAX_BORDER, step = 1f) { it, v -> it.copy(strokeWidth = max(1f, v)) }),
+            NumberRow(NumberProp(null, if (kind == ItemKind.Line) ToolIcons.Line else ToolIcons.Outline, name, thickness, low = 1f, high = Defaults.MAX_BORDER, step = 1f) { it, v -> it.copy(strokeWidth = max(1f, v)) }),
             PresetRow(presets(name, thickness, listOf("1" to 1f, "2" to 2f, "4" to 4f)) { v -> editor.restyle { it.copy(strokeWidth = v) } }),
         )
     }

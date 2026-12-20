@@ -162,6 +162,14 @@ object ToolIcons {
     }
 
     /** A turning arrow, for turning a screenshot a quarter. */
+    val Angle = icon("Angle") {
+        line {
+            moveTo(5f, 19f); lineTo(19f, 19f)
+            moveTo(5f, 19f); lineTo(15f, 6f)
+            moveTo(11f, 19f)
+            arcTo(6f, 6f, 0f, isMoreThanHalf = false, isPositiveArc = false, x1 = 8.7f, y1 = 14.3f)
+        }
+    }
     val Turn = icon("Turn") {
         line {
             moveTo(19f, 12f)
