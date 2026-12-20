@@ -701,13 +701,13 @@ fun BoardScreen(
                     onDelete = onDelete,
                     modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
                 )
-                PlaceHint(editor, Modifier.align(Alignment.TopCenter).padding(top = topRoom))
+                PlaceHint(editor, Modifier.align(Alignment.TopCenter).padding(top = topRoom, end = rightWidth))
                 if (exportRequest != null) {
                     Chrome(Modifier.align(Alignment.TopCenter).padding(top = topRoom)) {
                         Text("Exporting…", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
                     }
                 }
-                TopNotes(editor, importing, cuttingOut, Modifier.align(Alignment.TopCenter).padding(top = topRoom))
+                TopNotes(editor, importing, cuttingOut, Modifier.align(Alignment.TopCenter).padding(top = topRoom, end = rightWidth))
                 if (chromeShown && !keyboardUp) {
                     // The mini map sits in the bottom corner away from the menu.
                     MiniMap(

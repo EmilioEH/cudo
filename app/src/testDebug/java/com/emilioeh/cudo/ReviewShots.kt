@@ -320,7 +320,7 @@ class ReviewShots {
         shot("p4-pencil-away-$screen")
     }
 
-    @Config(qualifiers = REAL_COVER) @Test fun p1Cover() = pencil("cover", 30f, 600f)
+    @Config(qualifiers = REAL_COVER) @Test fun p1Cover() = pencil("cover", 30f, 440f)
     @Config(qualifiers = REAL_INNER) @Test fun p1Inner() = pencil("inner", 280f, 560f)
     @Config(qualifiers = REAL_COVER) @Test fun p5Cover() { openPanel("d1"); shot("p5-stroke-picked-cover") }
     @Config(qualifiers = REAL_INNER) @Test fun p5Inner() { openPanel("d1"); shot("p5-stroke-picked-inner") }
