@@ -261,6 +261,43 @@ class ReviewShots {
         shot("v11c-eyedropper-picked-$screen")
     }
 
+    // ---- props-panel-v3: sections fold
+
+    private val foldedMatcher = androidx.compose.ui.test.SemanticsMatcher("folded section") { node ->
+        node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription)
+            ?.any { it.startsWith("Open ") && it.endsWith(" section") } == true
+    }
+    private val openMatcher = androidx.compose.ui.test.SemanticsMatcher("open section") { node ->
+        node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription)
+            ?.any { it.startsWith("Fold ") && it.endsWith(" section") } == true
+    }
+
+    private fun foldAll() {
+        repeat(12) {
+            if (compose.onAllNodes(openMatcher).fetchSemanticsNodes().isEmpty()) return
+            compose.onAllNodes(openMatcher)[0].performScrollTo().performClick()
+            compose.waitForIdle()
+        }
+    }
+
+    private fun folds(screen: String) {
+        openPanel("s1"); shot("f1-sticky-default-$screen")
+        compose.onNodeWithContentDescription("Fold Typography section").performScrollTo()
+        shot("f5-sticky-scrolled-$screen")
+        foldAll(); shot("f3-sticky-all-folded-$screen")
+        tap("Open Fill section"); shot("f4-sticky-fill-open-$screen")
+    }
+    private fun foldsShape(screen: String) {
+        openPanel("p2"); shot("f2-shape-default-$screen")
+        foldAll(); shot("f3b-shape-all-folded-$screen")
+        tap("Open Position section"); shot("f4b-shape-position-open-$screen")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun f1Cover() = folds("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun f1Inner() = folds("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun f2Cover() = foldsShape("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun f2Inner() = foldsShape("inner")
+
     @Config(qualifiers = REAL_COVER) @Test fun v11Cover() = eyedropper("cover", 200f, 665f)
     @Config(qualifiers = REAL_INNER) @Test fun v11Inner() = eyedropper("inner", 300f, 640f)
 

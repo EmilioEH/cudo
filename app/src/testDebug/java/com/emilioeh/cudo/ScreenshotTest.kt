@@ -249,6 +249,21 @@ class ScreenshotTest {
     private fun panel() {
         compose.waitForIdle()
         tap("Style, arrange and align")
+        openAllSections()
+    }
+
+    /** Opens every folded section of the panel, so the checks below find their rows. */
+    private fun openAllSections() {
+        val folded = androidx.compose.ui.test.SemanticsMatcher("folded section") { node ->
+            node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription)
+                ?.any { it.startsWith("Open ") && it.endsWith(" section") } == true
+        }
+        repeat(12) {
+            val nodes = compose.onAllNodes(folded).fetchSemanticsNodes()
+            if (nodes.isEmpty()) return
+            compose.onAllNodes(folded)[0].performClick()
+            compose.waitForIdle()
+        }
     }
 
     /** Taps a choice in the panel, scrolling to it first. */

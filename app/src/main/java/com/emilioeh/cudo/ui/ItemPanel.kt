@@ -5,6 +5,7 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -69,6 +70,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
@@ -171,7 +173,18 @@ class DrillRow(val drill: DrillProp) : PanelRow
 class ButtonRow(val item: ArcItem) : PanelRow
 
 /** A section: its title, the buttons at its right end (like + and −), and its rows. */
-class PropSection(val title: String, val rows: List<PanelRow>, val actions: List<ArcItem> = emptyList())
+class PropSection(
+    val title: String,
+    val rows: List<PanelRow>,
+    val actions: List<ArcItem> = emptyList(),
+    /** What the section holds, in one short line, shown when it's folded. */
+    val summary: String? = null,
+    /** A color to show beside the summary, like the fill. */
+    val swatch: Long? = null,
+)
+
+/** The sections that start folded: on the cover screen, where you mostly drag to place things. */
+private val COVER_FOLDED = setOf("Position", "Layout")
 
 /** The top row: what's picked, the kinds it can switch to, and actions on the whole pick. */
 class PanelHeader(val icon: ImageVector, val title: String, val kinds: List<ArcItem>, val actions: List<ArcItem>)
@@ -227,8 +240,19 @@ fun ItemPanel(
         }
         val header = panelHeader(editor)
         val sections = propSections(editor, hooks)
+        // Folded sections, by title, for this screen; kept between items and between visits.
+        val context = LocalContext.current
+        val prefs = remember { context.getSharedPreferences("cudo_prefs", android.content.Context.MODE_PRIVATE) }
+        val foldKey = if (openScreen) "panel_folded_inner" else "panel_folded_cover"
+        var folded by remember(foldKey) {
+            mutableStateOf(prefs.getStringSet(foldKey, null)?.toSet() ?: if (openScreen) emptySet() else COVER_FOLDED)
+        }
+        fun toggle(title: String) {
+            folded = if (title in folded) folded - title else folded + title
+            prefs.edit().putStringSet(foldKey, folded).apply()
+        }
         // Enter on the keyboard moves to the next number down the panel.
-        val numbers = sections.flatMap { s -> s.rows.filterIsInstance<NumberRow>().map { it.number.name } }
+        val numbers = sections.filter { it.title !in folded }.flatMap { s -> s.rows.filterIsInstance<NumberRow>().map { it.number.name } }
         var editing by remember { mutableStateOf<String?>(null) }
         Column(Modifier.fillMaxSize()) {
             HeaderRow(header, openScreen)
@@ -259,8 +283,9 @@ fun ItemPanel(
             ) {
                 sections.forEachIndexed { i, section ->
                     if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), color = scheme.outlineVariant)
-                    SectionTitle(section)
-                    for (row in section.rows) {
+                    val isFolded = section.title in folded
+                    SectionTitle(section, isFolded) { toggle(section.title) }
+                    if (!isFolded) for (row in section.rows) {
                         when (row) {
                             is NumberRow -> {
                                 val name = row.number.name
@@ -349,18 +374,54 @@ private fun HeaderRow(header: PanelHeader, openScreen: Boolean) {
 
 /** A section's title, with its buttons (like + and −) at the right end. */
 @Composable
-private fun SectionTitle(section: PropSection) {
+private fun SectionTitle(section: PropSection, folded: Boolean, onToggle: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().height(if (section.actions.isEmpty()) 28.dp else PANEL_TAP), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            section.title,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = scheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 6.dp).weight(1f),
-        )
+    Row(Modifier.fillMaxWidth().height(PANEL_TAP), verticalAlignment = Alignment.CenterVertically) {
+        // The title folds or opens its section; folded, it shows what's inside in one line.
+        Row(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(role = Role.Button, onClick = onToggle)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = if (folded) "Open ${section.title} section" else "Fold ${section.title} section"
+                    if (folded && section.summary != null) stateDescription = section.summary
+                }
+                .padding(start = 2.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                if (folded) ToolIcons.ChevronRight else ToolIcons.ChevronDown,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = scheme.onSurfaceVariant,
+            )
+            Text(
+                section.title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(start = 6.dp),
+            )
+            if (folded) {
+                if (section.swatch != null) {
+                    Dot(section.swatch, false, false, 18.dp, Modifier.padding(start = 8.dp), square = true)
+                }
+                if (section.summary != null) {
+                    Text(
+                        section.summary,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 8.dp).weight(1f, fill = false),
+                    )
+                }
+            }
+        }
         for (a in section.actions) IconTap(a)
     }
 }
@@ -848,8 +909,49 @@ fun panelHeader(editor: BoardEditor): PanelHeader {
     return PanelHeader(layerIcon(item), pickedTitle(editor) ?: kindName(item), kinds, emptyList())
 }
 
-/** The sections for what's picked, in Figma's order. */
+/** The sections for what's picked, in Figma's order, each with its one-line summary for when it's folded. */
 fun propSections(editor: BoardEditor, hooks: PanelHooks): List<PropSection> {
+    val item = editor.selected
+    val picked = editor.picked.filter { !it.locked }
+    fun n(v: Float) = v.roundToInt().toString().replace('-', '−')
+    fun colorName(c: ColorProp?): String? = when {
+        c == null -> null
+        c.current == null -> "Mixed"
+        c.current == Look.NONE -> "None"
+        c.current == Look.AUTO -> "Automatic"
+        else -> c.choices.firstOrNull { it.swatch == c.current }?.label?.let { if (it == "Yours") "Your color" else it } ?: "Your color"
+    }
+    return buildSections(editor, hooks).map { s ->
+        val color = s.rows.filterIsInstance<ColorRow>().firstOrNull()?.color
+        val number = s.rows.filterIsInstance<NumberRow>().firstOrNull()?.number?.value
+        val dash = picked.same { it.dash }?.name?.lowercase()
+        val summary = when (s.title) {
+            "Position" -> when {
+                item != null && !item.isLine -> buildString {
+                    append(n(item.x - item.w / 2f)).append(", ").append(n(item.y - item.h / 2f))
+                    if (item.kind.turns) append(", ").append(n(((item.rotation % 360f) + 360f) % 360f)).append("°")
+                }
+                picked.size > 1 -> "${picked.size} items"
+                else -> null
+            }
+            "Layout" -> item?.let { if (it.kind == ItemKind.Text) "W ${n(it.w)}" else "${n(it.w)} × ${n(it.h)}" }
+            "Appearance" -> number?.let { "Corners ${n(it)}" } ?: "Mixed"
+            "Fill", "Color" -> colorName(color) ?: "None"
+            "Border" -> if (color == null) "None" else listOfNotNull(number?.let { n(it) }, dash).joinToString(", ").ifEmpty { "Mixed" }
+            "Line" -> listOfNotNull(number?.let { n(it) }, dash).joinToString(", ").ifEmpty { "Mixed" }
+            "Typography" -> {
+                val font = s.rows.filterIsInstance<DrillRow>().firstOrNull()?.drill?.text
+                listOfNotNull(font, number?.let { n(it) }).joinToString(", ")
+            }
+            "Frame" -> item?.frameTitle()
+            else -> null
+        }
+        val swatch = color?.current?.takeIf { it != Look.NONE && it != Look.AUTO }
+        PropSection(s.title, s.rows, s.actions, summary, swatch)
+    }
+}
+
+private fun buildSections(editor: BoardEditor, hooks: PanelHooks): List<PropSection> {
     val item = editor.selected
     val picked = editor.picked
     val sh = hooks.style
