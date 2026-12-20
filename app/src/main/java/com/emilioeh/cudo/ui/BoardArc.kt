@@ -14,7 +14,7 @@ import com.emilioeh.cudo.model.Shape
  * The rings of the corner menu. Top is what shows with nothing picked, Item with something
  * picked. Every choice is an icon; the corner button steps back out.
  */
-enum class Ring { Top, Sticky, StickyColor, Add, Picture, Shape, Frames, Item }
+enum class Ring { Top, Add, Picture, Shape, Frames, Item }
 
 /** What to export, how, and whether to share it. */
 data class ExportRequest(val target: String, val format: ExportFormat, val perFrame: Boolean, val share: Boolean)
@@ -87,30 +87,19 @@ fun arcItems(arc: ArcState, editor: BoardEditor, hooks: ArcHooks): List<ArcItem>
             } else {
                 ArcItem("Select", ToolIcons.Select, "Select mode, tap for move", on = true) { editor.panMode = true }
             },
-            ArcItem("Sticky", ToolIcons.Sticky, "Sticky notes") { arc.go(Ring.Sticky) },
-            ArcItem("Add", ToolIcons.Plus, "Add items") { arc.go(Ring.Add) },
-        )
-        Ring.Sticky -> listOf(
-            ArcItem("Square", ToolIcons.Sticky, "Square sticky note") {
+            // One tap drops a square note in the last note color, ready to type; the panel changes its shape and color.
+            ArcItem("Sticky", ToolIcons.Sticky, "Add a sticky note") {
                 editor.stickyWide = false
                 editor.finishEditing()
                 editor.placeInView(ItemKind.Sticky)
                 close()
             },
-            ArcItem("Wide", ToolIcons.StickyWide, "Wide sticky note") {
-                editor.stickyWide = true
-                editor.finishEditing()
-                editor.placeInView(ItemKind.Sticky)
+            ArcItem("Pencil", ToolIcons.Draw, "Draw with the pencil", on = editor.drawing) {
+                editor.startDrawing()
                 close()
             },
-            ArcItem("Color", null, "Sticky note color", swatch = Palette.argb[editor.stickyColor]) { arc.go(Ring.StickyColor) },
+            ArcItem("Add", ToolIcons.Plus, "Add items") { arc.go(Ring.Add) },
         )
-        Ring.StickyColor -> Palette.argb.mapIndexed { i, c ->
-            ArcItem(Palette.names[i], null, "${Palette.names[i]} sticky notes", swatch = c, on = editor.stickyColor == i) {
-                editor.stickyColor = i
-                arc.back()
-            }
-        }
         Ring.Add -> listOf(
             ArcItem("Picture", ToolIcons.Photo, "Pictures") { arc.go(Ring.Picture) },
             ArcItem("Shape", shapeIcon(editor.boxShape), "Shapes", on = drawing(ItemKind.Box) || drawing(ItemKind.Line)) { arc.go(Ring.Shape) },

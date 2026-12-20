@@ -467,7 +467,16 @@ fun BoardScreen(
             arc.openAt(Ring.Item)
         } else {
             if (arc.open && arc.ring == Ring.Item) arc.close()
-            if (wide != WidePanel.Icons) rightOpen = false
+            if (wide != WidePanel.Icons && !editor.drawing) rightOpen = false
+        }
+    }
+    // The pencil's color, thickness and eraser show in the right panel while it's out.
+    LaunchedEffect(editor.drawing) {
+        if (editor.drawing) {
+            closeWide()
+            rightOpen = true
+        } else if (editor.selectedIds.isEmpty() && wide == null) {
+            rightOpen = false
         }
     }
     BackHandler(enabled = layersOpen) { layersOpen = false }
@@ -510,6 +519,9 @@ fun BoardScreen(
         val onHub: () -> Unit = {
             if (arc.open) {
                 arc.back()
+            } else if (editor.drawing) {
+                // The corner is back: with the pencil out, it puts the pencil away and nothing more.
+                editor.stopDrawing()
             } else {
                 if (editor.placing != null) editor.back()
                 if (hasPick) {
@@ -696,6 +708,7 @@ fun BoardScreen(
                     left = arcLeft,
                     size = arcSize,
                     canGoBack = arc.depth > 1,
+                    closedBack = if (editor.drawing) "Put the pencil away" else null,
                     modifier = Modifier.align(if (arcLeft) Alignment.BottomStart else Alignment.BottomEnd),
                 )
             }
@@ -738,7 +751,7 @@ fun BoardScreen(
                     )
                 }
                 // Style, Arrange and Align, from a handle on the right edge.
-                if (hasPick || rightOpen) {
+                if (hasPick || rightOpen || editor.drawing) {
                     Row(
                         Modifier.align(Alignment.TopEnd).fillMaxHeight().padding(bottom = if (arcLeft) 0.dp else clearArc),
                         verticalAlignment = Alignment.CenterVertically,
@@ -960,6 +973,7 @@ private fun TopNotes(editor: BoardEditor, importing: Int, modifier: Modifier = M
         importing > 0 -> if (importing == 1) "Adding your photo…" else "Adding $importing photos…"
         editor.croppingId != null -> "Drag a corner or edge to crop. Drag inside to move it."
         editor.addMode -> "Tap items to add or remove them"
+        ItemKind.Draw -> if (editor.erasing) "Rub over strokes to erase them" else "Draw with one finger. Two fingers move the board."
         else -> return
     }
     Chrome(modifier.padding(horizontal = 16.dp)) {
@@ -1012,6 +1026,7 @@ private fun PlaceHint(editor: BoardEditor, modifier: Modifier = Modifier) {
         } else {
             "Drag from one item to another to connect them with a line"
         }
+        ItemKind.Draw -> if (editor.erasing) "Rub over strokes to erase them" else "Draw with one finger. Two fingers move the board."
         else -> return
     }
     Chrome(modifier.padding(horizontal = 16.dp)) {

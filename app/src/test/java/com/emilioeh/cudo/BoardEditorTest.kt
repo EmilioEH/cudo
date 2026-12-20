@@ -603,4 +603,107 @@ class BoardEditorTest {
         assertTrue(e.sy(far.y - 150f) > 0f && e.sy(far.y + 150f) < 2000f)
         assertEquals(1f, e.camera.value.zoom, 0.001f)
     }
+
+    // ---- the note tap and the pencil
+
+    @Test fun aNewNoteTakesTheColorTheLastNoteWasGiven() {
+        val e = editor()
+        e.placeInView(ItemKind.Sticky)
+        e.finishEditing()
+        e.restyle { it.withMainColor(Palette.argb[Palette.BLUE]) }
+        e.select(null)
+        val next = e.placeInView(ItemKind.Sticky)
+        assertEquals(Palette.argb[Palette.BLUE], next.fillColor)
+        assertEquals(next.w, next.h, 0.01f)
+    }
+
+    @Test fun aNoteSwitchesBetweenSquareAndWide() {
+        val e = editor()
+        val s = e.placeInView(ItemKind.Sticky)
+        e.finishEditing()
+        e.select(s.id)
+        e.setStickyWide(true)
+        val wide = e.items.single()
+        assertTrue(wide.isWideNote)
+        assertEquals(s.w * s.h, wide.w * wide.h, 1f)
+        e.setStickyWide(false)
+        assertFalse(e.items.single().isWideNote)
+    }
+
+    @Test fun eachPencilStrokeIsItsOwnItemAndThePencilStaysOut() {
+        val e = editor()
+        e.startDrawing()
+        e.dragStart(e.sx(0f), e.sy(0f))
+        for (i in 1..20) e.dragTo(e.sx(i * 5f), e.sy(i * 2f), 10f, 4f)
+        e.dragEnd()
+        e.dragStart(e.sx(0f), e.sy(200f))
+        e.dragTo(e.sx(80f), e.sy(200f), 160f, 0f)
+        e.dragEnd()
+        assertEquals(2, e.items.size)
+        assertTrue(e.items.all { it.kind == ItemKind.Draw })
+        assertTrue(e.drawing)
+        assertTrue(e.selectedIds.isEmpty())
+        // The stroke runs through where the finger went.
+        val first = e.items[0]
+        assertTrue(first.contains(50f, 20f))
+        assertFalse(first.contains(50f, 120f))
+        // One undo takes one stroke.
+        e.undo()
+        assertEquals(1, e.items.size)
+    }
+
+    @Test fun thePencilsColorAndThicknessGoOnNewStrokes() {
+        val e = editor()
+        e.startDrawing()
+        e.restyle { it.withMainColor(Palette.argb[Palette.RED]) }
+        e.restyle { it.copy(strokeWidth = 8f) }
+        e.dragStart(e.sx(0f), e.sy(0f))
+        e.dragTo(e.sx(60f), e.sy(0f), 120f, 0f)
+        e.dragEnd()
+        val stroke = e.items.single()
+        assertEquals(Palette.argb[Palette.RED], stroke.strokeColor)
+        assertEquals(8f, stroke.borderWidth, 0.01f)
+    }
+
+    @Test fun theEraserRubsOutStrokesOnly() {
+        val note = Item(id = "s", kind = ItemKind.Sticky, x = 0f, y = 300f, w = 100f, h = 100f)
+        val e = editor(listOf(note))
+        e.startDrawing()
+        e.dragStart(e.sx(-50f), e.sy(0f))
+        e.dragTo(e.sx(50f), e.sy(0f), 200f, 0f)
+        e.dragEnd()
+        assertEquals(2, e.items.size)
+        e.erasing = true
+        e.dragStart(e.sx(0f), e.sy(-60f))
+        e.dragTo(e.sx(0f), e.sy(360f), 0f, 840f)
+        e.dragEnd()
+        assertEquals(listOf("s"), e.items.map { it.id })
+    }
+
+    @Test fun backPutsThePencilAway() {
+        val e = editor()
+        e.startDrawing()
+        e.erasing = true
+        assertTrue(e.back())
+        assertFalse(e.drawing)
+        assertFalse(e.erasing)
+    }
+
+    @Test fun aPickedStrokeMovesAndRecolors() {
+        val e = editor()
+        e.startDrawing()
+        e.dragStart(e.sx(-100f), e.sy(0f))
+        e.dragTo(e.sx(100f), e.sy(0f), 400f, 0f)
+        e.dragEnd()
+        e.stopDrawing()
+        e.tap(e.sx(0f), e.sy(0f))
+        val id = e.items.single().id
+        assertEquals(id, e.selectedId)
+        e.restyle { it.withMainColor(Palette.argb[Palette.PURPLE]) }
+        assertEquals(Palette.argb[Palette.PURPLE], e.items.single().strokeColor)
+        e.dragStart(e.sx(0f), e.sy(0f))
+        e.dragTo(e.sx(0f), e.sy(100f), 0f, 200f)
+        e.dragEnd()
+        assertTrue(e.items.single().contains(50f, 100f))
+    }
 }

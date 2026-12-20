@@ -23,7 +23,7 @@ class StyleHooks(
 )
 
 /** An outline shape's border is all there is of it, so it can't be taken away. */
-internal fun outlineOnly(item: Item) = (item.kind == ItemKind.Box && !item.hasFill) || item.kind == ItemKind.Line
+internal fun outlineOnly(item: Item) = (item.kind == ItemKind.Box && !item.hasFill) || item.kind == ItemKind.Line || item.kind == ItemKind.Draw
 
 internal fun Item.withBorderColor(c: Long): Item {
     if (c == Look.NONE) return copy(strokeArgb = Look.NONE)
@@ -186,6 +186,7 @@ fun kindName(item: Item) = when (item.kind) {
     ItemKind.Frame -> "Frame"
     ItemKind.Line -> if (item.endHead || item.startHead) "Arrow" else "Line"
     ItemKind.Icon -> "Icon"
+    ItemKind.Draw -> "Drawing"
 }
 
 /** The corner button's name for what's picked. */

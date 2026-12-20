@@ -64,6 +64,7 @@ fun layerIcon(item: Item): ImageVector = when (item.kind) {
     ItemKind.Frame -> ToolIcons.Frame
     ItemKind.Line -> if (item.endHead || item.startHead) ToolIcons.Arrow else ToolIcons.Line
     ItemKind.Icon -> ToolIcons.Icon
+    ItemKind.Draw -> ToolIcons.Scribble
 }
 
 /**

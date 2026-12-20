@@ -25,6 +25,7 @@ import com.emilioeh.cudo.model.StitchPart
 import com.emilioeh.cudo.model.itemsBounds
 import com.emilioeh.cudo.model.routeLines
 import com.emilioeh.cudo.model.squareSnap
+import com.emilioeh.cudo.model.strokeItem
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -60,6 +61,10 @@ sealed interface Drag {
     /** Slides the crop around the picture. */
     data class CropMove(val lastU: Float, val lastV: Float) : Drag
     data object Pan : Drag
+    /** Draws a pencil stroke through the points the finger has passed, on the board. */
+    class Ink(val id: String, val pts: MutableList<Pair<Float, Float>>) : Drag
+    /** Rubs out pencil strokes under the finger; the last point it rubbed at, on the board. */
+    data class Erase(val lastX: Float, val lastY: Float) : Drag
 }
 
 /** Ways to line up two or more picked items. */
@@ -153,6 +158,41 @@ class BoardEditor(
     /** The color and shape new sticky notes come in. */
     var stickyColor by mutableStateOf(Palette.defaultFor(ItemKind.Sticky))
     var stickyWide by mutableStateOf(false)
+
+    /** The color the last note was given, which a new note takes. Null until a note exists. */
+    var stickyFill by mutableStateOf(items.lastOrNull { it.kind == ItemKind.Sticky }?.fillColor)
+        private set
+
+    /** While the pencil is out ([placing] is [ItemKind.Draw]): true when the finger rubs strokes out instead. */
+    var erasing by mutableStateOf(false)
+
+    /**
+     * The pencil's color and thickness, held as a stroke with no points. While the pencil is out
+     * and nothing is picked, style changes from the panel go here.
+     */
+    var pen by mutableStateOf(
+        Item(id = "pen", kind = ItemKind.Draw, x = 0f, y = 0f, w = 0f, h = 0f, color = Palette.BLACK, strokeArgb = Palette.argb[Palette.BLACK], strokeWidth = Defaults.PEN_WIDTH),
+    )
+        private set
+
+    /** Whether the pencil is out. */
+    val drawing: Boolean get() = placing == ItemKind.Draw
+
+    /** Takes out the pencil: one finger draws on the board until [stopDrawing]. */
+    fun startDrawing() {
+        if (editingId != null) finishEditing()
+        if (croppingId != null) cancelCrop()
+        pick(null)
+        addMode = false
+        erasing = false
+        placing = ItemKind.Draw
+    }
+
+    /** Puts the pencil away. */
+    fun stopDrawing() {
+        if (placing == ItemKind.Draw) placing = null
+        erasing = false
+    }
 
     /** A stitch waiting to be opened by the screen, or null. The screen clears it. */
     var stitchAsk by mutableStateOf<StitchAsk?>(null)
@@ -629,6 +669,19 @@ class BoardEditor(
             return
         }
         val kind = placing
+        if (kind == ItemKind.Draw) {
+            // A tap with the pencil leaves a dot; with the eraser it rubs out what's under it.
+            val wx = worldX(sx)
+            val wy = worldY(sy)
+            if (erasing) {
+                val gone = strokesNear(listOf(wx to wy))
+                if (gone.isNotEmpty()) change { list -> list.filterNot { it.id in gone } }
+            } else {
+                val dot = strokeItem(newId(), listOf(wx to wy), pen.strokeColor, pen.borderWidth)
+                change { it + dot }
+            }
+            return
+        }
         if (kind != null) {
             place(kind, worldX(sx), worldY(sy))
             return
@@ -664,7 +717,7 @@ class BoardEditor(
     }
 
     fun longPress(sx: Float, sy: Float) {
-        if (croppingId != null) return
+        if (croppingId != null || drawing) return
         if (editingId != null) finishEditing()
         val hit = itemAt(sx, sy, includeLocked = true) ?: return
         placing = null
@@ -684,6 +737,17 @@ class BoardEditor(
                 live { if (kind == ItemKind.Frame) listOf(box) + it else it + box }
                 pick(box.id)
                 Drag.DrawBox(box.id, wx, wy)
+            }
+            placing == ItemKind.Draw && erasing -> {
+                val gone = strokesNear(listOf(wx to wy))
+                if (gone.isNotEmpty()) live { list -> list.filterNot { it.id in gone } }
+                Drag.Erase(wx, wy)
+            }
+            placing == ItemKind.Draw -> {
+                val pts = mutableListOf(wx to wy)
+                val stroke = strokeItem(newId(), pts, pen.strokeColor, pen.borderWidth)
+                live { it + stroke }
+                Drag.Ink(stroke.id, pts)
             }
             placing == ItemKind.Line -> {
                 val from = attachTargetAt(wx, wy)
@@ -859,8 +923,32 @@ class BoardEditor(
                 drag = d.copy(lastU = d.lastU + du, lastV = d.lastV + dv)
             }
             Drag.Pan -> camera.value = cam.panBy(dx, dy, density)
+            is Drag.Ink -> {
+                val (lx, ly) = d.pts.last()
+                // Points closer than a pixel or so add nothing the eye can see.
+                if (hypot(wx - lx, wy - ly) < INK_STEP_PX * unitsPerPx) return
+                d.pts += wx to wy
+                val stroke = strokeItem(d.id, d.pts, pen.strokeColor, pen.borderWidth)
+                live { list -> list.map { if (it.id == d.id) stroke else it } }
+            }
+            is Drag.Erase -> {
+                // Rub along the whole way the finger went, so a quick swipe misses nothing.
+                val len = hypot(wx - d.lastX, wy - d.lastY)
+                val step = ERASE_STEP_DP * density * unitsPerPx
+                val n = max(1, (len / step).toInt())
+                val along = (1..n).map { i -> (d.lastX + (wx - d.lastX) * i / n) to (d.lastY + (wy - d.lastY) * i / n) }
+                val gone = strokesNear(along)
+                if (gone.isNotEmpty()) live { list -> list.filterNot { it.id in gone } }
+                drag = Drag.Erase(wx, wy)
+            }
             null -> Unit
         }
+    }
+
+    /** The unlocked pencil strokes under any of the board points, within a fingertip. */
+    private fun strokesNear(pts: List<Pair<Float, Float>>): Set<String> {
+        val slop = ERASE_SLOP_DP * density * unitsPerPx
+        return items.filter { it.isDraw && !it.locked && pts.any { (px, py) -> it.contains(px, py, slop) } }.mapTo(HashSet()) { it.id }
     }
 
     fun dragEnd() {
@@ -930,12 +1018,26 @@ class BoardEditor(
         loupe = null
         loupeTarget = null
         readout = null
-        if (drag is Drag.SelectBox) {
+        val d = drag
+        if (d is Drag.SelectBox) {
             drag = null
             selectBox = null
-        } else if (drag != null) {
+        } else if (d is Drag.Ink && strokeLooksLikePinch(d)) {
+            // The finger was the start of a pinch, not a stroke: take the bit of ink away again.
+            drag = null
+            liveBefore?.let { items = it }
+            liveBefore = null
+        } else if (d != null) {
             dragEnd()
         }
+    }
+
+    /** A stroke still short enough on screen that it was the first finger of a pinch. */
+    private fun strokeLooksLikePinch(d: Drag.Ink): Boolean {
+        val xs = d.pts.map { it.first }
+        val ys = d.pts.map { it.second }
+        val span = max(xs.max() - xs.min(), ys.max() - ys.min()) / unitsPerPx
+        return span < PINCH_INK_DP * density
     }
 
     /** Two fingers: move and zoom the board. Ends any one-finger drag first. */
@@ -949,11 +1051,13 @@ class BoardEditor(
     private fun newItem(kind: ItemKind, wx: Float, wy: Float): Item {
         val base = Item(id = newId(), kind = kind, x = wx, y = wy, w = 0f, h = 0f, color = Palette.defaultFor(kind))
         return when (kind) {
-            ItemKind.Sticky -> if (stickyWide) {
-                base.copy(w = Defaults.STICKY_SIZE * 1.6f, h = Defaults.STICKY_SIZE * 0.8f, color = stickyColor)
-            } else {
-                base.copy(w = Defaults.STICKY_SIZE, h = Defaults.STICKY_SIZE, color = stickyColor)
-            }
+            ItemKind.Sticky -> (
+                if (stickyWide) {
+                    base.copy(w = Defaults.STICKY_SIZE * 1.6f, h = Defaults.STICKY_SIZE * 0.8f, color = stickyColor)
+                } else {
+                    base.copy(w = Defaults.STICKY_SIZE, h = Defaults.STICKY_SIZE, color = stickyColor)
+                }
+            ).let { note -> stickyFill?.let { note.copy(fillArgb = it) } ?: note }
             ItemKind.Box -> when (boxShape) {
                 Shape.Circle, Shape.Diamond, Shape.Triangle -> base.copy(w = Defaults.BOX_H, h = Defaults.BOX_H, shape = boxShape)
                 else -> base.copy(w = Defaults.BOX_W, h = Defaults.BOX_H, shape = boxShape)
@@ -968,6 +1072,7 @@ class BoardEditor(
             ItemKind.Line -> base.copy(startHead = false, endHead = lineHeads, route = lineRoute)
                 .withEnds(wx - Defaults.LINE_LENGTH / 2, wy, wx + Defaults.LINE_LENGTH / 2, wy)
             ItemKind.Icon -> base.copy(w = Defaults.ICON_SIZE, h = Defaults.ICON_SIZE)
+            ItemKind.Draw -> strokeItem(base.id, listOf(wx to wy), pen.strokeColor, pen.borderWidth)
         }
     }
 
@@ -1443,15 +1548,48 @@ class BoardEditor(
     /** Changes the selected item's look as one undo step. Text is measured again. */
     fun restyle(block: (Item) -> Item) {
         val ids = restyleIds()
-        if (ids.isEmpty()) return
+        if (ids.isEmpty()) {
+            restylePen(block)
+            return
+        }
         change { list -> list.map { if (it.id in ids) fitText(block(it)) else it } }
+        noteStickyFill(ids)
     }
 
     /** Changes the picked items' look while a value moves; [restyleDone] makes it one undo step. */
     fun restyleLive(block: (Item) -> Item) {
         val ids = restyleIds()
-        if (ids.isEmpty()) return
+        if (ids.isEmpty()) {
+            restylePen(block)
+            return
+        }
         live { list -> list.map { if (it.id in ids) fitText(block(it)) else it } }
+        noteStickyFill(ids)
+    }
+
+    /** With the pencil out and nothing picked, a style change sets the pencil's color or thickness. */
+    private fun restylePen(block: (Item) -> Item) {
+        if (!drawing) return
+        val next = block(pen)
+        pen = pen.copy(strokeArgb = next.strokeColor, strokeWidth = next.borderWidth.coerceAtLeast(1f))
+    }
+
+    /** A note given a new color makes that the color for the next new note. */
+    private fun noteStickyFill(ids: Set<String>) {
+        items.lastOrNull { it.id in ids && it.kind == ItemKind.Sticky }?.let { stickyFill = it.fillColor }
+    }
+
+    /** Makes the picked notes square or wide, keeping about the same size. */
+    fun setStickyWide(wide: Boolean) {
+        stickyWide = wide
+        restyle {
+            if (it.kind != ItemKind.Sticky || it.isWideNote == wide) {
+                it
+            } else {
+                val u = sqrt(it.w * it.h)
+                if (wide) it.copy(w = u * WIDE_NOTE, h = u / WIDE_NOTE) else it.copy(w = u, h = u)
+            }
+        }
     }
 
     /** What a style change acts on: the picked items that aren't locked. */
@@ -1674,6 +1812,7 @@ class BoardEditor(
         }
         placing != null -> {
             placing = null
+            erasing = false
             attachHover = null
             true
         }
@@ -1727,6 +1866,16 @@ class BoardEditor(
     fun viewBounds(): FloatArray = floatArrayOf(worldX(0f), worldY(0f), worldX(width), worldY(height))
 
     companion object {
+        /** Pencil points closer together than this many screen pixels are skipped. */
+        const val INK_STEP_PX = 1.5f
+        /** The eraser rubs at least every this many dp along a swipe. */
+        const val ERASE_STEP_DP = 4f
+        /** How far around the fingertip the eraser reaches, in dp. */
+        const val ERASE_SLOP_DP = 8f
+        /** A stroke shorter than this on screen, cut off by a second finger, was a pinch. */
+        const val PINCH_INK_DP = 24f
+        /** A wide note is this many times wider than tall, squared: 2 to 1. */
+        const val WIDE_NOTE = 1.4142135f
         const val HANDLE_TOUCH_DP = 24f
         /** Items moved by a finger get the magnifier when they're smaller than this on screen. */
         const val LOUPE_SMALL_DP = 96f

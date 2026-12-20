@@ -57,6 +57,7 @@ class ReviewShots {
         Item("t", ItemKind.Text, 0f, -190f, 320f, 40f, fontSize = 30f, bold = true, text = "Play flow"),
         Item("s2", ItemKind.Sticky, -10f, 330f, 150f, 150f, color = Palette.BLUE, text = "Bigger play button?"),
         Item("ph", ItemKind.Photo, 230f, 360f, 160f, 112f, src = "land.jpg", corner = 12f),
+        com.emilioeh.cudo.model.strokeItem("d1", (0..24).map { i -> (-175f + i * 4f) to (250f + 14f * kotlin.math.sin(i / 3f)) }, Palette.argb[Palette.RED], 4f),
     ))
 
     private val photos = object : com.emilioeh.cudo.ui.PhotoSource {
@@ -137,10 +138,8 @@ class ReviewShots {
         shot("r3b-shape-ring-$screen")
         tap("Back")
         tap("Back")
-        tap("Sticky notes")
-        shot("r4-sticky-ring-$screen")
-        tap("Sticky note color")
-        shot("r4b-sticky-colors-$screen")
+        tap("Draw with the pencil")
+        shot("r4-pencil-$screen")
     }
 
     @Config(qualifiers = REAL_COVER) @Test fun menuCover() = all("cover")
@@ -297,6 +296,35 @@ class ReviewShots {
     @Config(qualifiers = REAL_INNER) @Test fun f1Inner() = folds("inner")
     @Config(qualifiers = REAL_COVER) @Test fun f2Cover() = foldsShape("cover")
     @Config(qualifiers = REAL_INNER) @Test fun f2Inner() = foldsShape("inner")
+
+    // ---- the pencil
+
+    private fun pencil(screen: String, xDp: Float, yDp: Float) {
+        board()
+        tap("Open menu")
+        shot("p0-top-ring-$screen")
+        tap("Draw with the pencil")
+        shot("p1-pencil-panel-$screen")
+        val d = compose.activity.resources.displayMetrics.density
+        val board = compose.onNodeWithContentDescription("Board")
+        board.performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(xDp * d, yDp * d))
+            for (i in 1..30) moveTo(androidx.compose.ui.geometry.Offset((xDp + i * 4f) * d, (yDp + 18f * kotlin.math.sin(i / 4f)) * d))
+            up()
+        }
+        compose.waitForIdle()
+        shot("p2-pencil-drew-$screen")
+        tap("Eraser")
+        shot("p3-eraser-$screen")
+        tap("Put the pencil away")
+        shot("p4-pencil-away-$screen")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun p1Cover() = pencil("cover", 30f, 600f)
+    @Config(qualifiers = REAL_INNER) @Test fun p1Inner() = pencil("inner", 280f, 560f)
+    @Config(qualifiers = REAL_COVER) @Test fun p5Cover() { openPanel("d1"); shot("p5-stroke-picked-cover") }
+    @Config(qualifiers = REAL_INNER) @Test fun p5Inner() { openPanel("d1"); shot("p5-stroke-picked-inner") }
+    @Config(qualifiers = REAL_COVER) @Test fun p6Cover() { openPanel("s1"); tap("Change kind, now Sticky note"); shot("p6-sticky-kind-cover") }
 
     @Config(qualifiers = REAL_COVER) @Test fun v11Cover() = eyedropper("cover", 200f, 665f)
     @Config(qualifiers = REAL_INNER) @Test fun v11Inner() = eyedropper("inner", 300f, 640f)
