@@ -255,7 +255,7 @@ class ScreenshotTest {
     /** Opens every folded section of the panel, so the checks below find their rows. */
     private fun openAllSections() {
         val folded = androidx.compose.ui.test.SemanticsMatcher("folded section") { node ->
-            node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription)
+            node.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { null }
                 ?.any { it.startsWith("Open ") && it.endsWith(" section") } == true
         }
         repeat(12) {

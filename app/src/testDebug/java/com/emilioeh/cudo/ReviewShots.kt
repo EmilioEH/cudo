@@ -264,11 +264,11 @@ class ReviewShots {
     // ---- props-panel-v3: sections fold
 
     private val foldedMatcher = androidx.compose.ui.test.SemanticsMatcher("folded section") { node ->
-        node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription)
+        node.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { null }
             ?.any { it.startsWith("Open ") && it.endsWith(" section") } == true
     }
     private val openMatcher = androidx.compose.ui.test.SemanticsMatcher("open section") { node ->
-        node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription)
+        node.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { null }
             ?.any { it.startsWith("Fold ") && it.endsWith(" section") } == true
     }
 
