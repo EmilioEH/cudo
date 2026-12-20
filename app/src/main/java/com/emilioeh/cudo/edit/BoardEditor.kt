@@ -1399,14 +1399,23 @@ class BoardEditor(
 
     /** Changes the selected item's look as one undo step. Text is measured again. */
     fun restyle(block: (Item) -> Item) {
-        val id = selectedId ?: return
-        updateItem(id) { fitText(block(it)) }
+        val ids = restyleIds()
+        if (ids.isEmpty()) return
+        change { list -> list.map { if (it.id in ids) fitText(block(it)) else it } }
     }
 
-    /** Changes the selected item's look while a slider moves; [restyleDone] makes it one undo step. */
+    /** Changes the picked items' look while a value moves; [restyleDone] makes it one undo step. */
     fun restyleLive(block: (Item) -> Item) {
-        val id = selectedId ?: return
-        live { list -> list.map { if (it.id == id) fitText(block(it)) else it } }
+        val ids = restyleIds()
+        if (ids.isEmpty()) return
+        live { list -> list.map { if (it.id in ids) fitText(block(it)) else it } }
+    }
+
+    /** What a style change acts on: the picked items that aren't locked. */
+    private fun restyleIds(): Set<String> {
+        val ids = selectedIds
+        if (ids.isEmpty()) return emptySet()
+        return items.filter { it.id in ids && !it.locked }.mapTo(HashSet()) { it.id }
     }
 
     fun restyleDone() = endLive()

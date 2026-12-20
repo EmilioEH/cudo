@@ -550,13 +550,12 @@ fun BoardScreen(
             }
         }
         // The side panels push the board over, so what's picked stays in view beside them.
-        val columns = if (openScreen) 4 else 2
         val rightWidth = when {
             !rightOpen || typing || cropping -> 0.dp
             wide != null -> if (openScreen) 400.dp else minOf(300.dp, maxWidth * 0.64f)
-            else -> panelWidth(columns)
+            else -> panelWidth(openScreen)
         }
-        val narrowRight = if (rightWidth > 0.dp) panelWidth(columns) else 0.dp
+        val narrowRight = if (rightWidth > 0.dp) panelWidth(openScreen) else 0.dp
         val leftWidth = if (layersOpen && !typing && !cropping) (if (openScreen) 320.dp else minOf(300.dp, maxWidth * 0.8f)) else 0.dp
         val pushPx = with(density) { (leftWidth - narrowRight).toPx() }
         var pushed by remember { mutableStateOf(0f) }
@@ -753,7 +752,6 @@ fun BoardScreen(
                                     closeWide()
                                     if (wasIcons && !hasPick) rightOpen = false
                                 },
-                                columns = columns,
                                 openScreen = openScreen,
                                 modifier = Modifier
                                     .width(rightWidth.coerceAtLeast(1.dp))

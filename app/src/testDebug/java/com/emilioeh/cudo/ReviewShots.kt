@@ -189,80 +189,81 @@ class ReviewShots {
     @Config(qualifiers = REAL_COVER) @Test fun foldedLeftCover() = foldedLeft("cover")
     @Config(qualifiers = REAL_INNER) @Test fun foldedLeftInner() = foldedLeft("inner")
 
-    // ---- the right-hand panel, like a design app's sidebar
+    // ---- the right-hand panel, laid out like Figma's right sidebar (props-panel-v2)
 
     private fun openPanel(id: String) {
         board(selected = id)
         tap("Style, arrange and align")
     }
 
-    @Config(qualifiers = REAL_COVER) @Test fun panelKindsCover() {
-        openPanel("s1"); shot("p1-sticky-cover")
+    private fun kinds(screen: String) {
+        openPanel("s1"); shot("v1-sticky-$screen")
+        compose.onNodeWithContentDescription("Text color").performScrollTo(); shot("v1b-sticky-text-$screen")
     }
-    @Config(qualifiers = REAL_COVER) @Test fun panelShapeCover() { openPanel("p2"); shot("p2-shape-cover") }
-    @Config(qualifiers = REAL_COVER) @Test fun panelTextCover() { openPanel("t"); shot("p3-text-cover") }
-    @Config(qualifiers = REAL_COVER) @Test fun panelPhotoCover() { panelPhoto("cover") }
-    @Config(qualifiers = REAL_COVER) @Test fun panelArrowCover() { openPanel("a1"); shot("p5-arrow-cover") }
-    @Config(qualifiers = REAL_COVER) @Test fun panelColorCover() { panelColor("cover") }
-    @Config(qualifiers = REAL_COVER) @Test fun panelFontCover() { panelFont("cover") }
-    @Config(qualifiers = REAL_COVER) @Test fun panelNumberCover() { panelNumber("cover") }
-
-    @Config(qualifiers = REAL_INNER) @Test fun panelStickyInner() { openPanel("s1"); shot("p1-sticky-inner") }
-    @Config(qualifiers = REAL_INNER) @Test fun panelShapeInner() { openPanel("p2"); shot("p2-shape-inner") }
-    @Config(qualifiers = REAL_INNER) @Test fun panelTextInner() { openPanel("t"); shot("p3-text-inner") }
-    @Config(qualifiers = REAL_INNER) @Test fun panelPhotoInner() { panelPhoto("inner") }
-    @Config(qualifiers = REAL_INNER) @Test fun panelArrowInner() { openPanel("a1"); shot("p5-arrow-inner") }
-    @Config(qualifiers = REAL_INNER) @Test fun panelColorInner() { panelColor("inner") }
-    @Config(qualifiers = REAL_INNER) @Test fun panelFontInner() { panelFont("inner") }
-    @Config(qualifiers = REAL_INNER) @Test fun panelNumberInner() { panelNumber("inner") }
-
-    private fun panelPhoto(screen: String) {
-        openPanel("ph")
-        shot("p4-photo-$screen")
-        compose.onNodeWithContentDescription("Crop photo").performScrollTo()
-        shot("p4b-photo-tools-$screen")
+    private fun shape(screen: String) {
+        openPanel("p2"); shot("v2-shape-$screen")
+        compose.onNodeWithContentDescription("Border color").performScrollTo(); shot("v2b-shape-border-$screen")
+        compose.onNode(hasContentDescription("Change kind", substring = true)).performClick(); shot("v2c-shape-kind-$screen")
     }
-
-    private fun panelColor(screen: String) {
+    private fun text(screen: String) {
+        openPanel("t"); shot("v3-text-$screen")
+        compose.onNodeWithContentDescription("Bold").performScrollTo(); shot("v3b-text-type-$screen")
+    }
+    private fun photo(screen: String) {
+        openPanel("ph"); shot("v4-photo-$screen")
+        compose.onNodeWithContentDescription("Crop photo").performScrollTo(); shot("v4b-photo-tools-$screen")
+    }
+    private fun arrow(screen: String) {
+        openPanel("a1"); shot("v5-arrow-$screen")
+        compose.onNodeWithContentDescription("Curved").performScrollTo(); shot("v5b-arrow-ends-$screen")
+    }
+    private fun frame(screen: String) {
+        openPanel("f2"); shot("v6-frame-$screen")
+        compose.onNodeWithContentDescription("Name color").performScrollTo(); shot("v6b-frame-name-$screen")
+    }
+    private fun color(screen: String) {
         openPanel("s1")
         compose.onNodeWithContentDescription("Color").performScrollTo().performClick()
-        shot("p6-color-popup-$screen")
+        shot("v7-color-popup-$screen")
     }
-
-    private fun panelFont(screen: String) {
+    private fun font(screen: String) {
         openPanel("t")
         compose.onNodeWithContentDescription("Font").performScrollTo().performClick()
-        shot("p7-font-drill-$screen")
+        shot("v8-font-drill-$screen")
     }
-
-    private fun panelNumber(screen: String) {
-        openPanel("s1")
-        compose.onNode(hasContentDescription("Width", substring = true)).performClick()
-        compose.waitForIdle()
-        compose.onNodeWithContentDescription("Type width").performTextReplacement("18")
-        shot("p8-number-typing-$screen")
-    }
-
-    // ---- scrolling the panel, and typing a number with the keyboard up
-
-    private fun panelScrolled(screen: String) {
-        openPanel("p2")
-        compose.onNodeWithContentDescription("Border color").performScrollTo()
-        shot("p9-panel-scrolled-$screen")
-    }
-
-    private fun panelKeyboard(screen: String, keyboard: Int) {
+    private fun keyboard(screen: String, keyboard: Int) {
         openPanel("p2")
         compose.onNode(hasContentDescription("Corners", substring = true)).performScrollTo().performClick()
         compose.waitForIdle()
         bars(keyboard)
         compose.mainClock.advanceTimeBy(1_000)
-        shot("p10-keyboard-$screen")
+        shot("v9-keyboard-$screen")
+    }
+    private fun scrolled(screen: String) {
+        openPanel("s1")
+        compose.onNodeWithContentDescription("Bold").performScrollTo()
+        shot("v10-scrolled-$screen")
     }
 
-    @Config(qualifiers = REAL_COVER) @Test fun panelScrolledCover() = panelScrolled("cover")
-    @Config(qualifiers = REAL_INNER) @Test fun panelScrolledInner() = panelScrolled("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun v1Cover() = kinds("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun v1Inner() = kinds("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun v2Cover() = shape("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun v2Inner() = shape("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun v3Cover() = text("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun v3Inner() = text("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun v4Cover() = photo("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun v4Inner() = photo("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun v5Cover() = arrow("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun v5Inner() = arrow("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun v6Cover() = frame("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun v6Inner() = frame("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun v7Cover() = color("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun v7Inner() = color("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun v8Cover() = font("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun v8Inner() = font("inner")
     // The phone's keyboard is about 330dp tall on the cover screen and 300dp on the inner screen.
-    @Config(qualifiers = REAL_COVER) @Test fun panelKeyboardCover() = panelKeyboard("cover", 330)
-    @Config(qualifiers = REAL_INNER) @Test fun panelKeyboardInner() = panelKeyboard("inner", 300)
+    @Config(qualifiers = REAL_COVER) @Test fun v9Cover() = keyboard("cover", 330)
+    @Config(qualifiers = REAL_INNER) @Test fun v9Inner() = keyboard("inner", 300)
+    @Config(qualifiers = REAL_COVER) @Test fun v10Cover() = scrolled("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun v10Inner() = scrolled("inner")
 }

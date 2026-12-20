@@ -348,7 +348,7 @@ class ScreenshotTest {
         board(items = notes, picked = listOf("s1", "s2", "hl"))
         actions()
         panel()
-        inPanel("Group picked items").assertExists()
+        compose.onNodeWithContentDescription("Group picked items").assertExists()
         inPanel("Space evenly across").assertExists()
         shot("25-align-panel-cover")
     }
@@ -437,8 +437,11 @@ class ScreenshotTest {
         compose.waitForIdle()
         actions()
         panel()
-        tapIn("Diamond")
-        compose.onNodeWithContentDescription("Diamond").assertIsSelected()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Change kind", substring = true)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Diamond").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Change kind, now Diamond").assertExists()
         shot("44-box-changed-to-diamond-cover")
     }
     @Config(qualifiers = COVER) @Test fun roundCornersCover() {
@@ -621,7 +624,7 @@ class ScreenshotTest {
         board(items = playButton, selected = "ring")
         actions()
         panel()
-        inPanel("Ungroup picked items").assertExists()
+        compose.onNodeWithContentDescription("Ungroup picked items").assertExists()
         shot("62-grouped-cover")
     }
 
@@ -672,7 +675,7 @@ class ScreenshotTest {
         board(items = photos, picked = photos.filter { it.kind == ItemKind.Photo }.map { it.id })
         actions()
         panel()
-        inPanel("Make a collage of picked photos").assertExists()
+        compose.onNodeWithContentDescription("Make a collage of picked photos").assertExists()
         shot("67-collage-button-cover")
     }
     @Config(qualifiers = COVER) @Test fun collageSelectedCover() {

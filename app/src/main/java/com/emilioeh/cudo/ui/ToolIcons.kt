@@ -611,4 +611,7 @@ object ToolIcons {
     val ChevronRight = icon("ChevronRight") {
         line { moveTo(9f, 5f); lineTo(16f, 12f); lineTo(9f, 19f) }
     }
+    val ChevronDown = icon("ChevronDown") {
+        line { moveTo(6f, 9f); lineTo(12f, 15f); lineTo(18f, 9f) }
+    }
 }
