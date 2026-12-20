@@ -239,7 +239,7 @@ fun ItemPanel(
             return@Surface
         }
         val header = panelHeader(editor)
-        val sections = propSections(editor, hooks)
+        val sections = propSections(editor, hooks, compact = !openScreen)
         // Folded sections, by title, for this screen; kept between items and between visits.
         val context = LocalContext.current
         val prefs = remember { context.getSharedPreferences("cudo_prefs", android.content.Context.MODE_PRIVATE) }
@@ -910,7 +910,7 @@ fun panelHeader(editor: BoardEditor): PanelHeader {
 }
 
 /** The sections for what's picked, in Figma's order, each with its one-line summary for when it's folded. */
-fun propSections(editor: BoardEditor, hooks: PanelHooks): List<PropSection> {
+fun propSections(editor: BoardEditor, hooks: PanelHooks, compact: Boolean = false): List<PropSection> {
     val item = editor.selected
     val picked = editor.picked.filter { !it.locked }
     fun n(v: Float) = v.roundToInt().toString().replace('-', '−')
@@ -941,7 +941,8 @@ fun propSections(editor: BoardEditor, hooks: PanelHooks): List<PropSection> {
             "Line" -> listOfNotNull(number?.let { n(it) }, dash).joinToString(", ").ifEmpty { "Mixed" }
             "Typography" -> {
                 val font = s.rows.filterIsInstance<DrillRow>().firstOrNull()?.drill?.text
-                listOfNotNull(font, number?.let { n(it) }).joinToString(", ")
+                // On the narrow cover screen the size alone fits beside the pencil.
+                if (compact) number?.let { n(it) } ?: "Mixed" else listOfNotNull(font, number?.let { n(it) }).joinToString(", ")
             }
             "Frame" -> item?.frameTitle()
             else -> null
