@@ -616,6 +616,24 @@ fun BoardScreen(
             BoardCanvas(editor, painter, Modifier.fillMaxSize())
             EditOverlay(editor, painter)
             if (showHint) EmptyHint(Modifier.align(Alignment.Center).padding(horizontal = if (openScreen) 96.dp else 32.dp))
+            if (editor.colorPick != null) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.inverseSurface,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .padding(start = 12.dp, top = 76.dp)
+                        .widthIn(max = 240.dp),
+                ) {
+                    Text(
+                        "Drag on the board to pick a color",
+                        color = MaterialTheme.colorScheme.inverseOnSurface,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    )
+                }
+            }
             val chromeShown = !typing && !cropping
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 TopPill(

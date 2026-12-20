@@ -141,7 +141,13 @@ class NumberProp(
 )
 
 /** A color, shown as its swatch; a tap brings a small pop-up of colors by the row. */
-class ColorProp(val name: String, val current: Long?, val choices: List<ArcItem>)
+class ColorProp(
+    val name: String,
+    val current: Long?,
+    val choices: List<ArcItem>,
+    /** How a color from the eyedropper goes on the item. */
+    val apply: ((Item, Long) -> Item)? = null,
+)
 
 /** A value that opens a page one level deeper, like the font list. */
 class DrillProp(val name: String, val text: String, val style: TextStyle?, val icon: ImageVector?, val onClick: () -> Unit)
@@ -272,7 +278,7 @@ fun ItemPanel(
                             }
                             is StripRow -> StripRowView(row, if (openScreen) 304.dp else 200.dp)
                             is PresetRow -> StripRowView(StripRow(listOf(row.presets)), if (openScreen) 304.dp else 200.dp, quiet = true)
-                            is ColorRow -> ColorRowView(row.color, openScreen)
+                            is ColorRow -> ColorRowView(editor, row.color, openScreen)
                             is DrillRow -> DrillRowView(row.drill)
                             is ButtonRow -> ButtonRowView(row.item)
                         }
@@ -602,7 +608,7 @@ private fun ButtonRowView(item: ArcItem) {
 /** A color: its swatch and name; a tap brings a small pop-up of colors by the row. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ColorRowView(prop: ColorProp, openScreen: Boolean) {
+private fun ColorRowView(editor: BoardEditor, prop: ColorProp, openScreen: Boolean) {
     val scheme = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
     Box {
@@ -637,13 +643,68 @@ private fun ColorRowView(prop: ColorProp, openScreen: Boolean) {
             )
             Icon(ToolIcons.ChevronDown, contentDescription = null, modifier = Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
         }
+        val picking = open && prop.apply != null && editor.colorPick != null
         if (open) Popup(
             popupPositionProvider = BesidePanel(with(LocalDensity.current) { 4.dp.roundToPx() }),
-            onDismissRequest = { open = false },
-            properties = PopupProperties(focusable = true),
+            onDismissRequest = { if (editor.colorPick == null) open = false },
+            // While the eyedropper is out, touches go through to the board and the pop-up stays.
+            properties = PopupProperties(focusable = !picking, dismissOnClickOutside = !picking, dismissOnBackPress = !picking),
         ) {
           Surface(shape = RoundedCornerShape(16.dp), color = scheme.surfaceContainer, shadowElevation = 8.dp) {
-            FlowRow(maxItemsInEachRow = if (openScreen) 4 else 2, modifier = Modifier.padding(6.dp)) {
+           Column(Modifier.padding(6.dp)) {
+            if (prop.apply != null) {
+                val apply = prop.apply
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(PANEL_TAP)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (picking) scheme.secondaryContainer else Color.Transparent)
+                            .clickable(role = Role.Button) {
+                                if (editor.colorPick != null) editor.cancelColorPick() else editor.startColorPick(apply)
+                            }
+                            .semantics {
+                                contentDescription = if (picking) "Stop picking a color" else "Pick a color from the board"
+                                selected = picking
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(ToolIcons.Eyedropper, contentDescription = null, modifier = Modifier.size(22.dp), tint = if (picking) scheme.onSecondaryContainer else scheme.onSurface)
+                    }
+                    if (openScreen) {
+                        Text(
+                            if (picking) "Drag on the board" else "Pick from board",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 4.dp, end = 8.dp),
+                        )
+                    }
+                }
+                val recent = editor.recentColors
+                if (!picking && recent.isNotEmpty()) {
+                    FlowRow(maxItemsInEachRow = if (openScreen) 4 else 2) {
+                        for (c in recent.take(if (openScreen) 4 else 2)) {
+                            Box(
+                                Modifier
+                                    .size(PANEL_TAP)
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.Button) {
+                                        open = false
+                                        editor.restyle { apply(it, c) }
+                                    }
+                                    .semantics {
+                                        contentDescription = "Recent color"
+                                        selected = c == prop.current
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) { Dot(c, false, c == prop.current, 38.dp) }
+                        }
+                    }
+                }
+                if (!picking) HorizontalDivider(Modifier.padding(vertical = 4.dp), color = scheme.outlineVariant)
+            }
+            // While the eyedropper is out, the pop-up shrinks to its button, so it covers little of the board.
+            if (!picking) FlowRow(maxItemsInEachRow = if (openScreen) 4 else 2) {
                 for (choice in prop.choices) {
                     Box(
                         Modifier
@@ -667,6 +728,7 @@ private fun ColorRowView(prop: ColorProp, openScreen: Boolean) {
                     }
                 }
             }
+           }
           }
         }
     }
@@ -937,7 +999,7 @@ fun propSections(editor: BoardEditor, hooks: PanelHooks): List<PropSection> {
             val removable = filled == true && all.all { it.strokeColor != Look.NONE }
             sections += PropSection(
                 "Fill",
-                if (filled == false) emptyList() else listOf(ColorRow(ColorProp("Fill", fill, named(fillItems(editor, sh, ref), "Fill").filter { it.swatch != Look.NONE }))),
+                if (filled == false) emptyList() else listOf(ColorRow(ColorProp("Fill", fill, named(fillItems(editor, sh, ref), "Fill").filter { it.swatch != Look.NONE }, apply = { it, c -> if (it.kind != ItemKind.Box) it else if (it.hasFill) it.copy(fillArgb = c) else it.asFilled().copy(fillArgb = c) }))),
                 actions = when (filled) {
                     false -> listOf(ArcItem("+", ToolIcons.Plus, "Add fill") { editor.restyle { if (it.kind == ItemKind.Box) it.asFilled() else it } })
                     true -> if (removable) listOf(ArcItem("−", ToolIcons.Minus, "Remove fill") { editor.restyle { if (it.kind == ItemKind.Box) it.asOutline() else it } }) else emptyList()
@@ -948,13 +1010,13 @@ fun propSections(editor: BoardEditor, hooks: PanelHooks): List<PropSection> {
         ItemKind.Icon -> sections += PropSection(
             "Fill",
             listOf(
-                ColorRow(ColorProp("Color", all.same { it.mainColor }, colorItems(editor, sh, "Color", ref.mainColor, none = false) { it, c -> it.withMainColor(c) })),
+                ColorRow(ColorProp("Color", all.same { it.mainColor }, colorItems(editor, sh, "Color", ref.mainColor, none = false) { it, c -> it.withMainColor(c) }, apply = { it, c -> it.withMainColor(c) })),
                 StripRow(listOf(fillItems(editor, sh, ref))),
             ),
         )
         else -> sections += PropSection(
             if (kind == ItemKind.Line) "Color" else "Fill",
-            listOf(ColorRow(ColorProp("Color", all.same { it.mainColor }, colorItems(editor, sh, "Color", ref.mainColor, none = false) { it, c -> it.withMainColor(c) }))),
+            listOf(ColorRow(ColorProp("Color", all.same { it.mainColor }, colorItems(editor, sh, "Color", ref.mainColor, none = false) { it, c -> it.withMainColor(c) }, apply = { it, c -> it.withMainColor(c) }))),
         )
     }
 
@@ -1007,6 +1069,7 @@ fun propSections(editor: BoardEditor, hooks: PanelHooks): List<PropSection> {
                                 "Border color",
                                 all.same { it.strokeColor },
                                 named(colorItems(editor, sh, "Border color", ref.strokeColor, none = false) { it, c -> it.withBorderColor(c) }, "Border"),
+                                apply = { it, c -> it.withBorderColor(c) },
                             ),
                         ),
                     )
@@ -1065,6 +1128,7 @@ fun propSections(editor: BoardEditor, hooks: PanelHooks): List<PropSection> {
                                 "Text color",
                                 all.same { if (it.textArgb == Look.AUTO) Look.AUTO else it.inkColor },
                                 named(colorItems(editor, sh, "Text color", ref.inkColor, none = false, auto = ref.textArgb == Look.AUTO) { it, c -> it.copy(textArgb = c) }, "Text"),
+                                apply = { it, c -> it.copy(textArgb = c) },
                             ),
                         ),
                     )
@@ -1101,6 +1165,7 @@ fun propSections(editor: BoardEditor, hooks: PanelHooks): List<PropSection> {
                             "Name color",
                             if (item.titleArgb == Look.AUTO) Look.AUTO else item.titleArgb,
                             named(colorItems(editor, sh, "Name color", item.titleArgb, none = false, auto = item.titleArgb == Look.AUTO) { it, c -> it.copy(titleArgb = c) }, "Name"),
+                            apply = { it, c -> it.copy(titleArgb = c) },
                         ),
                     ),
                 ),

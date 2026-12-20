@@ -204,6 +204,49 @@ class BoardEditor(
     var loupeTarget by mutableStateOf<Pair<Float, Float>?>(null)
         private set
 
+    /** While the eyedropper is out: how to put the picked color on the picked items. */
+    var colorPick by mutableStateOf<((Item, Long) -> Item)?>(null)
+        private set
+
+    /** The color under the finger while the eyedropper drags. */
+    var pickedColor by mutableStateOf<Long?>(null)
+        private set
+
+    /** Colors taken with the eyedropper, newest first. */
+    var recentColors by mutableStateOf<List<Long>>(emptyList())
+        private set
+
+    /** Takes out the eyedropper; the next touch on the board picks a color for [apply]. */
+    fun startColorPick(apply: (Item, Long) -> Item) {
+        colorPick = apply
+        pickedColor = null
+    }
+
+    /** Puts the eyedropper away without picking. */
+    fun cancelColorPick() {
+        colorPick = null
+        pickedColor = null
+        loupe = null
+        loupeTarget = null
+    }
+
+    /** Shows the magnifier at the finger and the color under it, while the eyedropper drags. */
+    fun colorPickAt(sx: Float, sy: Float, argb: Long) {
+        loupe = sx to sy
+        loupeTarget = null
+        pickedColor = argb
+    }
+
+    /** The finger lifted: the color under it goes on the picked items and into the recent colors. */
+    fun finishColorPick() {
+        val apply = colorPick
+        val c = pickedColor
+        cancelColorPick()
+        if (apply == null || c == null) return
+        restyle { apply(it, c) }
+        recentColors = (listOf(c) + recentColors.filter { it != c }).take(6)
+    }
+
     /** A short label shown by the finger while sizing, turning or drawing: a size or an angle. */
     var readout by mutableStateOf<Readout?>(null)
         private set
@@ -1617,6 +1660,10 @@ class BoardEditor(
 
     /** Back: stop typing, then let go of the selection, then leave the board. True if handled. */
     fun back(): Boolean = when {
+        colorPick != null -> {
+            cancelColorPick()
+            true
+        }
         croppingId != null -> {
             cancelCrop()
             true

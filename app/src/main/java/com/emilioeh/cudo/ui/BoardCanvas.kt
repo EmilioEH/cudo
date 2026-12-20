@@ -17,6 +17,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
@@ -53,6 +60,32 @@ fun BoardCanvas(editor: BoardEditor, painter: ItemPainter, modifier: Modifier = 
             .pointerInput(editor) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    if (editor.colorPick != null) {
+                        // The eyedropper: what's under the finger, from a still picture of the board.
+                        val w = size.width.coerceAtLeast(1)
+                        val h = size.height.coerceAtLeast(1)
+                        val still = ImageBitmap(w, h)
+                        CanvasDrawScope().draw(Density(density), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(still), Size(w.toFloat(), h.toFloat())) {
+                            drawScene(editor, painter, colors.background, colors.dot, picks = false)
+                        }
+                        val pixels = still.asAndroidBitmap()
+                        fun at(p: Offset): Long {
+                            val x = p.x.toInt().coerceIn(0, w - 1)
+                            val y = p.y.toInt().coerceIn(0, h - 1)
+                            return pixels.getPixel(x, y).toLong() and 0xFFFFFFFFL
+                        }
+                        down.consume()
+                        editor.colorPickAt(down.position.x, down.position.y, at(down.position))
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val c = ev.changes.firstOrNull { it.id == down.id }
+                            if (c == null || !c.pressed) break
+                            c.consume()
+                            editor.colorPickAt(c.position.x, c.position.y, at(c.position))
+                        }
+                        editor.finishColorPick()
+                        return@awaitEachGesture
+                    }
                     val slop = viewConfiguration.touchSlop
                     val start = down.position
                     var last = start
@@ -108,7 +141,13 @@ fun BoardCanvas(editor: BoardEditor, painter: ItemPainter, modifier: Modifier = 
         editor.loupe?.let { (fx, fy) ->
             val target = editor.loupeTarget?.let { (tx, ty) -> Offset(tx, ty) } ?: Offset(fx, fy)
             val center = Loupe.place(fx, fy, size.width, size.height, density, top = top)
-            drawLoupe(target, center, colors.background) { drawScene(editor, painter, colors.background, colors.dot) }
+            drawLoupe(target, center, colors.background) { drawScene(editor, painter, colors.background, colors.dot, picks = editor.colorPick == null) }
+            editor.pickedColor?.let { c ->
+                // The eyedropper's color, as a ring around the magnifier.
+                val r = Loupe.RADIUS_DP * density
+                drawCircle(Color(c), radius = r + 7f * density, center = center, style = Stroke(9f * density))
+                drawCircle(Color.White, radius = r + 11.5f * density, center = center, style = Stroke(1.5f * density))
+            }
         }
         editor.readout?.let { r ->
             val center = Loupe.place(r.x, r.y, size.width, size.height, density, top = top)
@@ -118,7 +157,7 @@ fun BoardCanvas(editor: BoardEditor, painter: ItemPainter, modifier: Modifier = 
 }
 
 /** Everything on the board: dot paper, items, and what shows which items are picked. */
-private fun DrawScope.drawScene(editor: BoardEditor, painter: ItemPainter, background: Color, dot: Color) {
+private fun DrawScope.drawScene(editor: BoardEditor, painter: ItemPainter, background: Color, dot: Color, picks: Boolean = true) {
     val cam = editor.camera.value
     drawRect(background)
     drawDots(cam, dot, density)
@@ -131,7 +170,7 @@ private fun DrawScope.drawScene(editor: BoardEditor, painter: ItemPainter, backg
     if (crop != null) {
         val corners = crop.second.corners().map { (x, y) -> editor.screenX(x) to editor.screenY(y) }
         drawCropFrame(corners, editor.cropHandles().map { it.first })
-    } else {
+    } else if (picks) {
         val picked = editor.picked
         val handles = editor.handles()
         // A group shows one box around it, not an outline per item.

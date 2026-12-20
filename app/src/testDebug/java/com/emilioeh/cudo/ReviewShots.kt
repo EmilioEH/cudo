@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -244,6 +245,24 @@ class ReviewShots {
         compose.onNodeWithContentDescription("Bold").performScrollTo()
         shot("v10-scrolled-$screen")
     }
+
+    private fun eyedropper(screen: String, xDp: Float, yDp: Float) {
+        openPanel("s1")
+        compose.onNodeWithContentDescription("Color").performScrollTo().performClick()
+        shot("v11-eyedropper-popup-$screen")
+        tap("Pick a color from the board")
+        val d = compose.activity.resources.displayMetrics.density
+        val board = compose.onNodeWithContentDescription("Board")
+        board.performTouchInput { down(androidx.compose.ui.geometry.Offset(xDp * d, yDp * d)) }
+        board.performTouchInput { moveTo(androidx.compose.ui.geometry.Offset((xDp + 6) * d, (yDp + 4) * d)) }
+        shot("v11b-eyedropper-picking-$screen")
+        board.performTouchInput { up() }
+        compose.waitForIdle()
+        shot("v11c-eyedropper-picked-$screen")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun v11Cover() = eyedropper("cover", 200f, 665f)
+    @Config(qualifiers = REAL_INNER) @Test fun v11Inner() = eyedropper("inner", 300f, 640f)
 
     @Config(qualifiers = REAL_COVER) @Test fun v1Cover() = kinds("cover")
     @Config(qualifiers = REAL_INNER) @Test fun v1Inner() = kinds("inner")
