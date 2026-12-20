@@ -253,7 +253,9 @@ class ScreenshotTest {
 
     /** Taps a choice in the panel, scrolling to it first. */
     private fun tapIn(description: String) {
-        compose.onNodeWithContentDescription(description).performScrollTo().performClick()
+        val node = compose.onNodeWithContentDescription(description)
+        runCatching { node.performScrollTo() } // the panel's top row doesn't scroll
+        node.performClick()
         compose.waitForIdle()
     }
 

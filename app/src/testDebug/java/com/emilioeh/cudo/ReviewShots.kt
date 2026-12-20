@@ -202,7 +202,7 @@ class ReviewShots {
     }
     private fun shape(screen: String) {
         openPanel("p2"); shot("v2-shape-$screen")
-        compose.onNodeWithContentDescription("Border color").performScrollTo(); shot("v2b-shape-border-$screen")
+        compose.onNodeWithContentDescription("Add border").performScrollTo(); shot("v2b-shape-border-$screen")
         compose.onNode(hasContentDescription("Change kind", substring = true)).performClick(); shot("v2c-shape-kind-$screen")
     }
     private fun text(screen: String) {
