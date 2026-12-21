@@ -34,6 +34,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.ui.draganddrop.mimeTypes
+import androidx.compose.ui.draganddrop.toAndroidDragEvent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -163,7 +166,7 @@ private class Saver<T>(var last: T) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun BoardScreen(
     board: Board,
@@ -261,6 +264,39 @@ fun BoardScreen(
                     1 -> tell(if (uris.size == 1) "That photo couldn't be added." else "One photo couldn't be added.")
                     else -> tell("$failed photos couldn't be added.")
                 }
+            }
+        }
+    }
+
+    // Pictures dragged in from another app, like the screenshot preview, land where they're dropped.
+    val activity = context as? android.app.Activity
+    val dropTarget = remember(editor, photosDir) {
+        object : androidx.compose.ui.draganddrop.DragAndDropTarget {
+            override fun onDrop(event: androidx.compose.ui.draganddrop.DragAndDropEvent): Boolean {
+                val drag = event.toAndroidDragEvent()
+                val dir = photosDir ?: return false
+                val clip = drag.clipData ?: return false
+                val uris = (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+                if (uris.isEmpty()) return false
+                // The other app lends its pictures only while these permissions are held.
+                val lent = activity?.requestDragAndDropPermissions(drag)
+                val at = editor.worldX(drag.x) to editor.worldY(drag.y)
+                importing = uris.size
+                scope.launch {
+                    val added = try {
+                        withContext(Dispatchers.IO) { uris.mapNotNull { importer.import(it, dir) } }
+                    } finally {
+                        lent?.release()
+                    }
+                    importing = 0
+                    editor.addPhotos(added, at)
+                    when (val failed = uris.size - added.size) {
+                        0 -> Unit
+                        1 -> tell(if (uris.size == 1) "That picture couldn't be added." else "One picture couldn't be added.")
+                        else -> tell("$failed pictures couldn't be added.")
+                    }
+                }
+                return true
             }
         }
     }
@@ -670,7 +706,27 @@ fun BoardScreen(
         }
         val topRoom = 76.dp
         Box(Modifier.fillMaxSize()) {
-            BoardCanvas(editor, painter, Modifier.fillMaxSize())
+            // A tap on the board closes what's open over it first: a side panel, or a menu ring.
+            val closeOnTap: () -> Boolean = {
+                when {
+                    editor.drawing || typing || cropping -> false
+                    layersOpen -> { layersOpen = false; true }
+                    rightOpen -> { closeWide(); rightOpen = false; true }
+                    arc.open && (arc.ring != Ring.Item || arc.depth > 1) -> { arc.close(); true }
+                    else -> false
+                }
+            }
+            BoardCanvas(
+                editor,
+                painter,
+                Modifier
+                    .fillMaxSize()
+                    .dragAndDropTarget(
+                        shouldStartDragAndDrop = { ev -> ev.mimeTypes().any { it.startsWith("image/") } },
+                        target = dropTarget,
+                    ),
+                onTap = closeOnTap,
+            )
             EditOverlay(editor, painter)
             if (showHint) EmptyHint(Modifier.align(Alignment.Center).padding(horizontal = if (openScreen) 96.dp else 32.dp))
             if (editor.colorPick != null) {
@@ -711,13 +767,21 @@ fun BoardScreen(
                     onSettings = { settingsOpen = true },
                     modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
                 )
-                PlaceHint(editor, Modifier.align(Alignment.TopCenter).padding(top = topRoom, end = rightWidth))
-                if (exportRequest != null) {
-                    Chrome(Modifier.align(Alignment.TopCenter).padding(top = topRoom)) {
-                        Text("Exporting…", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                // Hints, progress and messages stack under the top bar, clear of the menu, the map and the panels.
+                Column(
+                    Modifier.align(Alignment.TopCenter).padding(top = topRoom, end = rightWidth, start = leftWidth),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PlaceHint(editor)
+                    if (exportRequest != null) {
+                        Chrome {
+                            Text("Exporting…", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                        }
                     }
+                    TopNotes(editor, importing, cuttingOut)
+                    SnackbarHost(snackbar, Modifier.padding(horizontal = 16.dp)) { CudoMessage(it) }
                 }
-                TopNotes(editor, importing, cuttingOut, Modifier.align(Alignment.TopCenter).padding(top = topRoom, end = rightWidth))
                 if (chromeShown && !keyboardUp) {
                     // The mini map sits in the bottom corner away from the menu.
                     MiniMap(
@@ -733,16 +797,6 @@ fun BoardScreen(
                     )
                 }
                 if (cropping) CropBar(editor, Modifier.align(Alignment.BottomCenter).padding(12.dp))
-                SnackbarHost(
-                    snackbar,
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(
-                            bottom = if (cropping) 84.dp else 16.dp,
-                            start = if (arcLeft) arcSize.outer else 160.dp,
-                            end = if (arcLeft) 160.dp else arcSize.outer,
-                        ),
-                )
             }
             // The menu pivots on the very corner of the screen. It hides behind the keyboard.
             if (chromeShown && !keyboardUp) {

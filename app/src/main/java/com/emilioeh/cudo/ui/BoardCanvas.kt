@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -38,6 +39,12 @@ import com.emilioeh.cudo.edit.BoardEditor
 import com.emilioeh.cudo.model.Camera
 import kotlin.math.floor
 
+/** How close to the view's edge, in dp, a dragged item starts taking the board along. */
+private const val EDGE_ZONE_DP = 56f
+
+/** The fastest the board moves under a dragged item at the very edge, in dp per frame. */
+private const val EDGE_SPEED_DP = 14f
+
 /** Board grid spacing in board units (dp at 100% zoom). */
 const val GRID_STEP = 24f
 
@@ -49,10 +56,17 @@ private enum class Start { Tap, Drag, Multi, LongPress }
  * item, locked ones too.
  */
 @Composable
-fun BoardCanvas(editor: BoardEditor, painter: ItemPainter, modifier: Modifier = Modifier) {
+fun BoardCanvas(
+    editor: BoardEditor,
+    painter: ItemPainter,
+    modifier: Modifier = Modifier,
+    /** Called on a tap before the board acts on it; true means the tap closed something open and goes no further. */
+    onTap: () -> Boolean = { false },
+) {
     val colors = LocalCanvasColors.current
     val density = LocalDensity.current.density
     val labels = rememberTextMeasurer(cacheSize = 8)
+    val tapFirst by androidx.compose.runtime.rememberUpdatedState(onTap)
     Canvas(
         modifier
             .clipToBounds()
@@ -105,7 +119,7 @@ fun BoardCanvas(editor: BoardEditor, painter: ItemPainter, modifier: Modifier = 
                     } ?: Start.LongPress
 
                     when (how) {
-                        Start.Tap -> editor.tap(start.x, start.y)
+                        Start.Tap -> if (!tapFirst()) editor.tap(start.x, start.y)
                         Start.LongPress -> {
                             editor.longPress(start.x, start.y)
                             waitForAllUp()
@@ -113,8 +127,28 @@ fun BoardCanvas(editor: BoardEditor, painter: ItemPainter, modifier: Modifier = 
                         Start.Multi -> transformLoop(editor)
                         Start.Drag -> {
                             editor.dragStart(start.x, start.y)
+                            // Near the edge of the view, a dragged item takes the board along with it.
+                            val edge = EDGE_ZONE_DP * density
+                            fun edgeScroll(p: Offset) {
+                                if (!editor.dragScrolls) return
+                                fun push(at: Float, size: Float): Float = when {
+                                    at < edge -> (edge - at) / edge
+                                    at > size - edge -> -(at - (size - edge)) / edge
+                                    else -> 0f
+                                }
+                                val vx = push(p.x, size.width.toFloat())
+                                val vy = push(p.y, size.height.toFloat())
+                                if (vx == 0f && vy == 0f) return
+                                val step = EDGE_SPEED_DP * density
+                                editor.scrollBy(vx.coerceIn(-1f, 1f) * step, vy.coerceIn(-1f, 1f) * step)
+                                editor.dragTo(p.x, p.y, 0f, 0f)
+                            }
                             while (true) {
-                                val ev = awaitPointerEvent()
+                                val ev = withTimeoutOrNull(16L) { awaitPointerEvent() }
+                                if (ev == null) {
+                                    edgeScroll(last)
+                                    continue
+                                }
                                 if (ev.changes.count { it.pressed } >= 2) {
                                     editor.dragCancel()
                                     transformLoop(editor)
@@ -129,6 +163,7 @@ fun BoardCanvas(editor: BoardEditor, painter: ItemPainter, modifier: Modifier = 
                                 last = c.position
                                 c.consume()
                                 editor.dragTo(c.position.x, c.position.y, delta.x, delta.y)
+                                edgeScroll(c.position)
                             }
                         }
                     }

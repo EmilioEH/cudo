@@ -3,6 +3,8 @@ package com.emilioeh.cudo.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -81,3 +83,28 @@ fun RenameDialog(
     )
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
+
+/**
+ * Cudo's own message pill, in the dark board style, for short notes like "Saved to your photos".
+ * Wide enough for one or two lines on the cover screen, with its action (like Undo) beside it.
+ */
+@Composable
+fun CudoMessage(data: androidx.compose.material3.SnackbarData, modifier: Modifier = Modifier) {
+    Chrome(modifier.widthIn(max = 440.dp), shape = RoundedCornerShape(24.dp)) {
+        androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text(
+                data.visuals.message,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 3,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .padding(start = 18.dp, end = if (data.visuals.actionLabel == null) 18.dp else 4.dp, top = 12.dp, bottom = 12.dp),
+            )
+            val action = data.visuals.actionLabel
+            if (action != null) {
+                TextButton(onClick = { data.performAction() }) { Text(action) }
+            }
+        }
+    }
+}
+

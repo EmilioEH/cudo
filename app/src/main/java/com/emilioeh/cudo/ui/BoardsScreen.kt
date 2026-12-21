@@ -97,7 +97,7 @@ fun BoardsScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { SnackbarHost(snackbar) { CudoMessage(it) } },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onCreate,

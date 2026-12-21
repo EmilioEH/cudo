@@ -161,13 +161,21 @@ fun arcItems(arc: ArcState, editor: BoardEditor, hooks: ArcHooks): List<ArcItem>
     }
 }
 
-/** With something picked: select more, duplicate, export, lock and delete. */
+/** With something picked: select more, group or ungroup, duplicate, export, lock and delete. */
 private fun itemActions(arc: ArcState, editor: BoardEditor, hooks: ArcHooks): List<ArcItem> {
     val picked = editor.picked
     val locked = picked.isNotEmpty() && picked.all { it.locked }
-    return listOf(
+    return listOfNotNull(
         ArcItem("Select more", ToolIcons.SelectMore, "Select more", on = editor.addMode) {
             editor.addMode = !editor.addMode
+        },
+        when {
+            editor.canUngroup -> ArcItem("Ungroup", ToolIcons.Ungroup, "Ungroup") { editor.ungroup() }
+            picked.size > 1 -> ArcItem("Group", ToolIcons.Group, "Group", enabled = editor.canGroup) {
+                editor.group()
+                editor.addMode = false
+            }
+            else -> null
         },
         ArcItem("Duplicate", ToolIcons.Copy, "Duplicate") { editor.duplicate() },
         ArcItem("Export", ToolIcons.Export, "Export") { hooks.export() },

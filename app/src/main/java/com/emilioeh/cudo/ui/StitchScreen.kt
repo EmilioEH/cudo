@@ -244,7 +244,7 @@ fun StitchScreen(
                     }
                 }
             }
-            if (snackbar != null) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
+            if (snackbar != null) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp, start = 16.dp, end = 16.dp)) { CudoMessage(it) }
         }
     }
 }
