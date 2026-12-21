@@ -410,35 +410,56 @@ class ReviewShots {
         bars(keyboard = 0)
     }
 
-    private fun snapping(screen: String) {
+    private fun g1(screen: String) {
         snapBoard(snapItems)
         shot("g1-dots-$screen")
-        // Dragging the purple note: its top and middle line up with the other note's, with gaps all round.
+    }
+
+    /** Dragging the purple note: its top and middle line up with the other note's, with gaps all round. */
+    private fun g2(screen: String) {
         snapBoard(snapItems, selected = "s2")
         compose.runOnUiThread { snapEditor!!.showSnap("s2") }
         shot("g2-drag-gaps-$screen")
-        // Three notes evenly spaced: the matching gaps show pink.
+    }
+
+    /** Three notes evenly spaced: the matching gaps show pink. */
+    private fun g3(screen: String) {
         snapBoard(equalItems, selected = "e2")
         compose.runOnUiThread { snapEditor!!.showSnap("e2") }
         shot("g3-equal-gaps-$screen")
-        // Resizing the button narrower: its right edge snaps to the header's right edge.
+    }
+
+    /** Resizing the button narrower: its right edge snaps to the header's right edge. */
+    private fun g4(screen: String) {
         val narrower = snapItems.map { if (it.id == "bt") it.copy(x = 25f, w = 190f) else it }
         snapBoard(narrower, selected = "bt")
         compose.runOnUiThread {
             val e = snapEditor!!
             e.showSnap("bt")
-            e.snapView = e.snapView?.copy(guides = listOf(com.emilioeh.cudo.model.Guide(190f, -110f, 190f, 214f)), gaps = e.snapView!!.gaps)
+            e.snapView = e.snapView?.copy(guides = listOf(com.emilioeh.cudo.model.Guide(190f, -110f, 190f, 214f)))
         }
         shot("g4-resize-snap-$screen")
-        // Header picked, long press on the purple note: the distances between the two.
+    }
+
+    /** Header picked, long press on the purple note: the distances between the two. */
+    private fun g5(screen: String) {
         snapBoard(snapItems, selected = "hd")
         compose.runOnUiThread { snapEditor!!.measureBetween("hd", "s2") }
         shot("g5-measure-$screen")
-        // The magnet off: nothing snaps, the dots and red lines stay.
+    }
+
+    /** The magnet off: nothing snaps, the dots and red lines stay. */
+    private fun g6(screen: String) {
         snapBoard(snapItems)
         tap("Snapping on, tap to turn off")
         compose.mainClock.advanceTimeBy(200)
         shot("g6-magnet-off-$screen")
+        // Turned back on for the next pictures, since the setting is kept.
+        tap("Snapping off, tap to turn on")
+    }
+
+    private fun g7(screen: String) {
+        snapBoard(snapItems)
         tap("Board menu")
         compose.onNodeWithText("Settings").performClick()
         compose.waitForIdle()
@@ -447,8 +468,20 @@ class ReviewShots {
         shot("g7-settings-grid-$screen")
     }
 
-    @Config(qualifiers = REAL_COVER) @Test fun g1Cover() = snapping("cover")
-    @Config(qualifiers = REAL_INNER) @Test fun g1Inner() = snapping("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun g1Cover() = g1("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun g1Inner() = g1("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun g2Cover() = g2("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun g2Inner() = g2("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun g3Cover() = g3("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun g3Inner() = g3("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun g4Cover() = g4("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun g4Inner() = g4("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun g5Cover() = g5("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun g5Inner() = g5("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun g6Cover() = g6("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun g6Inner() = g6("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun g7Cover() = g7("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun g7Inner() = g7("inner")
 
     @Config(qualifiers = REAL_COVER) @Test fun n1Cover() = round6("cover", 475f, 751f)
     @Config(qualifiers = REAL_INNER) @Test fun n1Inner() = round6("inner", 933f, 704f)
