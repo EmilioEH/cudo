@@ -180,6 +180,8 @@ fun BoardScreen(
     startPicked: List<String> = emptyList(),
     photosDir: File? = null,
     photoSource: PhotoSource? = null,
+    /** Hands over the board's editor once it's made, for the review pictures. */
+    onEditor: (BoardEditor) -> Unit = {},
 ) {
     val camera = remember(board.id) { mutableStateOf(board.camera) }
     val painter = rememberItemPainter()
@@ -189,6 +191,7 @@ fun BoardScreen(
     val editor = remember(board.id) { BoardEditor(board.items, camera, painter).apply {
             select(startSelected)
             if (startPicked.isNotEmpty()) pickAll(startPicked)
+            onEditor(this)
         } }
     val cameraSaver = remember(board.id) { Saver(board.camera) }
     val itemsSaver = remember(board.id) { Saver(board.items) }
@@ -258,6 +261,8 @@ fun BoardScreen(
     // The settings reach the board: new items' colors, photo sharpness, JPG quality.
     androidx.compose.runtime.SideEffect {
         editor.newColors = settings.newColors
+        editor.gridStep = settings.gridSpacing.step
+        editor.snapping = settings.snapping
         importer.maxEdge = settings.photoSharpness.edge
         Exporter.jpgQuality = settings.jpgQuality.value
     }
@@ -829,7 +834,10 @@ fun BoardScreen(
                             prefs.edit().putBoolean(PREF_MAP_FOLDED, it).apply()
                         },
                     )
-                    ToolDock(editor)
+                    ToolDock(editor, onMagnet = {
+                        settings.snapping = !settings.snapping
+                        editor.switchSnapping(settings.snapping)
+                    })
                     }
                 }
                 if (cropping) CropBar(editor, Modifier.align(Alignment.BottomCenter).padding(12.dp))

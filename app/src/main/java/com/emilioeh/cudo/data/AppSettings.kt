@@ -23,6 +23,14 @@ enum class JpgQuality(val label: String, val value: Int) {
     Best("Best", 100),
 }
 
+/** How far apart the board's dots are, in points at 100%. Items snap to them. */
+enum class GridSpacing(val label: String, val step: Float) {
+    Fine("8", 8f),
+    Standard("16", 16f),
+    Wide("24", 24f),
+    Widest("32", 32f),
+}
+
 /** The colors new items start in, as ARGB. */
 data class NewColors(
     val note: Long = Palette.argb[Palette.YELLOW],
@@ -47,6 +55,24 @@ class AppSettings(private val prefs: SharedPreferences) {
     )
     private var sharpnessState by mutableIntStateOf(prefs.getInt(K_SHARP, PhotoSharpness.Standard.ordinal))
     private var jpgState by mutableIntStateOf(prefs.getInt(K_JPG, JpgQuality.Standard.ordinal))
+    private var gridState by mutableIntStateOf(prefs.getInt(K_GRID, GridSpacing.Standard.ordinal))
+    private var snapState by mutableStateOf(prefs.getBoolean(K_SNAP, true))
+
+    /** How far apart the dots on every board are. */
+    var gridSpacing: GridSpacing
+        get() = GridSpacing.entries.getOrElse(gridState) { GridSpacing.Standard }
+        set(v) {
+            gridState = v.ordinal
+            prefs.edit().putInt(K_GRID, v.ordinal).apply()
+        }
+
+    /** Whether moved and resized items snap to the dots and to each other: the magnet button. */
+    var snapping: Boolean
+        get() = snapState
+        set(v) {
+            snapState = v
+            prefs.edit().putBoolean(K_SNAP, v).apply()
+        }
 
     /** The colors new notes, shapes, text, lines and pencil strokes start in. */
     var newColors: NewColors
@@ -84,5 +110,7 @@ class AppSettings(private val prefs: SharedPreferences) {
         private const val K_PEN = "new_color_pen"
         private const val K_SHARP = "photo_sharpness"
         private const val K_JPG = "jpg_quality"
+        private const val K_GRID = "grid_spacing"
+        private const val K_SNAP = "snapping"
     }
 }

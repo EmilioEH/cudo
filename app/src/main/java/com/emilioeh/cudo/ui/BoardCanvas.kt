@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.dp
 import com.emilioeh.cudo.edit.BoardEditor
 import com.emilioeh.cudo.model.Camera
@@ -69,7 +70,7 @@ fun BoardCanvas(
 ) {
     val colors = LocalCanvasColors.current
     val density = LocalDensity.current.density
-    val labels = rememberTextMeasurer(cacheSize = 8)
+    val labels = rememberTextMeasurer(cacheSize = 16)
     val tapFirst by androidx.compose.runtime.rememberUpdatedState(onTap)
     // A two-finger tap undoes a moment later, unless a second one follows to fit the board.
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -212,6 +213,7 @@ fun BoardCanvas(
             .semantics { contentDescription = "Board" },
     ) {
         drawScene(editor, painter, colors.background, colors.dot)
+        editor.snapView?.let { drawSnap(editor, it, labels) }
         val top = Loupe.TOP_ROOM_DP * density
         editor.loupe?.let { (fx, fy) ->
             val target = editor.loupeTarget?.let { (tx, ty) -> Offset(tx, ty) } ?: Offset(fx, fy)
@@ -235,7 +237,7 @@ fun BoardCanvas(
 private fun DrawScope.drawScene(editor: BoardEditor, painter: ItemPainter, background: Color, dot: Color, picks: Boolean = true) {
     val cam = editor.camera.value
     drawRect(background)
-    drawDots(cam, dot, density)
+    drawDots(cam, dot, density, editor.gridStep)
     painter.photos?.version // draws again when a picture finishes loading
     Fonts.generation // draws again when a downloaded font arrives
     val crop = editor.cropView()
@@ -354,14 +356,26 @@ fun rememberItemPainter(): ItemPainter {
     return painter.also { it.dark = dark }
 }
 
-private fun DrawScope.drawDots(cam: Camera, color: Color, density: Float) {
+private fun DrawScope.drawDots(cam: Camera, dotColor: Color, density: Float, grid: Float = GRID_STEP) {
     val w = size.width
     val h = size.height
     if (w <= 0f || h <= 0f) return
-    // Skip every other dot when zoomed out, so the paper never turns into a gray haze.
-    val minGap = 16.dp.toPx()
-    var step = GRID_STEP
-    while (step * cam.zoom * density < minGap) step *= 2f
+    // Skip every other dot when zoomed out, so the paper never turns into a gray haze, and let
+    // the dots fade away as they thin out; far out there are none.
+    val minGap = 12.dp.toPx()
+    var step = grid
+    var thinned = 1
+    while (step * cam.zoom * density < minGap) {
+        step *= 2f
+        thinned *= 2
+    }
+    val fade = when {
+        thinned <= 1 -> 1f
+        thinned == 2 -> 0.7f
+        thinned == 4 -> 0.4f
+        else -> return
+    }
+    val color = dotColor.copy(alpha = dotColor.alpha * fade)
 
     val left = cam.toWorldX(0f, w, density)
     val right = cam.toWorldX(w, w, density)
@@ -382,4 +396,45 @@ private fun DrawScope.drawDots(cam: Camera, color: Color, density: Float) {
         wx += step
     }
     drawPoints(points, PointMode.Points, color, strokeWidth = 2.4.dp.toPx(), cap = StrokeCap.Round)
+}
+
+/** Figma's red for lines that show alignment and distance. */
+private val SnapRed = Color(0xFFF24822)
+
+/** The pink for gaps that match each other. */
+private val SnapPink = Color(0xFFE8318A)
+
+/** The red guide lines and measured gaps over the board, each gap with its length on a small tag. */
+private fun DrawScope.drawSnap(editor: BoardEditor, view: com.emilioeh.cudo.model.SnapView, labels: androidx.compose.ui.text.TextMeasurer) {
+    val thin = 1.dp.toPx()
+    for (g in view.guides) {
+        drawLine(SnapRed, Offset(editor.screenX(g.x1), editor.screenY(g.y1)), Offset(editor.screenX(g.x2), editor.screenY(g.y2)), thin)
+    }
+    val tick = 4.dp.toPx()
+    for (g in view.gaps) {
+        val color = if (g.equal) SnapPink else SnapRed
+        val a = Offset(editor.screenX(g.x1), editor.screenY(g.y1))
+        val b = Offset(editor.screenX(g.x2), editor.screenY(g.y2))
+        drawLine(color, a, b, thin)
+        val across = if (g.y1 == g.y2) Offset(0f, tick) else Offset(tick, 0f)
+        drawLine(color, a - across, a + across, thin)
+        drawLine(color, b - across, b + across, thin)
+        val text = labels.measure(
+            g.label,
+            androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp), fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+        )
+        val pad = Offset(5.dp.toPx(), 2.dp.toPx())
+        val mid = (a + b) / 2f
+        val tw = text.size.width + pad.x * 2
+        val th = text.size.height + pad.y * 2
+        // The tag sits on the line, or beside a short one so the line still shows.
+        val shortLine = (b - a).getDistance() < (if (g.y1 == g.y2) tw else th) + 8.dp.toPx()
+        val at = when {
+            !shortLine -> Offset(mid.x - tw / 2, mid.y - th / 2)
+            g.y1 == g.y2 -> Offset(mid.x - tw / 2, mid.y + 6.dp.toPx())
+            else -> Offset(mid.x + 6.dp.toPx(), mid.y - th / 2)
+        }
+        drawRoundRect(color, at, androidx.compose.ui.geometry.Size(tw, th), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+        drawText(text, topLeft = at + pad)
+    }
 }

@@ -369,6 +369,87 @@ class ReviewShots {
         shot("n8-frame-sizes-$screen")
     }
 
+    // ---- snapping and red-line gaps, for review before building
+
+    private var snapEditor: com.emilioeh.cudo.edit.BoardEditor? = null
+
+    /** A settings screen laid out in a frame: a header, two notes in a row, and a button. */
+    private val snapItems = listOf(
+        Item("f", ItemKind.Frame, 60f, 70f, 300f, 420f, title = "Settings"),
+        Item("hd", ItemKind.Box, 60f, -80f, 260f, 60f, filled = true, color = Palette.BLUE),
+        Item("s1", ItemKind.Sticky, -20f, 40f, 100f, 100f, text = "Account"),
+        Item("s2", ItemKind.Sticky, 130f, 40f, 100f, 100f, color = Palette.PURPLE, text = "Privacy"),
+        Item("bt", ItemKind.Box, 60f, 190f, 260f, 48f, filled = true, color = Palette.RED, corner = 12f),
+    )
+
+    /** Three notes in a row with matching gaps. */
+    private val equalItems = listOf(
+        Item("f", ItemKind.Frame, 60f, 70f, 300f, 420f, title = "Settings"),
+        Item("hd", ItemKind.Box, 60f, -80f, 260f, 60f, filled = true, color = Palette.BLUE),
+        Item("e1", ItemKind.Sticky, -35f, 40f, 70f, 70f, text = "A"),
+        Item("e2", ItemKind.Sticky, 60f, 40f, 70f, 70f, color = Palette.PURPLE, text = "B"),
+        Item("e3", ItemKind.Sticky, 155f, 40f, 70f, 70f, text = "C"),
+    )
+
+    private fun snapBoard(list: List<Item>, selected: String? = null) {
+        compose.activity.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
+        compose.setContent {
+            CudoTheme(dark = true) {
+                BoardScreen(
+                    Board("g", "Settings screen", now, now, colorIndex = 0, camera = Camera(60f, 70f, 1f), items = list),
+                    onSaveCamera = {},
+                    onSaveItems = {},
+                    onRename = {},
+                    onBack = {},
+                    startSelected = selected,
+                    photoSource = photos,
+                    onEditor = { snapEditor = it },
+                )
+            }
+        }
+        bars(keyboard = 0)
+    }
+
+    private fun snapping(screen: String) {
+        snapBoard(snapItems)
+        shot("g1-dots-$screen")
+        // Dragging the purple note: its top and middle line up with the other note's, with gaps all round.
+        snapBoard(snapItems, selected = "s2")
+        compose.runOnUiThread { snapEditor!!.showSnap("s2") }
+        shot("g2-drag-gaps-$screen")
+        // Three notes evenly spaced: the matching gaps show pink.
+        snapBoard(equalItems, selected = "e2")
+        compose.runOnUiThread { snapEditor!!.showSnap("e2") }
+        shot("g3-equal-gaps-$screen")
+        // Resizing the button narrower: its right edge snaps to the header's right edge.
+        val narrower = snapItems.map { if (it.id == "bt") it.copy(x = 25f, w = 190f) else it }
+        snapBoard(narrower, selected = "bt")
+        compose.runOnUiThread {
+            val e = snapEditor!!
+            e.showSnap("bt")
+            e.snapView = e.snapView?.copy(guides = listOf(com.emilioeh.cudo.model.Guide(190f, -110f, 190f, 214f)), gaps = e.snapView!!.gaps)
+        }
+        shot("g4-resize-snap-$screen")
+        // Header picked, long press on the purple note: the distances between the two.
+        snapBoard(snapItems, selected = "hd")
+        compose.runOnUiThread { snapEditor!!.measureBetween("hd", "s2") }
+        shot("g5-measure-$screen")
+        // The magnet off: nothing snaps, the dots and red lines stay.
+        snapBoard(snapItems)
+        tap("Snapping on, tap to turn off")
+        compose.mainClock.advanceTimeBy(200)
+        shot("g6-magnet-off-$screen")
+        tap("Board menu")
+        compose.onNodeWithText("Settings").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Grid spacing: 16").performScrollTo()
+        compose.waitForIdle()
+        shot("g7-settings-grid-$screen")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun g1Cover() = snapping("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun g1Inner() = snapping("inner")
+
     @Config(qualifiers = REAL_COVER) @Test fun n1Cover() = round6("cover", 475f, 751f)
     @Config(qualifiers = REAL_INNER) @Test fun n1Inner() = round6("inner", 933f, 704f)
     @Config(qualifiers = REAL_COVER) @Test fun n8Cover() = frameSizes("cover")

@@ -199,6 +199,15 @@ class BoardEditor(
     /** The colors new items start in, from the settings. */
     var newColors by mutableStateOf(NewColors())
 
+    /** How far apart the board's dots are, in board units. */
+    var gridStep by mutableStateOf(16f)
+
+    /** The magnet: whether moved and resized items snap to the dots and to each other. */
+    var snapping by mutableStateOf(true)
+
+    /** The red lines and gaps showing over the board while something moves or is measured. */
+    var snapView by mutableStateOf<com.emilioeh.cudo.model.SnapView?>(null)
+
     /** Whether the pencil's color was changed on this board, so the setting no longer decides it. */
     private var penChanged = false
 
@@ -1941,6 +1950,39 @@ class BoardEditor(
         if (liveBefore != null) return
         items = history.redo(items) ?: return
         flags()
+    }
+
+    /** Items that others line up with: everything but lines, pencil strokes and frames. */
+    private fun snapTargets(except: Set<String>): List<FloatArray> =
+        items.filter { it.id !in except && !it.isLine && !it.isDraw && it.kind != ItemKind.Frame }.map { it.bounds() }
+
+    /** The frame that [box] sits on, if any. */
+    private fun frameAround(box: FloatArray, except: Set<String>): FloatArray? =
+        items.filter { it.kind == ItemKind.Frame && it.id !in except }.map { it.bounds() }
+            .firstOrNull { f -> box[0] >= f[0] && box[1] >= f[1] && box[2] <= f[2] && box[3] <= f[3] }
+
+    /** Shows the lines and gaps for [id] where it sits now, as they look while it's dragged. */
+    fun showSnap(id: String) {
+        val item = items.firstOrNull { it.id == id } ?: return
+        val box = item.bounds()
+        val others = snapTargets(setOf(id))
+        snapView = com.emilioeh.cudo.model.SnapView(
+            com.emilioeh.cudo.model.Snap.guides(box, others),
+            com.emilioeh.cudo.model.Snap.gaps(box, others, frameAround(box, setOf(id))),
+        )
+    }
+
+    /** Shows the distances between two items, as a long press on the second one does. */
+    fun measureBetween(a: String, b: String) {
+        val one = items.firstOrNull { it.id == a } ?: return
+        val two = items.firstOrNull { it.id == b } ?: return
+        snapView = com.emilioeh.cudo.model.SnapView(gaps = com.emilioeh.cudo.model.Snap.measure(one.bounds(), two.bounds()))
+    }
+
+    /** Turns the magnet off or on, and says which. */
+    fun switchSnapping(on: Boolean) {
+        snapping = on
+        blip = if (on) "Snapping on" else "Snapping off"
     }
 
     /** A two-finger tap on the board: undo, and say so briefly. */

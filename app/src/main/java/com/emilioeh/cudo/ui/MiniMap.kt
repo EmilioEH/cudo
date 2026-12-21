@@ -204,7 +204,7 @@ private fun MapPill(editor: BoardEditor, onOpen: () -> Unit, modifier: Modifier 
  * items, and empty board moves the board; Pan only moves the board.
  */
 @Composable
-fun ToolDock(editor: BoardEditor, modifier: Modifier = Modifier) {
+fun ToolDock(editor: BoardEditor, modifier: Modifier = Modifier, onMagnet: () -> Unit = { editor.switchSnapping(!editor.snapping) }) {
     val colors = LocalCanvasColors.current
     val scheme = MaterialTheme.colorScheme
     Chrome(modifier, shape = RoundedCornerShape(24.dp)) {
@@ -228,6 +228,26 @@ fun ToolDock(editor: BoardEditor, modifier: Modifier = Modifier) {
             }
             Choice(ToolIcons.Select, "Select", !editor.panOnly) { editor.switchPan(false) }
             Choice(ToolIcons.Move, "Pan", editor.panOnly) { editor.switchPan(true) }
+            Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(22.dp).background(colors.chromeBorder))
+            // The magnet: snapping to the dots and to other items, on or off. It stays as you leave it.
+            Box(
+                Modifier
+                    .size(width = 48.dp, height = 40.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable(role = Role.Button, onClick = onMagnet)
+                    .semantics {
+                        contentDescription = if (editor.snapping) "Snapping on, tap to turn off" else "Snapping off, tap to turn on"
+                        selected = editor.snapping
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (editor.snapping) ToolIcons.Magnet else ToolIcons.MagnetOff,
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp),
+                    tint = if (editor.snapping) scheme.primary else colors.chromeContent.copy(alpha = 0.6f),
+                )
+            }
             Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(22.dp).background(colors.chromeBorder))
             @Composable
             fun Step(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, enabled: Boolean, onClick: () -> Unit) {

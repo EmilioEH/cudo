@@ -231,6 +231,33 @@ object ToolIcons {
         }
     }
 
+    /** A horseshoe magnet: snapping on. */
+    val Magnet = icon("Magnet") {
+        line {
+            moveTo(5f, 4f); lineTo(5f, 12f)
+            arcTo(7f, 7f, 0f, isMoreThanHalf = false, isPositiveArc = false, x1 = 19f, y1 = 12f)
+            lineTo(19f, 4f); lineTo(15f, 4f); lineTo(15f, 12f)
+            arcTo(3f, 3f, 0f, isMoreThanHalf = false, isPositiveArc = true, x1 = 9f, y1 = 12f)
+            lineTo(9f, 4f); close()
+            moveTo(5f, 8f); lineTo(9f, 8f)
+            moveTo(15f, 8f); lineTo(19f, 8f)
+        }
+    }
+
+    /** The magnet struck through: snapping off. */
+    val MagnetOff = icon("MagnetOff") {
+        line {
+            moveTo(5f, 4f); lineTo(5f, 12f)
+            arcTo(7f, 7f, 0f, isMoreThanHalf = false, isPositiveArc = false, x1 = 19f, y1 = 12f)
+            lineTo(19f, 4f); lineTo(15f, 4f); lineTo(15f, 12f)
+            arcTo(3f, 3f, 0f, isMoreThanHalf = false, isPositiveArc = true, x1 = 9f, y1 = 12f)
+            lineTo(9f, 4f); close()
+            moveTo(5f, 8f); lineTo(9f, 8f)
+            moveTo(15f, 8f); lineTo(19f, 8f)
+            moveTo(3f, 3f); lineTo(21f, 21f)
+        }
+    }
+
     val Minus = icon("Minus") { line { moveTo(6f, 12f); lineTo(18f, 12f) } }
 
     val Plus = icon("Plus") {
