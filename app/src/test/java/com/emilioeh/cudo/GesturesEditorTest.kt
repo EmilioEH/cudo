@@ -25,12 +25,13 @@ class GesturesEditorTest {
 
     @Test fun twoQuickTapsOnEmptyBoardAddAStickyThere() {
         val e = editor()
+        val wx = e.worldX(310f)
         e.tap(300f, 400f)
         now += 200
         e.tap(310f, 405f)
         val note = e.items.single()
         assertEquals(ItemKind.Sticky, note.kind)
-        assertEquals(e.worldX(310f), note.x, 0.01f)
+        assertEquals(wx, note.x, 0.01f)
         assertEquals(note.id, e.editingId)
     }
 
@@ -55,16 +56,18 @@ class GesturesEditorTest {
 
     @Test fun longPressOnEmptyBoardOpensTheAddRingAndAddsThere() {
         val e = editor()
+        val wx = e.worldX(200f)
+        val wy = e.worldY(600f)
         e.longPress(200f, 600f)
         assertEquals(200f to 600f, e.quickAdd)
-        val text = e.placeInView(ItemKind.Text)
-        assertEquals(e.worldX(200f), text.x, 0.01f)
-        assertEquals(e.worldY(600f), text.y, 0.01f)
+        val note = e.placeInView(ItemKind.Sticky)
+        assertEquals(wx, note.x, 0.01f)
+        assertEquals(wy, note.y, 0.01f)
         assertNull(e.addAt)
     }
 
     @Test fun longPressOnAnItemStillPicksItUp() {
-        val box = Item("b", ItemKind.Box, 0f, 0f, 100f, 100f, locked = true)
+        val box = Item("b", ItemKind.Sticky, 0f, 0f, 100f, 100f, locked = true)
         val e = editor(listOf(box))
         e.longPress(e.screenX(0f), e.screenY(0f))
         assertEquals("b", e.selectedId)

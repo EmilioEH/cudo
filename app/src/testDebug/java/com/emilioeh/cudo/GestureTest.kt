@@ -102,7 +102,12 @@ class GestureTest {
                 up(1)
             }
         }
-        compose.waitUntil(5_000) { camera.zoom > 1.2f }
+        try {
+            compose.waitUntil(5_000) { camera.zoom > 1.2f }
+        } catch (e: Throwable) {
+            val undone = compose.onAllNodes(hasText("Undone")).fetchSemanticsNodes().size
+            throw AssertionError("No fit: zoom ${camera.zoom}, items ${saved.size}, Undone shown $undone", e)
+        }
         compose.mainClock.advanceTimeBy(1_000L)
         compose.waitForIdle()
         assertEquals(2, saved.size)
