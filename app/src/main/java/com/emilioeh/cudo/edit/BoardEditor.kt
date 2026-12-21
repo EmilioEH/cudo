@@ -44,7 +44,17 @@ fun interface TextHeight {
 /** What a one-finger drag is doing. */
 sealed interface Drag {
     /** Moves the picked items, and [carry]: what sits on a picked frame. */
-    data class Move(val id: String, val lastX: Float, val lastY: Float, val carry: Set<String> = emptySet()) : Drag
+    data class Move(
+        val id: String,
+        val lastX: Float,
+        val lastY: Float,
+        val carry: Set<String> = emptySet(),
+        /** Where the finger started, and how far the items have been moved since, after snapping. */
+        val startX: Float = lastX,
+        val startY: Float = lastY,
+        val movedX: Float = 0f,
+        val movedY: Float = 0f,
+    ) : Drag
     /** Sizes by the corner ([sx], [sy]); the corner sits ([offX], [offY]) from the finger, on the board. */
     data class Resize(val id: String, val sx: Int, val sy: Int, val offX: Float = 0f, val offY: Float = 0f) : Drag
     data class Rotate(val id: String) : Drag
@@ -213,7 +223,7 @@ class BoardEditor(
     var gridStep by mutableStateOf(16f)
 
     /** The magnet: whether moved and resized items snap to the dots and to each other. */
-    var snapping by mutableStateOf(true)
+    var snapping by mutableStateOf(false)
 
     /** The red lines and gaps showing over the board while something moves or is measured. */
     var snapView by mutableStateOf<com.emilioeh.cudo.model.SnapView?>(null)
@@ -796,6 +806,15 @@ class BoardEditor(
         if (croppingId != null || drawing || panOnly) return
         if (editingId != null) finishEditing()
         val hit = itemAt(sx, sy, includeLocked = true)
+        // With something picked, a long press on another item measures the distance to it.
+        if (hit != null && selectedIds.isNotEmpty() && hit.id !in selectedIds && !addMode && placing == null) {
+            val from = itemsBounds(picked)
+            if (from != null) {
+                measuring = true
+                snapView = com.emilioeh.cudo.model.SnapView(gaps = com.emilioeh.cudo.model.Snap.measure(from, hit.bounds()), target = hit.bounds().toList())
+                return
+            }
+        }
         if (hit == null) {
             // On empty board: the add ring opens under the finger, and what's added lands there.
             if (addMode || placing != null) return
@@ -917,20 +936,47 @@ class BoardEditor(
         when (val d = drag) {
             is Drag.Move -> {
                 val ids = selectedIds
-                live { list ->
-                    list.map {
-                        val moves = it.id == d.id || it.id in ids || it.id in d.carry
-                        if (moves && !it.locked) it.moveBy(wx - d.lastX, wy - d.lastY) else it
-                    }
+                fun moves(it: Item) = (it.id == d.id || it.id in ids || it.id in d.carry) && !it.locked
+                val moving = items.filter(::moves)
+                val movingIds = moving.mapTo(HashSet()) { it.id }
+                val now = itemsBounds(moving)
+                var toX = wx - d.startX
+                var toY = wy - d.startY
+                var guides = emptyList<com.emilioeh.cudo.model.Guide>()
+                val others = snapTargets(movingIds)
+                if (now != null && snapping) {
+                    // Where the items would be without snapping, then lined up from there.
+                    val free = floatArrayOf(now[0] - d.movedX + toX, now[1] - d.movedY + toY, now[2] - d.movedX + toX, now[3] - d.movedY + toY)
+                    val snap = com.emilioeh.cudo.model.Snap.move(free, others, gridStep, snapReach())
+                    toX += snap.dx
+                    toY += snap.dy
+                    guides = snap.guides
                 }
-                drag = d.copy(lastX = wx, lastY = wy)
+                val stepX = toX - d.movedX
+                val stepY = toY - d.movedY
+                if (stepX != 0f || stepY != 0f) live { list -> list.map { if (moves(it)) it.moveBy(stepX, stepY) else it } }
+                drag = d.copy(lastX = wx, lastY = wy, movedX = toX, movedY = toY)
+                if (now != null) showGaps(floatArrayOf(now[0] + stepX, now[1] + stepY, now[2] + stepX, now[3] + stepY), others, movingIds, guides)
             }
             is Drag.SelectBox -> selectBox = floatArrayOf(minOf(d.startX, wx), minOf(d.startY, wy), maxOf(d.startX, wx), maxOf(d.startY, wy))
             is Drag.Resize -> {
-                live { list ->
-                    list.map { if (it.id == d.id) fitText(it.resizeCorner(d.sx, d.sy, wx + d.offX, wy + d.offY)) else it }
+                val item = items.firstOrNull { it.id == d.id }
+                var cx = wx + d.offX
+                var cy = wy + d.offY
+                val others = snapTargets(setOf(d.id))
+                // The dragged edges snap to other items, then to the dots; a turned item doesn't snap.
+                if (snapping && item != null && item.rotation == 0f) {
+                    if (d.sx != 0) cx = com.emilioeh.cudo.model.Snap.edge(cx, others, gridStep, snapReach(), horizontal = true)
+                    if (d.sy != 0) cy = com.emilioeh.cudo.model.Snap.edge(cy, others, gridStep, snapReach(), horizontal = false)
                 }
-                items.firstOrNull { it.id == d.id }?.let { readout = Readout(sizeLabel(it), sx, sy) }
+                live { list ->
+                    list.map { if (it.id == d.id) fitText(it.resizeCorner(d.sx, d.sy, cx, cy)) else it }
+                }
+                items.firstOrNull { it.id == d.id }?.let {
+                    readout = Readout(sizeLabel(it), sx, sy)
+                    val box = it.bounds()
+                    showGaps(box, others, setOf(d.id), if (snapping) com.emilioeh.cudo.model.Snap.guides(box, others) else emptyList())
+                }
             }
             is Drag.Rotate -> {
                 live { list -> list.map { if (it.id == d.id) it.rotateToward(wx, wy) else it } }
@@ -1043,6 +1089,7 @@ class BoardEditor(
     fun dragEnd() {
         val d = drag
         drag = null
+        snapView = null
         loupe = null
         loupeTarget = null
         readout = null
@@ -1106,6 +1153,7 @@ class BoardEditor(
      * meant to move the board; anything else ends where it is.
      */
     fun dragCancel() {
+        snapView = null
         loupe = null
         loupeTarget = null
         readout = null
@@ -1975,6 +2023,31 @@ class BoardEditor(
         items.filter { it.kind == ItemKind.Frame && it.id !in except }.map { it.bounds() }
             .firstOrNull { f -> box[0] >= f[0] && box[1] >= f[1] && box[2] <= f[2] && box[3] <= f[3] }
 
+    /** How near, in board units, an edge has to come to snap: a few millimetres on screen. */
+    private fun snapReach(): Float = SNAP_REACH_DP / cam.zoom
+
+    /** Counts each new line-up while dragging, so the screen can give a small vibration. */
+    var snapTicks by mutableStateOf(0)
+        private set
+
+    /** The red gaps around [box] while it moves, and its guides; a new line-up ticks. */
+    private fun showGaps(box: FloatArray, others: List<FloatArray>, moving: Set<String>, guides: List<com.emilioeh.cudo.model.Guide>) {
+        val before = snapView?.guides.orEmpty()
+        if (guides.isNotEmpty() && guides != before) snapTicks++
+        snapView = com.emilioeh.cudo.model.SnapView(guides, com.emilioeh.cudo.model.Snap.gaps(box, others, frameAround(box, moving)))
+    }
+
+    /** True while a long press shows the distances to another item; lifting the finger ends it. */
+    private var measuring = false
+
+    /** The finger that long pressed has lifted: a measurement goes away. */
+    fun longPressEnded() {
+        if (measuring) {
+            measuring = false
+            snapView = null
+        }
+    }
+
     /** Shows the lines and gaps for [id] where it sits now, as they look while it's dragged. */
     fun showSnap(id: String) {
         val item = items.firstOrNull { it.id == id } ?: return
@@ -2109,6 +2182,9 @@ class BoardEditor(
         const val TAP_SIZE_DP = 12f
         /** The longest gap between two taps that still counts as a double tap. */
         const val DOUBLE_TAP_MS = 400L
+
+        /** How near, in dp on screen, an edge comes before it snaps to another item. */
+        const val SNAP_REACH_DP = 8f
 
         /** How far apart, in dp, two taps can land and still count as a double tap. */
         const val DOUBLE_TAP_SLOP_DP = 40f

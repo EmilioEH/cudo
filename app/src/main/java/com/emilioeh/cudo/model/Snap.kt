@@ -90,22 +90,42 @@ object Snap {
         return before to after
     }
 
-    /** Red lines for every edge or middle of [box] that lines up exactly with one of [others]. */
+    /**
+     * Red lines for every edge or middle of [box] that lines up exactly with one of [others]. An
+     * edge line runs the whole way along the items; a middle line only crosses the gaps between
+     * them, so it never runs through what's written on them.
+     */
     fun guides(box: FloatArray, others: List<FloatArray>): List<Guide> {
         val out = ArrayList<Guide>()
-        for (a in xs(box)) {
+        val bx = xs(box)
+        for ((k, a) in bx.withIndex()) {
             val hits = others.filter { o -> xs(o).any { abs(it - a) < 0.5f } }
             if (hits.isEmpty()) continue
-            val top = min(box[1], hits.minOf { it[1] })
-            val bottom = max(box[3], hits.maxOf { it[3] })
-            out += Guide(a, top, a, bottom)
+            val boxes = (hits + listOf(box)).sortedBy { it[1] }
+            if (k == 1) {
+                for (i in 0 until boxes.size - 1) {
+                    val from = boxes[i][3]
+                    val to = boxes[i + 1][1]
+                    if (to > from) out += Guide(a, from, a, to)
+                }
+            } else {
+                out += Guide(a, boxes.minOf { it[1] }, a, boxes.maxOf { it[3] })
+            }
         }
-        for (a in ys(box)) {
+        val by = ys(box)
+        for ((k, a) in by.withIndex()) {
             val hits = others.filter { o -> ys(o).any { abs(it - a) < 0.5f } }
             if (hits.isEmpty()) continue
-            val left = min(box[0], hits.minOf { it[0] })
-            val right = max(box[2], hits.maxOf { it[2] })
-            out += Guide(left, a, right, a)
+            val boxes = (hits + listOf(box)).sortedBy { it[0] }
+            if (k == 1) {
+                for (i in 0 until boxes.size - 1) {
+                    val from = boxes[i][2]
+                    val to = boxes[i + 1][0]
+                    if (to > from) out += Guide(from, a, to, a)
+                }
+            } else {
+                out += Guide(boxes.minOf { it[0] }, a, boxes.maxOf { it[2] }, a)
+            }
         }
         return out
     }

@@ -72,6 +72,11 @@ fun BoardCanvas(
     val density = LocalDensity.current.density
     val labels = rememberTextMeasurer(cacheSize = 16)
     val tapFirst by androidx.compose.runtime.rememberUpdatedState(onTap)
+    // A small tick each time a dragged item lines up with another one.
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    androidx.compose.runtime.LaunchedEffect(editor.snapTicks) {
+        if (editor.snapTicks > 0) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+    }
     // A two-finger tap undoes a moment later, unless a second one follows to fit the board.
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val pendingUndo = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
@@ -144,6 +149,7 @@ fun BoardCanvas(
                         Start.LongPress -> {
                             editor.longPress(start.x, start.y)
                             waitForAllUp()
+                            editor.longPressEnded()
                         }
                         Start.Multi -> when (transformLoop(editor, tapFrom = down, fingers = fingers)) {
                             2 -> {
@@ -432,13 +438,8 @@ private fun DrawScope.drawSnap(editor: BoardEditor, view: com.emilioeh.cudo.mode
         val mid = (a + b) / 2f
         val tw = text.size.width + pad.x * 2
         val th = text.size.height + pad.y * 2
-        // The tag sits on the line, or beside a short one so the line still shows.
-        val shortLine = (b - a).getDistance() < (if (g.y1 == g.y2) tw else th) + 8.dp.toPx()
-        val at = when {
-            !shortLine -> Offset(mid.x - tw / 2, mid.y - th / 2)
-            g.y1 == g.y2 -> Offset(mid.x - tw / 2, mid.y + 6.dp.toPx())
-            else -> Offset(mid.x + 6.dp.toPx(), mid.y - th / 2)
-        }
+        // The tag sits on the middle of its line, however short the line is.
+        val at = Offset(mid.x - tw / 2, mid.y - th / 2)
         drawRoundRect(color, at, androidx.compose.ui.geometry.Size(tw, th), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
         drawText(text, topLeft = at + pad)
     }
