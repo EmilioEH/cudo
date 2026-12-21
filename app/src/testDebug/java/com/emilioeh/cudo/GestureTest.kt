@@ -105,7 +105,7 @@ class GestureTest {
         // The zoom shown by the map changes from 100% once the board fits the screen.
         val zoomed = androidx.compose.ui.test.SemanticsMatcher("zoom past 100%") { node ->
             node.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { null }
-                ?.any { it.contains("zoom", ignoreCase = true) && !it.contains("100%") } == true
+                ?.any { it.startsWith("Zoom ") && !it.startsWith("Zoom 100%") } == true
         }
         try {
             compose.waitUntilAtLeastOneExists(zoomed, 5_000)
