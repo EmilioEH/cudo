@@ -9,6 +9,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.longClick
 import com.emilioeh.cudo.model.Board
 import com.emilioeh.cudo.model.Camera
 import com.emilioeh.cudo.model.Item
