@@ -233,6 +233,17 @@ fun BoardScreen(
         }
     }
 
+    LaunchedEffect(editor.blip) {
+        editor.blip?.let { word ->
+            editor.blip = null
+            scope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                // Gone again after a moment: it only confirms what the fingers did.
+                kotlinx.coroutines.withTimeoutOrNull(1_200L) { snackbar.showSnackbar(word) }
+            }
+        }
+    }
+
     LaunchedEffect(editor.note) {
         editor.note?.let {
             tell(it)

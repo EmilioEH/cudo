@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
@@ -124,7 +126,7 @@ fun BoardCanvas(
                             editor.longPress(start.x, start.y)
                             waitForAllUp()
                         }
-                        Start.Multi -> transformLoop(editor)
+                        Start.Multi -> transformLoop(editor, tapFrom = down)
                         Start.Drag -> {
                             editor.dragStart(start.x, start.y)
                             // Near the edge of the view, a dragged item takes the board along with it.
@@ -249,15 +251,45 @@ private suspend fun AwaitPointerEventScope.waitForAllUp() {
     }
 }
 
-private suspend fun AwaitPointerEventScope.transformLoop(editor: BoardEditor) {
+/** Longest a two- or three-finger tap can take, from the first finger down to the last one up. */
+private const val FINGER_TAP_MS = 400L
+
+/**
+ * Two or more fingers move and zoom the board. When the fingers started together ([tapFrom] is the
+ * first one down) and all lift again quickly without moving, it was a tap instead: two fingers
+ * undo, three redo. Anything that moves or zooms stays a pinch.
+ */
+private suspend fun AwaitPointerEventScope.transformLoop(editor: BoardEditor, tapFrom: PointerInputChange? = null) {
+    val slop = viewConfiguration.touchSlop
+    val starts = HashMap<PointerId, Offset>()
+    tapFrom?.let { starts[it.id] = it.position }
+    var moving = tapFrom == null
+    var most = 0
     while (true) {
         val ev: PointerEvent = awaitPointerEvent()
-        if (ev.changes.none { it.pressed }) return
-        val zoom = ev.calculateZoom()
-        val pan = ev.calculatePan()
-        val centroid = ev.calculateCentroid(useCurrent = true)
-        if (centroid != Offset.Unspecified && (zoom != 1f || pan != Offset.Zero)) {
-            editor.transform(centroid.x, centroid.y, pan.x, pan.y, zoom)
+        for (c in ev.changes) if (c.pressed && c.id !in starts) starts[c.id] = c.position
+        most = maxOf(most, ev.changes.count { it.pressed })
+        if (!moving) {
+            moving = ev.changes.any { c -> c.pressed && starts[c.id]?.let { (c.position - it).getDistance() > slop } == true }
+        }
+        if (ev.changes.none { it.pressed }) {
+            if (!moving && tapFrom != null) {
+                val took = ev.changes.maxOf { it.uptimeMillis } - tapFrom.uptimeMillis
+                if (took <= FINGER_TAP_MS) when (most) {
+                    2 -> editor.fingerUndo()
+                    3 -> editor.fingerRedo()
+                }
+            }
+            ev.changes.forEach { it.consume() }
+            return
+        }
+        if (moving) {
+            val zoom = ev.calculateZoom()
+            val pan = ev.calculatePan()
+            val centroid = ev.calculateCentroid(useCurrent = true)
+            if (centroid != Offset.Unspecified && (zoom != 1f || pan != Offset.Zero)) {
+                editor.transform(centroid.x, centroid.y, pan.x, pan.y, zoom)
+            }
         }
         ev.changes.forEach { if (it.positionChange() != Offset.Zero) it.consume() }
     }

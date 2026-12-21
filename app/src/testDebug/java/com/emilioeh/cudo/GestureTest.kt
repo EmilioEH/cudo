@@ -1,0 +1,115 @@
+package com.emilioeh.cudo
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import com.emilioeh.cudo.model.Board
+import com.emilioeh.cudo.model.Camera
+import com.emilioeh.cudo.model.Item
+import com.emilioeh.cudo.model.ItemKind
+import com.emilioeh.cudo.ui.BoardScreen
+import com.emilioeh.cudo.ui.CudoTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Two-finger tap undoes, three-finger tap redoes, and moving fingers still move the board. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w475dp-h751dp-420dpi")
+class GestureTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private var saved: List<Item> = emptyList()
+    private var camera = Camera()
+
+    private fun open() {
+        val now = 1_765_800_000_000L
+        val box = Item("b", ItemKind.Box, 0f, 0f, 120f, 80f)
+        saved = listOf(box)
+        compose.setContent {
+            CudoTheme {
+                BoardScreen(
+                    Board("a", "Gestures", now, now, colorIndex = 0, camera = Camera(), items = listOf(box)),
+                    onSaveCamera = { camera = it },
+                    onSaveItems = { saved = it },
+                    onRename = {},
+                    onBack = {},
+                    startSelected = "b",
+                )
+            }
+        }
+        // Something to undo: a copy of the box.
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Duplicate"), 5_000)
+        compose.onNodeWithContentDescription("Duplicate").performClick()
+        compose.waitUntil(5_000) { saved.size == 2 }
+    }
+
+    /** Fingers land together near the middle, stay put, and lift again. */
+    private fun tap(fingers: Int, holdMs: Long = 60L) {
+        val d = compose.activity.resources.displayMetrics.density
+        val board = compose.onNodeWithContentDescription("Board")
+        board.performTouchInput {
+            val c = Offset(width * 0.5f, height * 0.62f)
+            for (i in 0 until fingers) down(i, c + Offset((i * 40f - 40f) * d, 0f))
+            advanceEventTime(holdMs)
+            for (i in 0 until fingers) up(i)
+        }
+        compose.waitForIdle()
+    }
+
+    @Test fun twoFingersUndoAndThreeRedo() {
+        open()
+        tap(2)
+        compose.waitUntil(5_000) { saved.size == 1 }
+        compose.waitUntilAtLeastOneExists(hasText("Undone"), 2_000)
+
+        tap(3)
+        compose.waitUntil(5_000) { saved.size == 2 }
+        compose.waitUntilAtLeastOneExists(hasText("Redone"), 2_000)
+
+        // Nothing left to redo: it says so and changes nothing.
+        tap(3)
+        compose.waitUntilAtLeastOneExists(hasText("Nothing to redo"), 2_000)
+        assertEquals(2, saved.size)
+    }
+
+    @Test fun fingersHeldTooLongAreNotATap() {
+        open()
+        tap(2, holdMs = 900L)
+        compose.waitForIdle()
+        assertEquals(2, saved.size)
+    }
+
+    @Test fun twoFingersThatMoveStillMoveTheBoard() {
+        open()
+        val d = compose.activity.resources.displayMetrics.density
+        val board = compose.onNodeWithContentDescription("Board")
+        board.performTouchInput {
+            val c = Offset(width * 0.5f, height * 0.62f)
+            down(0, c - Offset(40f * d, 0f))
+            down(1, c + Offset(40f * d, 0f))
+            for (step in 1..10) {
+                advanceEventTime(16L)
+                moveTo(0, c - Offset((40f + step * 8f) * d, 0f))
+                moveTo(1, c + Offset((40f + step * 8f) * d, 0f))
+            }
+            up(0)
+            up(1)
+        }
+        compose.waitForIdle()
+        compose.waitUntil(5_000) { camera.zoom > 1.2f }
+        assertEquals(2, saved.size)
+        assertNotEquals(1f, camera.zoom)
+    }
+}

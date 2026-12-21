@@ -235,6 +235,9 @@ class BoardEditor(
     /** A short message for the screen to show, such as why nothing happened. The screen clears it. */
     var note by mutableStateOf<String?>(null)
 
+    /** A word or two the screen shows only briefly, such as "Undone" after a two-finger tap. The screen clears it. */
+    var blip by mutableStateOf<String?>(null)
+
     /**
      * What the export dialog is for: a frame or photo id, [EXPORT_BOARD] for the whole board,
      * [EXPORT_PICKED] for the picked items, or null when it's closed.
@@ -1895,6 +1898,20 @@ class BoardEditor(
         if (liveBefore != null) return
         items = history.redo(items) ?: return
         flags()
+    }
+
+    /** A two-finger tap on the board: undo, and say so briefly. */
+    fun fingerUndo() {
+        val before = items
+        undo()
+        blip = if (items !== before) "Undone" else "Nothing to undo"
+    }
+
+    /** A three-finger tap on the board: redo, and say so briefly. */
+    fun fingerRedo() {
+        val before = items
+        redo()
+        blip = if (items !== before) "Redone" else "Nothing to redo"
     }
 
     /** Back: stop typing, then let go of the selection, then leave the board. True if handled. */
