@@ -105,10 +105,12 @@ fun BoardCanvas(
                     val slop = viewConfiguration.touchSlop
                     val start = down.position
                     var last = start
+                    var fingers = 1
                     val how = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                         while (true) {
                             val ev = awaitPointerEvent()
-                            if (ev.changes.count { it.pressed } >= 2) return@withTimeoutOrNull Start.Multi
+                            fingers = ev.changes.count { it.pressed }
+                            if (fingers >= 2) return@withTimeoutOrNull Start.Multi
                             val c = ev.changes.firstOrNull { it.id == down.id }
                             if (c == null || !c.pressed) {
                                 c?.consume()
@@ -126,7 +128,7 @@ fun BoardCanvas(
                             editor.longPress(start.x, start.y)
                             waitForAllUp()
                         }
-                        Start.Multi -> transformLoop(editor, tapFrom = down)
+                        Start.Multi -> transformLoop(editor, tapFrom = down, fingers = fingers)
                         Start.Drag -> {
                             editor.dragStart(start.x, start.y)
                             // Near the edge of the view, a dragged item takes the board along with it.
@@ -259,12 +261,12 @@ private const val FINGER_TAP_MS = 400L
  * first one down) and all lift again quickly without moving, it was a tap instead: two fingers
  * undo, three redo. Anything that moves or zooms stays a pinch.
  */
-private suspend fun AwaitPointerEventScope.transformLoop(editor: BoardEditor, tapFrom: PointerInputChange? = null) {
+private suspend fun AwaitPointerEventScope.transformLoop(editor: BoardEditor, tapFrom: PointerInputChange? = null, fingers: Int = 2) {
     val slop = viewConfiguration.touchSlop
     val starts = HashMap<PointerId, Offset>()
     tapFrom?.let { starts[it.id] = it.position }
     var moving = tapFrom == null
-    var most = 0
+    var most = fingers
     while (true) {
         val ev: PointerEvent = awaitPointerEvent()
         for (c in ev.changes) if (c.pressed && c.id !in starts) starts[c.id] = c.position
