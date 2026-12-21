@@ -37,15 +37,15 @@ class FramesAndLinesTest {
 
     private fun note(id: String, x: Float, y: Float) = Item(id, ItemKind.Sticky, x, y, 100f, 100f)
 
-    @Test fun aTapWithTheFrameToolAddsANamedPhoneSizeFrameAtTheBack() {
+    @Test fun aTapWithTheFrameToolAddsANamedFreeFormFrameAtTheBack() {
         val e = editor(listOf(note("a", 0f, 0f)))
         e.placing = ItemKind.Frame
         e.tap(e.screenX(0f), e.screenY(0f))
         val frame = e.items.first()
         assertEquals(ItemKind.Frame, frame.kind)
         assertEquals("Frame 1", frame.title)
-        assertEquals(Device.FoldCover.w, frame.w, 0.01f)
-        assertEquals(Device.FoldCover.h, frame.h, 0.01f)
+        assertEquals(com.emilioeh.cudo.model.Defaults.FREE_FRAME_W, frame.w, 0.01f)
+        assertEquals(com.emilioeh.cudo.model.Defaults.FREE_FRAME_H, frame.h, 0.01f)
         assertEquals(frame.id, e.selectedId)
         assertNull(e.placing)
         // The note in front of it is still what a tap in the middle reaches.
@@ -324,5 +324,15 @@ class FramesAndLinesTest {
         assertEquals(560f, b[2], 0.01f)
         assertEquals(-300f - items[0].titleSpace() - 10f, b[1], 0.01f)
         assertEquals(310f, b[3], 0.01f)
+    }
+
+    @Test fun aFrameTakesAScreenSizeKeepingItsCorner() {
+        val e = editor(listOf(Item("f", ItemKind.Frame, 200f, 150f, 400f, 300f)))
+        e.select("f")
+        e.setFrameSize(Device.IPhone)
+        val f = e.items.single()
+        assertEquals(Device.IPhone.w, f.w, 0.01f)
+        assertEquals(0f, f.x - f.w / 2, 0.01f)
+        assertEquals(0f, f.y - f.h / 2, 0.01f)
     }
 }

@@ -467,7 +467,8 @@ private fun NumberRowView(
     val shown = prop.value?.let { it.roundToInt().toString() + prop.suffix } ?: "Mixed"
     fun nudge(by: Float) {
         val start = prop.value ?: return
-        val v = ((start / prop.step).roundToInt() * prop.step + by).coerceIn(prop.low, prop.high)
+        // Exactly one step from the whole number shown, so 340 goes to 341.
+        val v = (start.roundToInt() + by).coerceIn(prop.low, prop.high)
         editor.restyle { prop.apply(it, v) }
     }
     Row(Modifier.fillMaxWidth().height(PANEL_TAP).bringIntoViewRequester(seen), verticalAlignment = Alignment.CenterVertically) {
@@ -907,6 +908,10 @@ fun panelHeader(editor: BoardEditor): PanelHeader {
     val kinds = when {
         item.locked -> emptyList()
         item.kind == ItemKind.Box -> Shape.picks.map { s -> ArcItem(s.label, shapeIcon(s), s.label, on = item.shape == s) { editor.setShape(s) } }
+        // A frame takes a screen's size from here; drawn by hand, it starts any size.
+        item.kind == ItemKind.Frame -> com.emilioeh.cudo.model.Device.entries.map { d ->
+            ArcItem(d.label, deviceIcon(d), d.label, on = kotlin.math.abs(item.w - d.w) < 0.5f && kotlin.math.abs(item.h - d.h) < 0.5f) { editor.setFrameSize(d) }
+        }
         item.kind == ItemKind.Sticky -> listOf(
             ArcItem("Square", ToolIcons.Sticky, "Square", on = !item.isWideNote) { editor.makeNotesWide(false) },
             ArcItem("Wide", ToolIcons.StickyWide, "Wide", on = item.isWideNote) { editor.makeNotesWide(true) },
@@ -1016,12 +1021,12 @@ private fun buildSections(editor: BoardEditor, hooks: PanelHooks): List<PropSect
                 }
             }
             if (item != null && !item.isLine) {
-                add(NumberRow(NumberProp("X", null, "Left", item.x - item.w / 2f, low = -100_000f, high = 100_000f, step = 10f) { it, v -> it.withLeft(v) }))
-                add(NumberRow(NumberProp("Y", null, "Top", item.y - item.h / 2f, low = -100_000f, high = 100_000f, step = 10f) { it, v -> it.withTop(v) }))
+                add(NumberRow(NumberProp("X", null, "Left", item.x - item.w / 2f, low = -100_000f, high = 100_000f, step = 1f) { it, v -> it.withLeft(v) }))
+                add(NumberRow(NumberProp("Y", null, "Top", item.y - item.h / 2f, low = -100_000f, high = 100_000f, step = 1f) { it, v -> it.withTop(v) }))
                 if (item.kind.turns) {
                     add(
                         NumberRow(
-                            NumberProp(null, ToolIcons.Angle, "Angle", ((item.rotation % 360f) + 360f) % 360f, "°", 0f, 359f, step = 15f) { it, v -> it.copy(rotation = v) },
+                            NumberProp(null, ToolIcons.Angle, "Angle", ((item.rotation % 360f) + 360f) % 360f, "°", 0f, 359f, step = 1f) { it, v -> it.copy(rotation = v) },
                             side = ArcItem("Turn 90°", ToolIcons.Turn, "Turn 90 degrees") { editor.turnBy(90f) },
                         ),
                     )
@@ -1058,8 +1063,8 @@ private fun buildSections(editor: BoardEditor, hooks: PanelHooks): List<PropSect
         sections += PropSection(
             "Layout",
             buildList {
-                add(NumberRow(NumberProp("W", null, "Width", item.w, low = Defaults.MIN_ITEM, step = 10f) { it, v -> it.withWidth(v) }))
-                if (item.kind != ItemKind.Text) add(NumberRow(NumberProp("H", null, "Height", item.h, low = Defaults.MIN_ITEM, step = 10f) { it, v -> it.withHeight(v) }, side = lock))
+                add(NumberRow(NumberProp("W", null, "Width", item.w, low = Defaults.MIN_ITEM, step = 1f) { it, v -> it.withWidth(v) }))
+                if (item.kind != ItemKind.Text) add(NumberRow(NumberProp("H", null, "Height", item.h, low = Defaults.MIN_ITEM, step = 1f) { it, v -> it.withHeight(v) }, side = lock))
             },
             actions = if (item.kind == ItemKind.Frame) listOf(ArcItem("Fit", ToolIcons.FitAll, "Fit frame to what's on it") { editor.fitFrame(item.id) }) else emptyList(),
         )
@@ -1072,7 +1077,7 @@ private fun buildSections(editor: BoardEditor, hooks: PanelHooks): List<PropSect
         sections += PropSection(
             "Appearance",
             listOf(
-                NumberRow(NumberProp(null, ToolIcons.Corners, "Corners", corner, low = 0f, high = most, step = 2f) { it, v -> if (it.hasCorners) it.copy(corner = v) else it }),
+                NumberRow(NumberProp(null, ToolIcons.Corners, "Corners", corner, low = 0f, high = most, step = 1f) { it, v -> if (it.hasCorners) it.copy(corner = v) else it }),
                 PresetRow(presets("Corners", corner, listOf("0" to 0f, "4" to 4f, "8" to 8f, "16" to 16f)) { v -> editor.setCorner(min(v, most)) }),
             ),
         )
@@ -1197,7 +1202,7 @@ private fun buildSections(editor: BoardEditor, hooks: PanelHooks): List<PropSect
             "Typography",
             buildList {
                 add(DrillRow(DrillProp("Font", fontName ?: "Mixed", if (fontName != null) TextStyle(fontFamily = family) else null, null) { sh.fonts() }))
-                add(NumberRow(NumberProp(null, ToolIcons.Text, "Text size", size, low = 6f, high = if (sticky) 96f else 160f, step = 2f) { it, v -> it.copy(fontSize = v, autoFit = false) }))
+                add(NumberRow(NumberProp(null, ToolIcons.Text, "Text size", size, low = 6f, high = if (sticky) 96f else 160f, step = 1f) { it, v -> it.copy(fontSize = v, autoFit = false) }))
                 add(PresetRow(presets("Text size", size, sizes) { v -> editor.restyle { it.copy(fontSize = v, autoFit = false) } }))
                 if (sticky) {
                     val fit = all.same { it.autoFit } == true

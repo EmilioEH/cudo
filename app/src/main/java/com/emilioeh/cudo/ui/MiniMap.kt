@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.emilioeh.cudo.edit.BoardEditor
 import com.emilioeh.cudo.model.ItemKind
@@ -193,6 +195,55 @@ private fun MapPill(editor: BoardEditor, onOpen: () -> Unit, modifier: Modifier 
             ) {
                 Icon(ToolIcons.FitAll, contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.chromeContent)
             }
+        }
+    }
+}
+
+/**
+ * Under the map, where the thumb rests: Select or Pan, then undo and redo. Select picks and moves
+ * items, and empty board moves the board; Pan only moves the board.
+ */
+@Composable
+fun ToolDock(editor: BoardEditor, modifier: Modifier = Modifier) {
+    val colors = LocalCanvasColors.current
+    val scheme = MaterialTheme.colorScheme
+    Chrome(modifier, shape = RoundedCornerShape(24.dp)) {
+        Row(Modifier.height(48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            @Composable
+            fun Choice(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, on: Boolean, onClick: () -> Unit) {
+                Box(
+                    Modifier
+                        .size(width = 48.dp, height = 40.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(if (on) scheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(20.dp))
+                        .clickable(role = Role.Button, onClick = onClick)
+                        .semantics {
+                            contentDescription = description
+                            selected = on
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = if (on) scheme.onSecondaryContainer else colors.chromeContent)
+                }
+            }
+            Choice(ToolIcons.Select, "Select", !editor.panOnly) { editor.switchPan(false) }
+            Choice(ToolIcons.Move, "Pan", editor.panOnly) { editor.switchPan(true) }
+            Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(22.dp).background(colors.chromeBorder))
+            @Composable
+            fun Step(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, enabled: Boolean, onClick: () -> Unit) {
+                Box(
+                    Modifier
+                        .size(width = 48.dp, height = 40.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                        .semantics { contentDescription = description },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = colors.chromeContent.copy(alpha = if (enabled) 1f else 0.35f))
+                }
+            }
+            Step(ToolIcons.Undo, "Undo", editor.canUndo) { editor.undo() }
+            Step(ToolIcons.Redo, "Redo", editor.canRedo) { editor.redo() }
         }
     }
 }

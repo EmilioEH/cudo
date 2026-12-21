@@ -130,6 +130,26 @@ class BoardEditor(
     /** Move: one finger on empty board moves the board instead of drawing a selection box. */
     var panMode by mutableStateOf(true)
 
+    /**
+     * Pan, from the switch by the map: one finger only moves the board, and nothing on it can be
+     * picked or moved. Off is Select, where items are picked and moved and empty board moves the board.
+     */
+    var panOnly by mutableStateOf(false)
+        private set
+
+    /** Switches between Pan and Select. Pan lets go of what's picked. */
+    fun switchPan(on: Boolean) {
+        if (on) {
+            if (editingId != null) finishEditing()
+            if (croppingId != null) cancelCrop()
+            placing = null
+            erasing = false
+            addMode = false
+            pick(null)
+        }
+        panOnly = on
+    }
+
     /** The selection box being drawn, in board units: left, top, right, bottom. */
     var selectBox by mutableStateOf<FloatArray?>(null)
         private set
@@ -192,6 +212,7 @@ class BoardEditor(
         pick(null)
         addMode = false
         erasing = false
+        panOnly = false
         if (!penChanged) pen = pen.copy(strokeArgb = newColors.pen)
         placing = ItemKind.Draw
     }
@@ -209,7 +230,7 @@ class BoardEditor(
     var collageAsk by mutableStateOf<CollageAsk?>(null)
 
     /** The screen size a tap with the frame tool makes. */
-    var frameDevice by mutableStateOf(Device.FoldCover)
+    var frameDevice by mutableStateOf<Device?>(null)
 
     /** A short message for the screen to show, such as why nothing happened. The screen clears it. */
     var note by mutableStateOf<String?>(null)
@@ -670,7 +691,7 @@ class BoardEditor(
     // ---- gestures (screen pixels)
 
     fun tap(sx: Float, sy: Float) {
-        if (croppingId != null) return
+        if (croppingId != null || panOnly) return
         if (editingId != null) {
             finishEditing()
             pick(null)
@@ -725,7 +746,7 @@ class BoardEditor(
     }
 
     fun longPress(sx: Float, sy: Float) {
-        if (croppingId != null || drawing) return
+        if (croppingId != null || drawing || panOnly) return
         if (editingId != null) finishEditing()
         val hit = itemAt(sx, sy, includeLocked = true) ?: return
         placing = null
@@ -738,6 +759,7 @@ class BoardEditor(
         val wy = worldY(sy)
         drag = when {
             croppingId != null -> cropDragAt(sx, sy, wx, wy)
+            panOnly -> Drag.Pan
             placing == ItemKind.Box || placing == ItemKind.Frame -> {
                 val kind = placing!!
                 val box = newItem(kind, wx, wy).copy(w = 1f, h = 1f)
@@ -1048,6 +1070,18 @@ class BoardEditor(
         return span < PINCH_INK_DP * density
     }
 
+    /** Whether the drag in hand moves something that should take the board along at the view's edge. */
+    val dragScrolls: Boolean
+        get() = when (drag) {
+            is Drag.Move, is Drag.Resize, is Drag.GroupResize, is Drag.DrawBox, is Drag.DrawLine, is Drag.LineEnd -> true
+            else -> false
+        }
+
+    /** Moves the board under the finger by screen pixels, as when a dragged item reaches the edge. */
+    fun scrollBy(dx: Float, dy: Float) {
+        camera.value = cam.panBy(dx, dy, density)
+    }
+
     /** Two fingers: move and zoom the board. Ends any one-finger drag first. */
     fun transform(cx: Float, cy: Float, panX: Float, panY: Float, zoom: Float) {
         if (drag != null) dragCancel()
@@ -1077,8 +1111,8 @@ class BoardEditor(
                 .let { t -> if (newColors.text != t.inkColor) t.copy(textArgb = newColors.text) else t }
             ItemKind.Photo -> base.copy(w = Defaults.PHOTO_SIZE, h = Defaults.PHOTO_SIZE)
             ItemKind.Frame -> base.copy(
-                w = frameDevice.w,
-                h = frameDevice.h,
+                w = frameDevice?.w ?: Defaults.FREE_FRAME_W,
+                h = frameDevice?.h ?: Defaults.FREE_FRAME_H,
                 title = "Frame ${items.count { it.kind == ItemKind.Frame } + 1}",
             )
             ItemKind.Line -> base.copy(startHead = false, endHead = lineHeads, route = lineRoute)
@@ -1093,8 +1127,9 @@ class BoardEditor(
      * Puts new photos in the middle of what's on screen, side by side in rows, and selects the
      * last one. Adding them is one undo step.
      */
-    fun addPhotos(photos: List<NewPhoto>): List<Item> {
+    fun addPhotos(photos: List<NewPhoto>, at: Pair<Float, Float>? = null): List<Item> {
         if (photos.isEmpty()) return emptyList()
+        panOnly = false
         if (editingId != null) finishEditing()
         if (croppingId != null) cancelCrop()
         placing = null
@@ -1110,10 +1145,10 @@ class BoardEditor(
         val rowHeights = rows.map { r -> r.maxOf { it.second } }
         val totalH = rowHeights.sum() + gap * (rows.size - 1)
         val added = ArrayList<Item>(n)
-        var top = cam.centerY - totalH / 2
+        var top = (at?.second ?: cam.centerY) - totalH / 2
         var i = 0
         rows.forEachIndexed { ri, row ->
-            var left = cam.centerX - rowWidths[ri] / 2
+            var left = (at?.first ?: cam.centerX) - rowWidths[ri] / 2
             for ((w, h) in row) {
                 val p = photos[i++]
                 added += Item(
@@ -1140,6 +1175,7 @@ class BoardEditor(
      * icon font and [name] its name, like "home".
      */
     fun addIcon(char: String, name: String): Item {
+        panOnly = false
         if (editingId != null) finishEditing()
         if (croppingId != null) cancelCrop()
         placing = null
@@ -1156,6 +1192,7 @@ class BoardEditor(
     fun place(kind: ItemKind, wx: Float, wy: Float): Item {
         val item = newItem(kind, wx, wy)
         placing = null
+        panOnly = false
         if (kind == ItemKind.Frame) {
             change { listOf(item) + it }
             pick(item.id)
@@ -1590,6 +1627,17 @@ class BoardEditor(
     /** How round the selected item's corners are, as one undo step. */
     fun setCorner(radius: Float) = restyle { if (it.hasCorners) it.copy(corner = radius) else it }
 
+    /** Gives the picked frame a screen's size, keeping its top-left corner where it is. */
+    fun setFrameSize(device: Device) = restyle {
+        if (it.kind != ItemKind.Frame) {
+            it
+        } else {
+            val l = it.x - it.w / 2
+            val t = it.y - it.h / 2
+            it.copy(w = device.w, h = device.h, x = l + device.w / 2, y = t + device.h / 2)
+        }
+    }
+
     /** Names the selected frame. */
     fun setTitle(title: String) = restyle { if (it.kind == ItemKind.Frame) it.copy(title = title.trim()) else it }
 
@@ -1769,15 +1817,18 @@ class BoardEditor(
     }
 
     /** Lines up the picked items along an edge or middle of the space they cover together. Locked ones stay put. */
+    /** The picked items as the units that align and space: each group is one unit, each loose item another. */
+    private fun pickedUnits(): List<List<Item>> = picked.groupBy { it.group.ifEmpty { "\u0000" + it.id } }.values.toList()
+
     fun align(how: Align) {
-        val group = picked
-        if (group.size < 2) return
-        val all = com.emilioeh.cudo.model.itemsBounds(group) ?: return
+        val units = pickedUnits()
+        if (units.size < 2) return
+        val all = com.emilioeh.cudo.model.itemsBounds(picked) ?: return
         val moves = HashMap<String, Pair<Float, Float>>()
-        for (it in group) {
-            if (it.locked) continue
-            val b = it.bounds()
-            moves[it.id] = when (how) {
+        for (unit in units) {
+            // A group moves as one piece, by its own outline.
+            val b = com.emilioeh.cudo.model.itemsBounds(unit) ?: continue
+            val m = when (how) {
                 Align.Left -> (all[0] - b[0]) to 0f
                 Align.Center -> ((all[0] + all[2]) / 2 - (b[0] + b[2]) / 2) to 0f
                 Align.Right -> (all[2] - b[2]) to 0f
@@ -1785,6 +1836,7 @@ class BoardEditor(
                 Align.Middle -> 0f to ((all[1] + all[3]) / 2 - (b[1] + b[3]) / 2)
                 Align.Bottom -> 0f to (all[3] - b[3])
             }
+            for (it in unit) if (!it.locked) moves[it.id] = m
         }
         moveAll(moves)
     }
@@ -1810,20 +1862,20 @@ class BoardEditor(
      * The first and last stay where they are. Locked ones stay put.
      */
     fun spaceEvenly(across: Boolean) {
-        val group = picked
-        if (group.size < 3) return
+        val units = pickedUnits().mapNotNull { u -> com.emilioeh.cudo.model.itemsBounds(u)?.let { u to it } }
+        if (units.size < 3) return
         val lo = if (across) 0 else 1
         val hi = if (across) 2 else 3
-        val sorted = group.sortedBy { (it.bounds()[lo] + it.bounds()[hi]) / 2 }
-        val start = sorted.minOf { it.bounds()[lo] }
-        val end = sorted.maxOf { it.bounds()[hi] }
-        val sizes = sorted.map { it.bounds()[hi] - it.bounds()[lo] }
+        val sorted = units.sortedBy { (it.second[lo] + it.second[hi]) / 2 }
+        val start = sorted.minOf { it.second[lo] }
+        val end = sorted.maxOf { it.second[hi] }
+        val sizes = sorted.map { it.second[hi] - it.second[lo] }
         val gap = (end - start - sizes.sum()) / (sorted.size - 1)
         val moves = HashMap<String, Pair<Float, Float>>()
         var at = start
-        sorted.forEachIndexed { i, it ->
-            val m = at - it.bounds()[lo]
-            if (!it.locked) moves[it.id] = if (across) m to 0f else 0f to m
+        sorted.forEachIndexed { i, (unit, b) ->
+            val m = at - b[lo]
+            for (it in unit) if (!it.locked) moves[it.id] = if (across) m to 0f else 0f to m
             at += sizes[i] + gap
         }
         moveAll(moves)
