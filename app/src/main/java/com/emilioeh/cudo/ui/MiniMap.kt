@@ -224,8 +224,8 @@ fun ToolDock(editor: BoardEditor, modifier: Modifier = Modifier) {
                     Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = if (on) scheme.onSecondaryContainer else colors.chromeContent)
                 }
             }
-            Choice(ToolIcons.Select, "Select", !editor.panOnly) { editor.setPanOnly(false) }
-            Choice(ToolIcons.Move, "Pan", editor.panOnly) { editor.setPanOnly(true) }
+            Choice(ToolIcons.Select, "Select", !editor.panOnly) { editor.switchPan(false) }
+            Choice(ToolIcons.Move, "Pan", editor.panOnly) { editor.switchPan(true) }
             Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(22.dp).background(colors.chromeBorder))
             @Composable
             fun Step(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, enabled: Boolean, onClick: () -> Unit) {

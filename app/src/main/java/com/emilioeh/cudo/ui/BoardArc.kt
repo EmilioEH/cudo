@@ -75,7 +75,7 @@ fun arcItems(arc: ArcState, editor: BoardEditor, hooks: ArcHooks): List<ArcItem>
     val close = arc::close
     fun startPlacing(kind: ItemKind) {
         // Taking a tool goes back to Select, since Pan can't place anything.
-        editor.setPanOnly(false)
+        editor.switchPan(false)
         editor.finishEditing()
         editor.select(null)
         editor.placing = kind

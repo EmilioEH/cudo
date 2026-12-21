@@ -138,7 +138,7 @@ class BoardEditor(
         private set
 
     /** Switches between Pan and Select. Pan lets go of what's picked. */
-    fun setPanOnly(on: Boolean) {
+    fun switchPan(on: Boolean) {
         if (on) {
             if (editingId != null) finishEditing()
             if (croppingId != null) cancelCrop()
