@@ -783,10 +783,15 @@ fun BoardScreen(
                     SnackbarHost(snackbar, Modifier.padding(horizontal = 16.dp)) { CudoMessage(it) }
                 }
                 if (chromeShown && !keyboardUp) {
-                    // The mini map sits in the bottom corner away from the menu.
+                    // The mini map sits in the bottom corner away from the menu, over Select, Pan,
+                    // undo and redo, which stay under the thumb.
+                    Column(
+                        Modifier.align(if (arcLeft) Alignment.BottomEnd else Alignment.BottomStart).padding(12.dp),
+                        horizontalAlignment = if (arcLeft) Alignment.End else Alignment.Start,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                     MiniMap(
                         editor,
-                        modifier = Modifier.align(if (arcLeft) Alignment.BottomEnd else Alignment.BottomStart).padding(12.dp),
                         mapW = if (openScreen) 168.dp else 132.dp,
                         mapH = if (openScreen) 112.dp else 84.dp,
                         collapsed = mapFolded,
@@ -795,6 +800,8 @@ fun BoardScreen(
                             prefs.edit().putBoolean(PREF_MAP_FOLDED, it).apply()
                         },
                     )
+                    ToolDock(editor)
+                    }
                 }
                 if (cropping) CropBar(editor, Modifier.align(Alignment.BottomCenter).padding(12.dp))
             }
@@ -1121,7 +1128,7 @@ private fun PlaceHint(editor: BoardEditor, modifier: Modifier = Modifier) {
         } else {
             "Drag to draw a ${editor.boxShape.label.lowercase()}, or tap for one"
         }
-        ItemKind.Frame -> "Drag to draw a frame, or tap for one at ${editor.frameDevice.label} size"
+        ItemKind.Frame -> editor.frameDevice?.let { "Drag to draw a frame, or tap for one at ${it.label} size" } ?: "Drag to draw a frame any size"
         ItemKind.Line -> if (editor.lineHeads) {
             "Drag from one item to another to connect them with an arrow"
         } else {
@@ -1151,7 +1158,7 @@ private const val PREF_ARC_LEFT = "arc_left"
 private const val PREF_MAP_FOLDED = "mini_map_folded"
 
 /** Back, the board's name on the open screen, then undo and redo, in one small bar at the top left. */
-/** Back, the board's menu, and undo and redo, in the top corner. */
+/** Back and the board's menu, in the top corner. Undo and redo sit by the map, under the thumb. */
 @Composable
 private fun TopPill(
     name: String,
@@ -1200,21 +1207,6 @@ private fun TopPill(
                         onClick = { pick(onDelete) },
                     )
                 }
-            }
-            Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(22.dp).background(LocalCanvasColors.current.chromeBorder))
-            IconButton(
-                onClick = editor::undo,
-                enabled = editor.canUndo,
-                modifier = Modifier.alpha(if (editor.canUndo) 1f else 0.35f),
-            ) {
-                Icon(ToolIcons.Undo, contentDescription = "Undo")
-            }
-            IconButton(
-                onClick = editor::redo,
-                enabled = editor.canRedo,
-                modifier = Modifier.alpha(if (editor.canRedo) 1f else 0.35f),
-            ) {
-                Icon(ToolIcons.Redo, contentDescription = "Redo")
             }
         }
     }

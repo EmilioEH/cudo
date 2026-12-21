@@ -130,6 +130,26 @@ class BoardEditor(
     /** Move: one finger on empty board moves the board instead of drawing a selection box. */
     var panMode by mutableStateOf(true)
 
+    /**
+     * Pan, from the switch by the map: one finger only moves the board, and nothing on it can be
+     * picked or moved. Off is Select, where items are picked and moved and empty board moves the board.
+     */
+    var panOnly by mutableStateOf(false)
+        private set
+
+    /** Switches between Pan and Select. Pan lets go of what's picked. */
+    fun setPanOnly(on: Boolean) {
+        if (on) {
+            if (editingId != null) finishEditing()
+            if (croppingId != null) cancelCrop()
+            placing = null
+            erasing = false
+            addMode = false
+            pick(null)
+        }
+        panOnly = on
+    }
+
     /** The selection box being drawn, in board units: left, top, right, bottom. */
     var selectBox by mutableStateOf<FloatArray?>(null)
         private set
@@ -192,6 +212,7 @@ class BoardEditor(
         pick(null)
         addMode = false
         erasing = false
+        panOnly = false
         if (!penChanged) pen = pen.copy(strokeArgb = newColors.pen)
         placing = ItemKind.Draw
     }
@@ -209,7 +230,7 @@ class BoardEditor(
     var collageAsk by mutableStateOf<CollageAsk?>(null)
 
     /** The screen size a tap with the frame tool makes. */
-    var frameDevice by mutableStateOf(Device.FoldCover)
+    var frameDevice by mutableStateOf<Device?>(null)
 
     /** A short message for the screen to show, such as why nothing happened. The screen clears it. */
     var note by mutableStateOf<String?>(null)
@@ -670,7 +691,7 @@ class BoardEditor(
     // ---- gestures (screen pixels)
 
     fun tap(sx: Float, sy: Float) {
-        if (croppingId != null) return
+        if (croppingId != null || panOnly) return
         if (editingId != null) {
             finishEditing()
             pick(null)
@@ -725,7 +746,7 @@ class BoardEditor(
     }
 
     fun longPress(sx: Float, sy: Float) {
-        if (croppingId != null || drawing) return
+        if (croppingId != null || drawing || panOnly) return
         if (editingId != null) finishEditing()
         val hit = itemAt(sx, sy, includeLocked = true) ?: return
         placing = null
@@ -738,6 +759,7 @@ class BoardEditor(
         val wy = worldY(sy)
         drag = when {
             croppingId != null -> cropDragAt(sx, sy, wx, wy)
+            panOnly -> Drag.Pan
             placing == ItemKind.Box || placing == ItemKind.Frame -> {
                 val kind = placing!!
                 val box = newItem(kind, wx, wy).copy(w = 1f, h = 1f)
@@ -1089,8 +1111,8 @@ class BoardEditor(
                 .let { t -> if (newColors.text != t.inkColor) t.copy(textArgb = newColors.text) else t }
             ItemKind.Photo -> base.copy(w = Defaults.PHOTO_SIZE, h = Defaults.PHOTO_SIZE)
             ItemKind.Frame -> base.copy(
-                w = frameDevice.w,
-                h = frameDevice.h,
+                w = frameDevice?.w ?: Defaults.FREE_FRAME_W,
+                h = frameDevice?.h ?: Defaults.FREE_FRAME_H,
                 title = "Frame ${items.count { it.kind == ItemKind.Frame } + 1}",
             )
             ItemKind.Line -> base.copy(startHead = false, endHead = lineHeads, route = lineRoute)
@@ -1107,6 +1129,7 @@ class BoardEditor(
      */
     fun addPhotos(photos: List<NewPhoto>, at: Pair<Float, Float>? = null): List<Item> {
         if (photos.isEmpty()) return emptyList()
+        panOnly = false
         if (editingId != null) finishEditing()
         if (croppingId != null) cancelCrop()
         placing = null
@@ -1152,6 +1175,7 @@ class BoardEditor(
      * icon font and [name] its name, like "home".
      */
     fun addIcon(char: String, name: String): Item {
+        panOnly = false
         if (editingId != null) finishEditing()
         if (croppingId != null) cancelCrop()
         placing = null
@@ -1168,6 +1192,7 @@ class BoardEditor(
     fun place(kind: ItemKind, wx: Float, wy: Float): Item {
         val item = newItem(kind, wx, wy)
         placing = null
+        panOnly = false
         if (kind == ItemKind.Frame) {
             change { listOf(item) + it }
             pick(item.id)
@@ -1601,6 +1626,17 @@ class BoardEditor(
 
     /** How round the selected item's corners are, as one undo step. */
     fun setCorner(radius: Float) = restyle { if (it.hasCorners) it.copy(corner = radius) else it }
+
+    /** Gives the picked frame a screen's size, keeping its top-left corner where it is. */
+    fun setFrameSize(device: Device) = restyle {
+        if (it.kind != ItemKind.Frame) {
+            it
+        } else {
+            val l = it.x - it.w / 2
+            val t = it.y - it.h / 2
+            it.copy(w = device.w, h = device.h, x = l + device.w / 2, y = t + device.h / 2)
+        }
+    }
 
     /** Names the selected frame. */
     fun setTitle(title: String) = restyle { if (it.kind == ItemKind.Frame) it.copy(title = title.trim()) else it }

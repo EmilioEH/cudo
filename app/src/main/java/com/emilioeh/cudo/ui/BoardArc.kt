@@ -14,7 +14,7 @@ import com.emilioeh.cudo.model.Shape
  * The rings of the corner menu. Top is what shows with nothing picked, Item with something
  * picked. Every choice is an icon; the corner button steps back out.
  */
-enum class Ring { Top, Add, Picture, Shape, Frames, Item }
+enum class Ring { Top, Add, Picture, Shape, Item }
 
 /** What to export, how, and whether to share it. */
 data class ExportRequest(val target: String, val format: ExportFormat, val perFrame: Boolean, val share: Boolean)
@@ -74,6 +74,8 @@ fun deviceIcon(device: Device): ImageVector = when (device) {
 fun arcItems(arc: ArcState, editor: BoardEditor, hooks: ArcHooks): List<ArcItem> {
     val close = arc::close
     fun startPlacing(kind: ItemKind) {
+        // Taking a tool goes back to Select, since Pan can't place anything.
+        editor.setPanOnly(false)
         editor.finishEditing()
         editor.select(null)
         editor.placing = kind
@@ -81,12 +83,9 @@ fun arcItems(arc: ArcState, editor: BoardEditor, hooks: ArcHooks): List<ArcItem>
     }
     fun drawing(kind: ItemKind) = editor.placing == kind
     return when (arc.ring) {
+        // Top right to bottom left: Add, Sticky note, Draw, Frame. Pan and Select live by the map.
         Ring.Top -> listOf(
-            if (editor.panMode) {
-                ArcItem("Move", ToolIcons.Move, "Move mode, tap for select") { editor.panMode = false }
-            } else {
-                ArcItem("Select", ToolIcons.Select, "Select mode, tap for move", on = true) { editor.panMode = true }
-            },
+            ArcItem("Add", ToolIcons.Plus, "Add items") { arc.go(Ring.Add) },
             // One tap drops a square note in the last note color, ready to type; the panel changes its shape and color.
             ArcItem("Sticky", ToolIcons.Sticky, "Add a sticky note") {
                 editor.stickyWide = false
@@ -98,7 +97,11 @@ fun arcItems(arc: ArcState, editor: BoardEditor, hooks: ArcHooks): List<ArcItem>
                 editor.startDrawing()
                 close()
             },
-            ArcItem("Add", ToolIcons.Plus, "Add items") { arc.go(Ring.Add) },
+            // A frame any size: drag on the board to draw it. The frame's panel sets a screen size.
+            ArcItem("Frame", ToolIcons.Frame, "Draw a frame", on = drawing(ItemKind.Frame)) {
+                editor.frameDevice = null
+                startPlacing(ItemKind.Frame)
+            },
         )
         Ring.Add -> listOf(
             ArcItem("Picture", ToolIcons.Photo, "Pictures") { arc.go(Ring.Picture) },
@@ -114,7 +117,6 @@ fun arcItems(arc: ArcState, editor: BoardEditor, hooks: ArcHooks): List<ArcItem>
                 close()
                 hooks.icons()
             },
-            ArcItem("Frame", ToolIcons.Frame, "Frames", on = drawing(ItemKind.Frame)) { arc.go(Ring.Frames) },
         )
         Ring.Picture -> listOf(
             ArcItem("Photo", ToolIcons.Photo, "Add photos") {
@@ -151,12 +153,6 @@ fun arcItems(arc: ArcState, editor: BoardEditor, hooks: ArcHooks): List<ArcItem>
                 startPlacing(ItemKind.Line)
             },
         )
-        Ring.Frames -> Device.entries.map { dev ->
-            ArcItem(dev.label, deviceIcon(dev), dev.label, on = drawing(ItemKind.Frame) && editor.frameDevice == dev) {
-                editor.frameDevice = dev
-                startPlacing(ItemKind.Frame)
-            }
-        }
         Ring.Item -> itemActions(arc, editor, hooks)
     }
 }

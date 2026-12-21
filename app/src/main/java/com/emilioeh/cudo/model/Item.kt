@@ -653,6 +653,9 @@ object Defaults {
     const val LINE_STROKE = 3f
     /** How thick new pencil strokes are, until another thickness is picked. */
     const val PEN_WIDTH = 4f
+    /** A free-form frame made with a tap instead of a drag. */
+    const val FREE_FRAME_W = 400f
+    const val FREE_FRAME_H = 300f
     /** Extra room around a line for a finger. */
     const val LINE_TOUCH = 10f
     /** A tap with the arrow tool makes one this long. */

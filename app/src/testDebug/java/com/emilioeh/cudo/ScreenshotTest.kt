@@ -380,11 +380,11 @@ class ScreenshotTest {
     @Config(qualifiers = COVER) @Test fun pointerMenuCover() {
         board(items = notes)
         compose.waitForIdle()
-        // A board opens in Move; the first choice on the menu switches to Select.
-        tools()
-        tap("Move mode, tap for select")
-        compose.onNodeWithContentDescription("Select mode, tap for move").assertIsSelected()
-        shot("28-select-mode-cover")
+        // A board opens in Select; the switch by the map goes to Pan, where nothing can be picked.
+        compose.onNodeWithContentDescription("Select").assertIsSelected()
+        tap("Pan")
+        compose.onNodeWithContentDescription("Pan").assertIsSelected()
+        shot("28-pan-mode-cover")
     }
     @Config(qualifiers = COVER) @Test fun flowCover() { board(items = flow); shot("29-flow-cover") }
     @Config(qualifiers = COVER) @Test fun arrowSelectedCover() { board(items = flow, selected = "a1"); shot("30-arrow-selected-cover") }
@@ -410,11 +410,9 @@ class ScreenshotTest {
         compose.waitForIdle()
         tools()
         tap("Add items")
-        tap("Frames")
-        ring("Frames")
-        shot("36a-frame-sizes-ring-cover")
-        tap("iPhone")
-        compose.onNodeWithText("Drag to draw a frame, or tap for one at iPhone size").assertExists()
+        tap("Back")
+        tap("Draw a frame")
+        compose.onNodeWithText("Drag to draw a frame any size").assertExists()
         shot("36-device-picked-cover")
     }
     @Config(qualifiers = COVER) @Test fun exportDialogCover() {

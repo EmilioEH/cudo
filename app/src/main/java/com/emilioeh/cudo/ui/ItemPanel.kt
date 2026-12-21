@@ -908,6 +908,10 @@ fun panelHeader(editor: BoardEditor): PanelHeader {
     val kinds = when {
         item.locked -> emptyList()
         item.kind == ItemKind.Box -> Shape.picks.map { s -> ArcItem(s.label, shapeIcon(s), s.label, on = item.shape == s) { editor.setShape(s) } }
+        // A frame takes a screen's size from here; drawn by hand, it starts any size.
+        item.kind == ItemKind.Frame -> com.emilioeh.cudo.model.Device.entries.map { d ->
+            ArcItem(d.label, deviceIcon(d), d.label, on = kotlin.math.abs(item.w - d.w) < 0.5f && kotlin.math.abs(item.h - d.h) < 0.5f) { editor.setFrameSize(d) }
+        }
         item.kind == ItemKind.Sticky -> listOf(
             ArcItem("Square", ToolIcons.Sticky, "Square", on = !item.isWideNote) { editor.makeNotesWide(false) },
             ArcItem("Wide", ToolIcons.StickyWide, "Wide", on = item.isWideNote) { editor.makeNotesWide(true) },

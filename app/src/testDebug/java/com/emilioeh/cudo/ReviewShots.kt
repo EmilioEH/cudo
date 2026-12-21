@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.core.graphics.Insets
@@ -325,6 +326,53 @@ class ReviewShots {
     @Config(qualifiers = REAL_COVER) @Test fun p5Cover() { openPanel("d1"); shot("p5-stroke-picked-cover") }
     @Config(qualifiers = REAL_INNER) @Test fun p5Inner() { openPanel("d1"); shot("p5-stroke-picked-inner") }
     @Config(qualifiers = REAL_COVER) @Test fun p6Cover() { openPanel("s1"); tap("Change kind, now Sticky note"); shot("p6-sticky-kind-cover") }
+
+    // ---- round 6: the new menu order, Select / Pan and undo by the map, group, frame sizes, messages
+
+    private fun round6(screen: String, wDp: Float, hDp: Float) {
+        board()
+        shot("n1-board-$screen")
+        tap("Open menu")
+        shot("n2-top-ring-$screen")
+        tap("Close menu")
+        tap("Pan")
+        shot("n3-pan-$screen")
+        tap("Select")
+        tap("Hide map")
+        shot("n4-map-folded-$screen")
+        // Two items picked: the menu offers Group.
+        compose.onNodeWithContentDescription("Board").performTouchInput {
+            val d = compose.activity.resources.displayMetrics.density
+            click(androidx.compose.ui.geometry.Offset((wDp / 2 + 50f) * d, (hDp / 2 + 100f) * d))
+        }
+        compose.waitForIdle()
+        tap("Select more")
+        compose.onNodeWithContentDescription("Board").performTouchInput {
+            val d = compose.activity.resources.displayMetrics.density
+            click(androidx.compose.ui.geometry.Offset((wDp / 2 + 50f) * d, (hDp / 2 - 50f) * d))
+        }
+        compose.waitForIdle()
+        shot("n5-two-picked-group-$screen")
+        tap("Group")
+        shot("n6-grouped-$screen")
+        // A message, in Cudo's own pill.
+        tap("Board menu")
+        compose.onNodeWithText("Duplicate board").performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(300)
+        shot("n7-message-$screen")
+    }
+
+    private fun frameSizes(screen: String) {
+        openPanel("f1")
+        tap("Change kind, now Frame")
+        shot("n8-frame-sizes-$screen")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun n1Cover() = round6("cover", 475f, 751f)
+    @Config(qualifiers = REAL_INNER) @Test fun n1Inner() = round6("inner", 933f, 704f)
+    @Config(qualifiers = REAL_COVER) @Test fun n8Cover() = frameSizes("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun n8Inner() = frameSizes("inner")
 
     // ---- Phase 5: settings
 
