@@ -29,6 +29,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.emilioeh.cudo.edit.BoardEditor
 import com.emilioeh.cudo.model.ItemKind
@@ -213,6 +214,7 @@ fun ToolDock(editor: BoardEditor, modifier: Modifier = Modifier) {
                 Box(
                     Modifier
                         .size(width = 48.dp, height = 40.dp)
+                        .clip(RoundedCornerShape(20.dp))
                         .background(if (on) scheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(20.dp))
                         .clickable(role = Role.Button, onClick = onClick)
                         .semantics {
@@ -232,6 +234,7 @@ fun ToolDock(editor: BoardEditor, modifier: Modifier = Modifier) {
                 Box(
                     Modifier
                         .size(width = 48.dp, height = 40.dp)
+                        .clip(RoundedCornerShape(20.dp))
                         .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
                         .semantics { contentDescription = description },
                     contentAlignment = Alignment.Center,
