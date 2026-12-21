@@ -727,4 +727,32 @@ class BoardEditorTest {
         e.startDrawing()
         assertEquals(Palette.argb[Palette.RED], e.pen.strokeColor)
     }
+
+    @Test fun alignMovesAGroupAsOnePiece() {
+        val big = Item("big", ItemKind.Box, 0f, 0f, 400f, 400f, filled = true)
+        val a = Item("a", ItemKind.Box, 50f, -50f, 20f, 20f, group = "g")
+        val b = Item("b", ItemKind.Box, 100f, 50f, 20f, 20f, group = "g")
+        val e = editor(listOf(big, a, b))
+        e.pickAll(listOf("big", "a", "b"))
+        e.align(com.emilioeh.cudo.edit.Align.Left)
+        val na = e.items.first { it.id == "a" }
+        val nb = e.items.first { it.id == "b" }
+        // The group's left edge meets the big box's; inside the group the items keep their places.
+        assertEquals(-200f, na.x - na.w / 2, 0.01f)
+        assertEquals(50f, nb.x - na.x, 0.01f)
+    }
+
+    @Test fun panOnlyMovesTheBoardAndPicksNothing() {
+        val note = Item("s", ItemKind.Sticky, 0f, 0f, 100f, 100f)
+        val e = editor(listOf(note))
+        e.switchPan(true)
+        e.tap(e.sx(0f), e.sy(0f))
+        assertNull(e.selectedId)
+        val before = e.camera.value
+        e.dragStart(e.sx(0f), e.sy(0f))
+        e.dragTo(e.sx(50f), e.sy(0f), 100f, 0f)
+        e.dragEnd()
+        assertEquals(0f, e.items.single().x, 0.01f)
+        assertNotEquals(before, e.camera.value)
+    }
 }
