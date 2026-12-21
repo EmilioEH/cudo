@@ -12,6 +12,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
@@ -226,8 +230,7 @@ fun ToolDock(editor: BoardEditor, modifier: Modifier = Modifier, onMagnet: () ->
                     Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = if (on) scheme.onSecondaryContainer else colors.chromeContent)
                 }
             }
-            Choice(ToolIcons.Select, "Select", !editor.panOnly) { editor.switchPan(false) }
-            Choice(ToolIcons.Move, "Pan", editor.panOnly) { editor.switchPan(true) }
+            ModeButton(editor)
             Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(22.dp).background(colors.chromeBorder))
             // The magnet: snapping to the dots and to other items, on or off. It stays as you leave it.
             Box(
@@ -264,6 +267,87 @@ fun ToolDock(editor: BoardEditor, modifier: Modifier = Modifier, onMagnet: () ->
             }
             Step(ToolIcons.Undo, "Undo", editor.canUndo) { editor.undo() }
             Step(ToolIcons.Redo, "Redo", editor.canRedo) { editor.redo() }
+        }
+    }
+}
+
+/** How each mode shows in the stack: its icon, its name and what it does. */
+private fun modeIcon(m: com.emilioeh.cudo.edit.BoardMode) = when (m) {
+    com.emilioeh.cudo.edit.BoardMode.Cudo -> ToolIcons.Select
+    com.emilioeh.cudo.edit.BoardMode.Select -> ToolIcons.Marquee
+    com.emilioeh.cudo.edit.BoardMode.Pan -> ToolIcons.Hand
+}
+
+private fun modeHelp(m: com.emilioeh.cudo.edit.BoardMode) = when (m) {
+    com.emilioeh.cudo.edit.BoardMode.Cudo -> "Move and tap to pick"
+    com.emilioeh.cudo.edit.BoardMode.Select -> "Drag a box to pick"
+    com.emilioeh.cudo.edit.BoardMode.Pan -> "Move the board only"
+}
+
+/**
+ * One button for the three ways one finger works. It shows the mode in use; a tap opens the three
+ * stacked above it, and picking one closes the stack.
+ */
+@Composable
+private fun ModeButton(editor: BoardEditor) {
+    val colors = LocalCanvasColors.current
+    val scheme = MaterialTheme.colorScheme
+    var open by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    Box {
+        Box(
+            Modifier
+                .size(width = 56.dp, height = 40.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(scheme.secondaryContainer, RoundedCornerShape(20.dp))
+                .clickable(role = Role.Button) { open = !open }
+                .semantics { contentDescription = "Mode: ${editor.mode.name}, tap to change" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(modeIcon(editor.mode), contentDescription = null, modifier = Modifier.size(22.dp), tint = scheme.onSecondaryContainer)
+                Icon(ToolIcons.ChevronUp, contentDescription = null, modifier = Modifier.size(12.dp), tint = scheme.onSecondaryContainer)
+            }
+        }
+        if (open) {
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.ui.window.Popup(
+                alignment = Alignment.BottomStart,
+                offset = androidx.compose.ui.unit.IntOffset(with(d) { (-4).dp.roundToPx() }, with(d) { (-52).dp.roundToPx() }),
+                onDismissRequest = { open = false },
+                properties = androidx.compose.ui.window.PopupProperties(focusable = true),
+            ) {
+                Chrome(Modifier, shape = RoundedCornerShape(20.dp)) {
+                    Column(Modifier.padding(6.dp).width(IntrinsicSize.Max)) {
+                        for (m in com.emilioeh.cudo.edit.BoardMode.entries) {
+                            val on = m == editor.mode
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(if (on) scheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                                    .clickable(role = Role.Button) {
+                                        editor.switchMode(m)
+                                        open = false
+                                    }
+                                    .semantics(mergeDescendants = true) {
+                                        contentDescription = "${m.name}: ${modeHelp(m)}"
+                                        selected = on
+                                    }
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val tint = if (on) scheme.onSecondaryContainer else colors.chromeContent
+                                Icon(modeIcon(m), contentDescription = null, modifier = Modifier.size(22.dp), tint = tint)
+                                Column(Modifier.padding(start = 12.dp, end = 8.dp)) {
+                                    Text(m.name, style = MaterialTheme.typography.labelLarge, color = tint)
+                                    Text(modeHelp(m), style = MaterialTheme.typography.bodySmall, color = tint.copy(alpha = 0.75f))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

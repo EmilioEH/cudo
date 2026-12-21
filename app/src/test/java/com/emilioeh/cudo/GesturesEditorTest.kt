@@ -93,4 +93,46 @@ class GesturesEditorTest {
         assertEquals("Redone", e.blip)
         assertNotNull(e.items.singleOrNull())
     }
+
+    @Test fun selectModeBoxesFromOnTopOfAnItemThenGoesBackToCudo() {
+        val frame = Item("f", ItemKind.Frame, 0f, 0f, 400f, 400f)
+        val a = Item("a", ItemKind.Sticky, -50f, 0f, 60f, 60f)
+        val b = Item("b", ItemKind.Sticky, 50f, 0f, 60f, 60f)
+        val e = editor(listOf(frame, a, b))
+        e.switchMode(com.emilioeh.cudo.edit.BoardMode.Select)
+        // Starts on the frame, which Cudo would drag.
+        e.dragStart(e.screenX(-120f), e.screenY(-60f))
+        e.dragTo(e.screenX(120f), e.screenY(60f), 0f, 0f)
+        e.dragEnd()
+        assertEquals(setOf("a", "b"), e.selectedIds)
+        assertEquals(0f, e.items.first { it.id == "f" }.x, 0.01f)
+        assertEquals(com.emilioeh.cudo.edit.BoardMode.Cudo, e.mode)
+    }
+
+    @Test fun selectModeTapsAddAndRemove() {
+        val a = Item("a", ItemKind.Sticky, -100f, 0f, 60f, 60f)
+        val b = Item("b", ItemKind.Sticky, 100f, 0f, 60f, 60f)
+        val e = editor(listOf(a, b))
+        e.switchMode(com.emilioeh.cudo.edit.BoardMode.Select)
+        e.tap(e.screenX(-100f), e.screenY(0f))
+        e.tap(e.screenX(100f), e.screenY(0f))
+        assertEquals(setOf("a", "b"), e.selectedIds)
+        e.tap(e.screenX(-100f), e.screenY(0f))
+        assertEquals(setOf("b"), e.selectedIds)
+    }
+
+    @Test fun cudoModeMovesItemsAndEmptyBoardMovesTheBoard() {
+        val a = Item("a", ItemKind.Sticky, 0f, 0f, 60f, 60f)
+        val e = BoardEditor(listOf(a), mutableStateOf(Camera()), lineHeight, newId = { "n${++ids}" }, clock = { now }).apply { viewport(1000f, 2000f, 2f) }
+        assertEquals(com.emilioeh.cudo.edit.BoardMode.Cudo, e.mode)
+        e.dragStart(e.screenX(0f), e.screenY(0f))
+        e.dragTo(e.screenX(0f) + 40f, e.screenY(0f), 40f, 0f)
+        e.dragEnd()
+        assertEquals(20f, e.items.single().x, 0.5f)
+        val before = e.camera.value.centerX
+        e.dragStart(e.screenX(300f), e.screenY(300f))
+        e.dragTo(e.screenX(300f) + 40f, e.screenY(300f), 40f, 0f)
+        e.dragEnd()
+        assertEquals(20f, kotlin.math.abs(before - e.camera.value.centerX), 0.5f)
+    }
 }

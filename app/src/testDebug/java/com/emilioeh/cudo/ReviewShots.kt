@@ -335,9 +335,11 @@ class ReviewShots {
         tap("Open menu")
         shot("n2-top-ring-$screen")
         tap("Close menu")
-        tap("Pan")
+        tap("Mode: Cudo, tap to change")
+        tap("Pan: Move the board only")
         shot("n3-pan-$screen")
-        tap("Select")
+        tap("Mode: Pan, tap to change")
+        tap("Cudo: Move and tap to pick")
         tap("Hide map")
         shot("n4-map-folded-$screen")
         // Two items picked: the menu offers Group.
@@ -467,6 +469,39 @@ class ReviewShots {
         compose.waitForIdle()
         shot("g7-settings-grid-$screen")
     }
+
+    // ---- three modes in one button: Cudo, Select and Pan
+
+    private fun modes(screen: String) {
+        snapBoard(snapItems)
+        shot("m1-bar-cudo-$screen")
+        tap("Mode: Cudo, tap to change")
+        shot("m2-stack-open-$screen")
+        tap("Pan: Move the board only")
+        shot("m4-pan-$screen")
+    }
+
+    /** Select: a box drawn inside the frame, starting on the frame itself, picks the two notes. */
+    private fun selectBox(screen: String) {
+        snapBoard(snapItems)
+        tap("Mode: Cudo, tap to change")
+        tap("Select: Drag a box to pick")
+        val e = snapEditor!!
+        compose.onNodeWithContentDescription("Board").performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(e.screenX(-80f), e.screenY(-25f)))
+            moveTo(androidx.compose.ui.geometry.Offset(e.screenX(0f), e.screenY(30f)))
+            moveTo(androidx.compose.ui.geometry.Offset(e.screenX(195f), e.screenY(100f)))
+        }
+        shot("m3-select-box-$screen")
+        compose.onNodeWithContentDescription("Board").performTouchInput { up() }
+        compose.waitForIdle()
+        shot("m3b-select-done-$screen")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun m1Cover() = modes("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun m1Inner() = modes("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun m3Cover() = selectBox("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun m3Inner() = selectBox("inner")
 
     @Config(qualifiers = REAL_COVER) @Test fun g1Cover() = g1("cover")
     @Config(qualifiers = REAL_INNER) @Test fun g1Inner() = g1("inner")

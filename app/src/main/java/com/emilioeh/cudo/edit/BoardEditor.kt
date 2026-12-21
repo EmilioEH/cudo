@@ -68,6 +68,9 @@ sealed interface Drag {
     data class Erase(val lastX: Float, val lastY: Float) : Drag
 }
 
+/** How one finger works on the board: see [BoardEditor.mode]. */
+enum class BoardMode { Cudo, Select, Pan }
+
 /** Ways to line up two or more picked items. */
 enum class Align { Left, Center, Right, Top, Middle, Bottom }
 
@@ -131,24 +134,31 @@ class BoardEditor(
     var panMode by mutableStateOf(true)
 
     /**
-     * Pan, from the switch by the map: one finger only moves the board, and nothing on it can be
-     * picked or moved. Off is Select, where items are picked and moved and empty board moves the board.
+     * How one finger works on the board, from the mode button by the map. Cudo moves what it drags
+     * and picks what it taps, and empty board moves the board. Select draws a pick box with any
+     * drag and taps add or remove items. Pan only moves the board.
      */
-    var panOnly by mutableStateOf(false)
+    var mode by mutableStateOf(BoardMode.Cudo)
         private set
 
-    /** Switches between Pan and Select. Pan lets go of what's picked. */
-    fun switchPan(on: Boolean) {
-        if (on) {
+    /** Pan: one finger only moves the board, and nothing on it can be picked or moved. */
+    val panOnly: Boolean get() = mode == BoardMode.Pan
+
+    /** Changes how one finger works. Pan lets go of what's picked; Select stops any tool in hand. */
+    fun switchMode(to: BoardMode) {
+        if (to != BoardMode.Cudo) {
             if (editingId != null) finishEditing()
             if (croppingId != null) cancelCrop()
             placing = null
             erasing = false
             addMode = false
-            pick(null)
         }
-        panOnly = on
+        if (to == BoardMode.Pan) pick(null)
+        mode = to
     }
+
+    /** Switches between Pan and Cudo. Pan lets go of what's picked. */
+    fun switchPan(on: Boolean) = switchMode(if (on) BoardMode.Pan else BoardMode.Cudo)
 
     /** The selection box being drawn, in board units: left, top, right, bottom. */
     var selectBox by mutableStateOf<FloatArray?>(null)
@@ -221,7 +231,7 @@ class BoardEditor(
         pick(null)
         addMode = false
         erasing = false
-        panOnly = false
+        mode = BoardMode.Cudo
         if (!penChanged) pen = pen.copy(strokeArgb = newColors.pen)
         placing = ItemKind.Draw
     }
@@ -753,7 +763,7 @@ class BoardEditor(
             lastCornerFrame = null
         }
         val hit = itemAt(sx, sy)
-        if (addMode) {
+        if (addMode || mode == BoardMode.Select) {
             // Missing an item keeps what's picked, so a near miss doesn't undo a careful pick.
             if (hit != null) togglePicked(hit.id)
             return
@@ -807,6 +817,8 @@ class BoardEditor(
         drag = when {
             croppingId != null -> cropDragAt(sx, sy, wx, wy)
             panOnly -> Drag.Pan
+            // Select: any drag draws a pick box, even one that starts on an item or a frame.
+            mode == BoardMode.Select && placing == null -> Drag.SelectBox(wx, wy)
             placing == ItemKind.Box || placing == ItemKind.Frame -> {
                 val kind = placing!!
                 val box = newItem(kind, wx, wy).copy(w = 1f, h = 1f)
@@ -1041,6 +1053,8 @@ class BoardEditor(
                 val inside = items.filter { !it.locked && it.insideOf(box) }.mapTo(LinkedHashSet()) { it.id }
                 setPicked(if (addMode) selectedIds + inside else inside)
             }
+            // Back to Cudo, so what was boxed can be dragged straight away.
+            if (mode == BoardMode.Select) mode = BoardMode.Cudo
             return
         }
         if (d is Drag.DrawBox) {
@@ -1178,7 +1192,7 @@ class BoardEditor(
         if (photos.isEmpty()) return emptyList()
         val at = spot ?: addAt
         addAt = null
-        panOnly = false
+        mode = BoardMode.Cudo
         if (editingId != null) finishEditing()
         if (croppingId != null) cancelCrop()
         placing = null
@@ -1224,7 +1238,7 @@ class BoardEditor(
      * icon font and [name] its name, like "home".
      */
     fun addIcon(char: String, name: String): Item {
-        panOnly = false
+        mode = BoardMode.Cudo
         if (editingId != null) finishEditing()
         if (croppingId != null) cancelCrop()
         placing = null
@@ -1243,7 +1257,7 @@ class BoardEditor(
     fun place(kind: ItemKind, wx: Float, wy: Float): Item {
         val item = newItem(kind, wx, wy)
         placing = null
-        panOnly = false
+        mode = BoardMode.Cudo
         if (kind == ItemKind.Frame) {
             change { listOf(item) + it }
             pick(item.id)
