@@ -572,6 +572,23 @@ fun BoardScreen(
     BackHandler(enabled = layersOpen) { layersOpen = false }
     BackHandler(enabled = rightOpen) { if (wide != null) closeWide() else rightOpen = false }
     BackHandler(enabled = arc.open) { arc.back() }
+    // The add ring that a long press on empty board opens under the finger.
+    val quickArc = remember(board.id) { ArcState() }
+    fun closeQuick(forget: Boolean) {
+        quickArc.close()
+        editor.quickAdd = null
+        if (forget) editor.addAt = null
+    }
+    LaunchedEffect(editor.quickAdd) {
+        if (editor.quickAdd != null) {
+            arc.close()
+            quickArc.openAt(Ring.Add)
+        }
+    }
+    BackHandler(enabled = editor.quickAdd != null) {
+        quickArc.back()
+        if (!quickArc.open) closeQuick(forget = true)
+    }
 
     TypingRoom(editor)
     BoxWithConstraints(Modifier.fillMaxSize().background(LocalCanvasColors.current.background)) {
@@ -721,6 +738,7 @@ fun BoardScreen(
             val closeOnTap: () -> Boolean = {
                 when {
                     editor.drawing || typing || cropping -> false
+                    editor.quickAdd != null -> { closeQuick(forget = true); true }
                     layersOpen -> { layersOpen = false; true }
                     rightOpen -> { closeWide(); rightOpen = false; true }
                     arc.open && (arc.ring != Ring.Item || arc.depth > 1) -> { arc.close(); true }
@@ -815,6 +833,24 @@ fun BoardScreen(
                     }
                 }
                 if (cropping) CropBar(editor, Modifier.align(Alignment.BottomCenter).padding(12.dp))
+            }
+            editor.quickAdd?.let { spot ->
+                if (quickArc.open) {
+                    val choices = arcItems(quickArc, editor, hooks).map { item ->
+                        ArcItem(item.label, item.icon, item.description, item.on, item.enabled, item.danger, item.swatch, item.rainbow, item.glyph, item.weight, item.labeled) {
+                            item.onClick()
+                            // A shape, arrow or line goes straight under the finger instead of waiting for a drag.
+                            val kind = editor.placing
+                            val where = editor.addAt
+                            if (kind != null && where != null) editor.place(kind, where.first, where.second)
+                            if (!quickArc.open) closeQuick(forget = false)
+                        }
+                    }
+                    QuickRing(spot, choices, canGoBack = quickArc.depth > 1, onHub = {
+                        quickArc.back()
+                        if (!quickArc.open) closeQuick(forget = true)
+                    })
+                }
             }
             // The menu pivots on the very corner of the screen. It hides behind the keyboard.
             if (chromeShown && !keyboardUp) {

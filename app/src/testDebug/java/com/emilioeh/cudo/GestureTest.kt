@@ -23,7 +23,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Two-finger tap undoes, three-finger tap redoes, and moving fingers still move the board. */
+/** Board gestures: finger taps for undo, redo and fit, double tap for a sticky, long press for the add ring. */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w475dp-h751dp-420dpi")
@@ -71,6 +71,8 @@ class GestureTest {
     @Test fun twoFingersUndoAndThreeRedo() {
         open()
         tap(2)
+        // Undo waits a moment, in case a second two-finger tap comes to fit the board.
+        compose.mainClock.advanceTimeBy(400L)
         compose.waitUntil(5_000) { saved.size == 1 }
         compose.waitUntilAtLeastOneExists(hasText("Undone"), 2_000)
 
@@ -82,6 +84,46 @@ class GestureTest {
         tap(3)
         compose.waitUntilAtLeastOneExists(hasText("Nothing to redo"), 2_000)
         assertEquals(2, saved.size)
+    }
+
+    @Test fun twoFingerDoubleTapFitsTheBoardAndUndoesNothing() {
+        open()
+        val d = compose.activity.resources.displayMetrics.density
+        compose.onNodeWithContentDescription("Board").performTouchInput {
+            val c = Offset(width * 0.5f, height * 0.62f)
+            repeat(2) { n ->
+                if (n == 1) advanceEventTime(100L)
+                down(0, c - Offset(40f * d, 0f))
+                down(1, c + Offset(40f * d, 0f))
+                advanceEventTime(60L)
+                up(0)
+                up(1)
+            }
+        }
+        compose.waitUntil(5_000) { camera.zoom > 1.2f }
+        compose.mainClock.advanceTimeBy(1_000L)
+        compose.waitForIdle()
+        assertEquals(2, saved.size)
+    }
+
+    @Test fun doubleTapOnEmptyBoardAddsASticky() {
+        open()
+        compose.onNodeWithContentDescription("Board").performTouchInput {
+            doubleClick(Offset(width * 0.5f, height * 0.62f))
+        }
+        compose.waitUntilAtLeastOneExists(androidx.compose.ui.test.hasTestTag("typing"), 5_000)
+        compose.waitUntil(5_000) { saved.count { it.kind == ItemKind.Sticky } == 1 }
+    }
+
+    @Test fun longPressOnEmptyBoardOpensTheAddRingThere() {
+        open()
+        compose.onNodeWithContentDescription("Board").performTouchInput {
+            longClick(Offset(width * 0.5f, height * 0.62f))
+        }
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Close the add ring"), 5_000)
+        compose.onNodeWithContentDescription("Text").performClick()
+        compose.waitUntilAtLeastOneExists(androidx.compose.ui.test.hasTestTag("typing"), 5_000)
+        compose.onNodeWithContentDescription("Close the add ring").assertDoesNotExist()
     }
 
     @Test fun fingersHeldTooLongAreNotATap() {

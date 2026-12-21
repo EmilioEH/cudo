@@ -238,6 +238,15 @@ class BoardEditor(
     /** A word or two the screen shows only briefly, such as "Undone" after a two-finger tap. The screen clears it. */
     var blip by mutableStateOf<String?>(null)
 
+    /** Where on screen a long press on empty board opened the add ring, or null while it's closed. */
+    var quickAdd by mutableStateOf<Pair<Float, Float>?>(null)
+
+    /** The board point the next added item goes to, set by a long press on empty board. */
+    var addAt: Pair<Float, Float>? = null
+
+    /** The last tap on empty board, for two quick taps that add a sticky note. */
+    private var lastEmptyTap: Triple<Long, Float, Float>? = null
+
     /**
      * What the export dialog is for: a frame or photo id, [EXPORT_BOARD] for the whole board,
      * [EXPORT_PICKED] for the picked items, or null when it's closed.
@@ -694,6 +703,7 @@ class BoardEditor(
     // ---- gestures (screen pixels)
 
     fun tap(sx: Float, sy: Float) {
+        addAt = null
         if (croppingId != null || panOnly) return
         if (editingId != null) {
             finishEditing()
@@ -739,8 +749,23 @@ class BoardEditor(
             if (hit != null) togglePicked(hit.id)
             return
         }
+        if (hit != null) lastEmptyTap = null
         when {
-            hit == null -> pick(null)
+            hit == null -> {
+                // Two quick taps on the same spot of empty board add a sticky note there.
+                val now = clock()
+                val again = lastEmptyTap?.let { (t, x, y) ->
+                    now - t <= DOUBLE_TAP_MS && hypot(sx - x, sy - y) <= DOUBLE_TAP_SLOP_DP * density
+                } == true
+                if (again) {
+                    lastEmptyTap = null
+                    stickyWide = false
+                    place(ItemKind.Sticky, worldX(sx), worldY(sy))
+                } else {
+                    lastEmptyTap = Triple(now, sx, sy)
+                    pick(null)
+                }
+            }
             hit.id == selectedId && hit.kind.hasText -> startEditing(hit.id)
             // A second tap on text in a picked group edits just that text.
             hit.kind.hasText && hit.group.isNotEmpty() && pickedGroup == hit.group -> startEditing(hit.id)
@@ -751,12 +776,22 @@ class BoardEditor(
     fun longPress(sx: Float, sy: Float) {
         if (croppingId != null || drawing || panOnly) return
         if (editingId != null) finishEditing()
-        val hit = itemAt(sx, sy, includeLocked = true) ?: return
+        val hit = itemAt(sx, sy, includeLocked = true)
+        if (hit == null) {
+            // On empty board: the add ring opens under the finger, and what's added lands there.
+            if (addMode || placing != null) return
+            pick(null)
+            addAt = worldX(sx) to worldY(sy)
+            quickAdd = sx to sy
+            return
+        }
         placing = null
         if (addMode) togglePicked(hit.id) else pick(hit.id)
     }
 
     fun dragStart(sx: Float, sy: Float) {
+        addAt = null
+        lastEmptyTap = null
         if (editingId != null) finishEditing()
         val wx = worldX(sx)
         val wy = worldY(sy)
@@ -1130,8 +1165,10 @@ class BoardEditor(
      * Puts new photos in the middle of what's on screen, side by side in rows, and selects the
      * last one. Adding them is one undo step.
      */
-    fun addPhotos(photos: List<NewPhoto>, at: Pair<Float, Float>? = null): List<Item> {
+    fun addPhotos(photos: List<NewPhoto>, spot: Pair<Float, Float>? = null): List<Item> {
         if (photos.isEmpty()) return emptyList()
+        val at = spot ?: addAt
+        addAt = null
         panOnly = false
         if (editingId != null) finishEditing()
         if (croppingId != null) cancelCrop()
@@ -1182,7 +1219,9 @@ class BoardEditor(
         if (editingId != null) finishEditing()
         if (croppingId != null) cancelCrop()
         placing = null
-        val item = newItem(ItemKind.Icon, cam.centerX, cam.centerY).copy(text = char, glyph = name)
+        val (ix, iy) = addAt ?: (cam.centerX to cam.centerY)
+        addAt = null
+        val item = newItem(ItemKind.Icon, ix, iy).copy(text = char, glyph = name)
         change { it + item }
         pick(item.id)
         return item
@@ -1215,6 +1254,10 @@ class BoardEditor(
 
     /** Puts a new item in the middle of what's on screen, a step aside if something already sits there. */
     fun placeInView(kind: ItemKind): Item {
+        addAt?.let { (x, y) ->
+            addAt = null
+            return place(kind, x, y)
+        }
         var wx = cam.centerX
         var wy = cam.centerY
         while (items.any { abs(it.x - wx) < 4f && abs(it.y - wy) < 4f }) {
@@ -2007,6 +2050,9 @@ class BoardEditor(
         const val TAP_SIZE_DP = 12f
         /** The longest gap between two taps that still counts as a double tap. */
         const val DOUBLE_TAP_MS = 400L
+
+        /** How far apart, in dp, two taps can land and still count as a double tap. */
+        const val DOUBLE_TAP_SLOP_DP = 40f
         /** Room left around the board or a frame when the view fits it, as a share of the screen. */
         const val FIT_MARGIN = 0.08f
         /** [exportTarget] value for exporting the whole board. */

@@ -11,6 +11,8 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -69,6 +71,17 @@ fun BoardCanvas(
     val density = LocalDensity.current.density
     val labels = rememberTextMeasurer(cacheSize = 8)
     val tapFirst by androidx.compose.runtime.rememberUpdatedState(onTap)
+    // A two-finger tap undoes a moment later, unless a second one follows to fit the board.
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val pendingUndo = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
+    fun undoNow() {
+        val job = pendingUndo[0] ?: return
+        pendingUndo[0] = null
+        if (job.isActive) {
+            job.cancel()
+            editor.fingerUndo()
+        }
+    }
     Canvas(
         modifier
             .clipToBounds()
@@ -76,6 +89,7 @@ fun BoardCanvas(
             .pointerInput(editor) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    if (editor.colorPick != null) undoNow()
                     if (editor.colorPick != null) {
                         // The eyedropper: what's under the finger, from a still picture of the board.
                         val w = size.width.coerceAtLeast(1)
@@ -122,13 +136,35 @@ fun BoardCanvas(
                         Start.Tap
                     } ?: Start.LongPress
 
+                    // Anything but more fingers settles a waiting undo first, so the steps stay in order.
+                    if (how != Start.Multi) undoNow()
                     when (how) {
                         Start.Tap -> if (!tapFirst()) editor.tap(start.x, start.y)
                         Start.LongPress -> {
                             editor.longPress(start.x, start.y)
                             waitForAllUp()
                         }
-                        Start.Multi -> transformLoop(editor, tapFrom = down, fingers = fingers)
+                        Start.Multi -> when (transformLoop(editor, tapFrom = down, fingers = fingers)) {
+                            2 -> {
+                                val waiting = pendingUndo[0]
+                                if (waiting != null && waiting.isActive) {
+                                    waiting.cancel()
+                                    pendingUndo[0] = null
+                                    editor.fitBoard()
+                                } else {
+                                    pendingUndo[0] = scope.launch {
+                                        delay(TWO_FINGER_DOUBLE_TAP_MS)
+                                        pendingUndo[0] = null
+                                        editor.fingerUndo()
+                                    }
+                                }
+                            }
+                            3 -> {
+                                undoNow()
+                                editor.fingerRedo()
+                            }
+                            else -> undoNow()
+                        }
                         Start.Drag -> {
                             editor.dragStart(start.x, start.y)
                             // Near the edge of the view, a dragged item takes the board along with it.
@@ -253,15 +289,18 @@ private suspend fun AwaitPointerEventScope.waitForAllUp() {
     }
 }
 
+/** How long after a two-finger tap a second one counts as a double tap that fits the board. */
+private const val TWO_FINGER_DOUBLE_TAP_MS = 250L
+
 /** Longest a two- or three-finger tap can take, from the first finger down to the last one up. */
 private const val FINGER_TAP_MS = 400L
 
 /**
  * Two or more fingers move and zoom the board. When the fingers started together ([tapFrom] is the
  * first one down) and all lift again quickly without moving, it was a tap instead: two fingers
- * undo, three redo. Anything that moves or zooms stays a pinch.
+ * undo, three redo. Anything that moves or zooms stays a pinch. Returns how many fingers tapped, or 0.
  */
-private suspend fun AwaitPointerEventScope.transformLoop(editor: BoardEditor, tapFrom: PointerInputChange? = null, fingers: Int = 2) {
+private suspend fun AwaitPointerEventScope.transformLoop(editor: BoardEditor, tapFrom: PointerInputChange? = null, fingers: Int = 2): Int {
     val slop = viewConfiguration.touchSlop
     val starts = HashMap<PointerId, Offset>()
     tapFrom?.let { starts[it.id] = it.position }
@@ -277,13 +316,13 @@ private suspend fun AwaitPointerEventScope.transformLoop(editor: BoardEditor, ta
         if (ev.changes.none { it.pressed }) {
             if (!moving && tapFrom != null) {
                 val took = ev.changes.maxOf { it.uptimeMillis } - tapFrom.uptimeMillis
-                if (took <= FINGER_TAP_MS) when (most) {
-                    2 -> editor.fingerUndo()
-                    3 -> editor.fingerRedo()
+                if (took <= FINGER_TAP_MS && most in 2..3) {
+                    ev.changes.forEach { it.consume() }
+                    return most
                 }
             }
             ev.changes.forEach { it.consume() }
-            return
+            return 0
         }
         if (moving) {
             val zoom = ev.calculateZoom()
