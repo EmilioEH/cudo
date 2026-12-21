@@ -59,6 +59,9 @@ data class ExportJob(
 )
 
 object Exporter {
+    /** How JPG exports are compressed, 0 to 100: the JPG quality setting. */
+    @Volatile var jpgQuality: Int = 92
+
     /** Pictures are drawn up to 3 times board size, so a frame the size of a phone comes out sharp. */
     const val MAX_SCALE = 3f
 
@@ -147,7 +150,7 @@ object Exporter {
             ExportFormat.PNG, ExportFormat.JPG -> {
                 val bmp = render(painter, job).asAndroidBitmap()
                 val how = if (format == ExportFormat.PNG) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
-                bmp.compress(how, if (format == ExportFormat.PNG) 100 else 92, out)
+                bmp.compress(how, if (format == ExportFormat.PNG) 100 else jpgQuality, out)
                 bmp.recycle()
             }
             ExportFormat.PDF -> {
@@ -199,7 +202,7 @@ object Exporter {
                 picture = flat
             }
             val how = if (format == ExportFormat.PNG) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
-            picture.compress(how, if (format == ExportFormat.PNG) 100 else 92, out)
+            picture.compress(how, if (format == ExportFormat.PNG) 100 else jpgQuality, out)
         } finally {
             picture.recycle()
         }

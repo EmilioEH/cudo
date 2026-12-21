@@ -46,3 +46,4 @@ jobs:
             base64 -w 120 "$f"
             echo "==PNG-END"
           done
+          cat app/build/outputs/roborazzi/*.txt 2>/dev/null || true

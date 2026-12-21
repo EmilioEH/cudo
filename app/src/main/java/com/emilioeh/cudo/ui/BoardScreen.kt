@@ -70,6 +70,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -238,6 +239,14 @@ fun BoardScreen(
 
     val context = LocalContext.current
     val importer = remember(context) { PhotoImporter(context.contentResolver) }
+    val settings = appSettings()
+    var settingsOpen by remember { mutableStateOf(false) }
+    // The settings reach the board: new items' colors, photo sharpness, JPG quality.
+    androidx.compose.runtime.SideEffect {
+        editor.newColors = settings.newColors
+        importer.maxEdge = settings.photoSharpness.edge
+        Exporter.jpgQuality = settings.jpgQuality.value
+    }
     var importing by remember { mutableStateOf(0) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS)) { uris ->
         val dir = photosDir
@@ -267,7 +276,7 @@ fun BoardScreen(
         if (cuttingOut) return
         cuttingOut = true
         scope.launch {
-            val result = CutOut.cut(context, dir, src, crop)
+            val result = CutOut.cut(context, dir, src, crop, settings.photoSharpness.edge)
             cuttingOut = false
             when (result) {
                 is CutOut.Result.Done -> editor.addCutOut(from, result.photo, result.trim)
@@ -699,6 +708,7 @@ fun BoardScreen(
                         tell("Made a copy of ${board.name} in your boards.")
                     },
                     onDelete = onDelete,
+                    onSettings = { settingsOpen = true },
                     modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
                 )
                 PlaceHint(editor, Modifier.align(Alignment.TopCenter).padding(top = topRoom, end = rightWidth))
@@ -870,6 +880,7 @@ fun BoardScreen(
                 editing = collageAsk.editing != null,
             )
         }
+        if (settingsOpen) SettingsScreen(settings, onClose = { settingsOpen = false })
     }
 
     ExportRunner(editor, board.name, photosDir, photoSource ?: library, exportRequest, ::tell) { exportRequest = null }
@@ -1097,6 +1108,7 @@ private fun TopPill(
     onFlip: () -> Unit,
     onDuplicate: () -> Unit,
     onDelete: () -> Unit,
+    onSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -1127,6 +1139,7 @@ private fun TopPill(
                     DropdownMenuItem(text = { Text("Export") }, leadingIcon = { Icon(ToolIcons.Export, null) }, onClick = { pick(onExport) })
                     DropdownMenuItem(text = { Text("Move menu to the other side") }, leadingIcon = { Icon(ToolIcons.Flip, null) }, onClick = { pick(onFlip) })
                     DropdownMenuItem(text = { Text("Duplicate board") }, leadingIcon = { Icon(ToolIcons.Copy, null) }, onClick = { pick(onDuplicate) })
+                    DropdownMenuItem(text = { Text("Settings") }, leadingIcon = { Icon(Icons.Filled.Settings, null) }, onClick = { pick(onSettings) })
                     DropdownMenuItem(
                         text = { Text("Delete board", color = MaterialTheme.colorScheme.error) },
                         leadingIcon = { Icon(ToolIcons.Trash, null, tint = MaterialTheme.colorScheme.error) },

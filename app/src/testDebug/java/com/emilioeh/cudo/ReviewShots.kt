@@ -326,6 +326,24 @@ class ReviewShots {
     @Config(qualifiers = REAL_INNER) @Test fun p5Inner() { openPanel("d1"); shot("p5-stroke-picked-inner") }
     @Config(qualifiers = REAL_COVER) @Test fun p6Cover() { openPanel("s1"); tap("Change kind, now Sticky note"); shot("p6-sticky-kind-cover") }
 
+    // ---- Phase 5: settings
+
+    private fun settings(screen: String) {
+        board()
+        tap("Board menu")
+        shot("s0-menu-$screen")
+        compose.onNodeWithText("Settings").performClick()
+        compose.waitForIdle()
+        shot("s1-settings-$screen")
+        tap("Blue Sticky notes")
+        compose.onNodeWithContentDescription("Photos on the board: Sharp").performScrollTo().performClick()
+        compose.waitForIdle()
+        shot("s2-settings-changed-$screen")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun s1Cover() = settings("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun s1Inner() = settings("inner")
+
     @Config(qualifiers = REAL_COVER) @Test fun v11Cover() = eyedropper("cover", 200f, 665f)
     @Config(qualifiers = REAL_INNER) @Test fun v11Inner() = eyedropper("inner", 300f, 640f)
 

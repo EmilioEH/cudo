@@ -171,6 +171,8 @@ fun CudoApp(store: BoardStore, clock: () -> Long = System::currentTimeMillis) {
         if (id != null && state.open?.id != id && !state.load(id)) openId = null
     }
 
+    val settings = remember(context) { com.emilioeh.cudo.data.AppSettings.from(context) }
+    androidx.compose.runtime.CompositionLocalProvider(LocalSettings provides settings) {
     val board = state.open
     if (openId != null && board != null && board.id == openId) {
         BoardScreen(
@@ -203,5 +205,6 @@ fun CudoApp(store: BoardStore, clock: () -> Long = System::currentTimeMillis) {
             onBackup = { uri -> state.backup { context.contentResolver.openOutputStream(uri, "wt") } },
             onRestore = { uri -> state.restore { context.contentResolver.openInputStream(uri) } },
         )
+    }
     }
 }

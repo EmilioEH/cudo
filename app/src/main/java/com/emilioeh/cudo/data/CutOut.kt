@@ -42,14 +42,14 @@ object CutOut {
     }
 
     /** The longest side the finder is given, in pixels: sharp enough, and light on memory. */
-    private const val MAX_INPUT = 3000
+    private const val MAX_INPUT = 4096
     /** The board's copy of a cutout is at most this on its long side. */
     private const val SHOWN_EDGE = 2048
     /** How long to wait for the finder to download the first time, in milliseconds. */
     private const val DOWNLOAD_WAIT_MS = 90_000L
 
     /** Cuts the subject out of the [crop] part of the photo [src] in [dir]. Leaves nothing behind when it fails. */
-    suspend fun cut(context: Context, dir: File, src: String, crop: Crop = Crop.FULL): Result {
+    suspend fun cut(context: Context, dir: File, src: String, crop: Crop = Crop.FULL, shownEdge: Int = SHOWN_EDGE): Result {
         val picture = withContext(Dispatchers.IO) { load(Stitcher.sourceFile(dir, src), crop) } ?: return Result.Failed
         val segmenter = SubjectSegmentation.getClient(SubjectSegmenterOptions.Builder().enableForegroundBitmap().build())
         try {
@@ -59,7 +59,7 @@ object CutOut {
             } catch (e: Exception) {
                 return Result.Failed
             } ?: return Result.NoSubject
-            return withContext(Dispatchers.Default) { save(dir, found, picture.width, picture.height) }
+            return withContext(Dispatchers.Default) { save(dir, found, picture.width, picture.height, shownEdge) }
         } finally {
             segmenter.close()
             picture.recycle()
@@ -111,7 +111,7 @@ object CutOut {
     }
 
     /** Trims the cutout to its subject and saves it as a kept original and a board copy, both PNG. */
-    private fun save(dir: File, found: Bitmap, pw: Int, ph: Int): Result {
+    private fun save(dir: File, found: Bitmap, pw: Int, ph: Int, shownEdge: Int): Result {
         val w = found.width
         val h = found.height
         val px = IntArray(w * h)
@@ -144,7 +144,7 @@ object CutOut {
             dir.mkdirs()
             trimmed = Bitmap.createBitmap(found, l, t, r - l + 1, b - t + 1)
             write(trimmed, full)
-            val scale = min(1f, SHOWN_EDGE / max(trimmed.width, trimmed.height).toFloat())
+            val scale = min(1f, shownEdge / max(trimmed.width, trimmed.height).toFloat())
             small = if (scale < 1f) Bitmap.createScaledBitmap(trimmed, max(1, (trimmed.width * scale).roundToInt()), max(1, (trimmed.height * scale).roundToInt()), true) else trimmed
             write(small, shown)
             // The finder's picture can differ in size from the one it was given; shares keep it right.

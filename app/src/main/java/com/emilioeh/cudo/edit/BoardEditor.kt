@@ -26,6 +26,7 @@ import com.emilioeh.cudo.model.itemsBounds
 import com.emilioeh.cudo.model.routeLines
 import com.emilioeh.cudo.model.squareSnap
 import com.emilioeh.cudo.model.strokeItem
+import com.emilioeh.cudo.data.NewColors
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -175,6 +176,12 @@ class BoardEditor(
     )
         private set
 
+    /** The colors new items start in, from the settings. */
+    var newColors by mutableStateOf(NewColors())
+
+    /** Whether the pencil's color was changed on this board, so the setting no longer decides it. */
+    private var penChanged = false
+
     /** Whether the pencil is out. */
     val drawing: Boolean get() = placing == ItemKind.Draw
 
@@ -185,6 +192,7 @@ class BoardEditor(
         pick(null)
         addMode = false
         erasing = false
+        if (!penChanged) pen = pen.copy(strokeArgb = newColors.pen)
         placing = ItemKind.Draw
     }
 
@@ -1057,12 +1065,16 @@ class BoardEditor(
                 } else {
                     base.copy(w = Defaults.STICKY_SIZE, h = Defaults.STICKY_SIZE, color = stickyColor)
                 }
-            ).let { note -> stickyFill?.let { note.copy(fillArgb = it) } ?: note }
+            ).let { note ->
+                val fill = stickyFill ?: newColors.note.takeIf { it != note.fillColor }
+                if (fill != null) note.copy(fillArgb = fill) else note
+            }
             ItemKind.Box -> when (boxShape) {
                 Shape.Circle, Shape.Diamond, Shape.Triangle -> base.copy(w = Defaults.BOX_H, h = Defaults.BOX_H, shape = boxShape)
                 else -> base.copy(w = Defaults.BOX_W, h = Defaults.BOX_H, shape = boxShape)
-            }
+            }.let { b -> if (newColors.shape != b.mainColor) b.withMainColor(newColors.shape) else b }
             ItemKind.Text -> fitText(base.copy(w = Defaults.TEXT_W, h = Defaults.TEXT_SIZE))
+                .let { t -> if (newColors.text != t.inkColor) t.copy(textArgb = newColors.text) else t }
             ItemKind.Photo -> base.copy(w = Defaults.PHOTO_SIZE, h = Defaults.PHOTO_SIZE)
             ItemKind.Frame -> base.copy(
                 w = frameDevice.w,
@@ -1071,6 +1083,7 @@ class BoardEditor(
             )
             ItemKind.Line -> base.copy(startHead = false, endHead = lineHeads, route = lineRoute)
                 .withEnds(wx - Defaults.LINE_LENGTH / 2, wy, wx + Defaults.LINE_LENGTH / 2, wy)
+                .let { l -> if (newColors.line != l.strokeColor) l.copy(strokeArgb = newColors.line) else l }
             ItemKind.Icon -> base.copy(w = Defaults.ICON_SIZE, h = Defaults.ICON_SIZE)
             ItemKind.Draw -> strokeItem(base.id, listOf(wx to wy), pen.strokeColor, pen.borderWidth)
         }
@@ -1606,6 +1619,7 @@ class BoardEditor(
     private fun restylePen(block: (Item) -> Item) {
         if (!drawing) return
         val next = block(pen)
+        if (next.strokeColor != pen.strokeColor) penChanged = true
         pen = pen.copy(strokeArgb = next.strokeColor, strokeWidth = next.borderWidth.coerceAtLeast(1f))
     }
 

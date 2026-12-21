@@ -65,6 +65,12 @@ fun fontFamilyOf(i: Int): FontFamily = when (i) {
 
 private val InkBlack = Palette.argb[Palette.BLACK]
 
+/** How many laid-out texts the painter keeps between frames. */
+private const val MAX_LAYOUTS = 800
+
+/** Text smaller than this many screen pixels is skipped while the board is drawn: it would only be a smudge. */
+private const val MIN_TEXT_PX = 3f
+
 /** The stroke for a line or border of width [bw] in the item's dash style. */
 fun strokeFor(dash: Dash, bw: Float, join: StrokeJoin = StrokeJoin.Miter): Stroke = when (dash) {
     Dash.Solid -> Stroke(bw, join = join)
@@ -83,7 +89,35 @@ class ItemPainter(private var measurer: TextMeasurer) : TextHeight {
         if (m === measurer) return
         measurer = m
         fitCache.clear()
+        layouts.clear()
     }
+
+    /**
+     * Keeps laid-out text between frames, so moving around a board with hundreds of notes
+     * doesn't lay every note out again on every frame. Off only to measure the difference.
+     */
+    var cacheText = true
+
+    /**
+     * While the board is drawn: skip what's too small to see, like text a few pixels tall when
+     * zoomed far out. Exports always draw everything.
+     */
+    private var thin = false
+
+    /** Turns on skipping what's too small to see; [drawBoard] does this. Off only to measure. */
+    var skipTiny = true
+
+    private data class LayoutKey(
+        val text: String, val fontSize: Float, val width: Int, val font: Int, val fontName: String,
+        val bold: Boolean, val italic: Boolean, val underline: Boolean, val align: Int, val sticky: Boolean, val color: Int,
+    )
+
+    private val layouts = object : LinkedHashMap<LayoutKey, TextLayoutResult>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<LayoutKey, TextLayoutResult>?) = size > MAX_LAYOUTS
+    }
+
+    /** Pencil strokes' smoothed paths, kept while the stroke stays the same. */
+    private val strokePaths = HashMap<String, Pair<Item, Path>>()
 
     /** On a dark board, black ink is drawn light so text and outlines stay visible. */
     var dark: Boolean = false
@@ -129,7 +163,16 @@ class ItemPainter(private var measurer: TextMeasurer) : TextHeight {
         },
     )
 
-    private fun layout(item: Item, text: String, fontSize: Float, width: Float, color: Color): TextLayoutResult =
+    private fun layout(item: Item, text: String, fontSize: Float, width: Float, color: Color): TextLayoutResult {
+        if (!cacheText) return measure(item, text, fontSize, width, color)
+        val key = LayoutKey(
+            text, fontSize, max(1, width.toInt()), item.font, item.fontName, item.bold, item.italic, item.underline,
+            item.textAlign, item.kind == ItemKind.Sticky, color.hashCode(),
+        )
+        return layouts.getOrPut(key) { measure(item, text, fontSize, width, color) }
+    }
+
+    private fun measure(item: Item, text: String, fontSize: Float, width: Float, color: Color): TextLayoutResult =
         measurer.measure(
             text = text,
             style = textStyle(item, fontSize, color),
@@ -390,6 +433,11 @@ class ItemPainter(private var measurer: TextMeasurer) : TextHeight {
             drawCircle(color, bw / 2f, Offset(pts[0].first, pts[0].second))
             return
         }
+        val kept = strokePaths[item.id]
+        if (kept != null && kept.first === item) {
+            drawPath(kept.second, color, style = Stroke(bw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            return
+        }
         val path = Path().apply {
             moveTo(pts[0].first, pts[0].second)
             // Curves through the middles between points, with each point as the bend, smooth out the finger's steps.
@@ -400,8 +448,13 @@ class ItemPainter(private var measurer: TextMeasurer) : TextHeight {
             }
             lineTo(pts.last().first, pts.last().second)
         }
+        if (strokePaths.size > MAX_LAYOUTS * 4) strokePaths.clear()
+        strokePaths[item.id] = item to path
         drawPath(path, color, style = Stroke(bw, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
+
+    /** Whether text [fontSize] board units tall is too small to read right now. */
+    private fun tooSmall(fontSize: Float) = thin && fontSize * viewScale < MIN_TEXT_PX
 
     fun DrawScope.drawItem(item: Item, showText: Boolean = true, alpha: Float = 1f, border: Boolean = true) {
         if (item.isLine) {
@@ -426,9 +479,10 @@ class ItemPainter(private var measurer: TextMeasurer) : TextHeight {
                         )
                     }
                     fillAndBorder(item, left, top)
-                    if (showText && item.text.isNotEmpty()) {
+                    val noteFont = if (showText && item.text.isNotEmpty()) stickyFont(item) else 0f
+                    if (noteFont > 0f && !tooSmall(noteFont)) {
                         val pad = Defaults.STICKY_PADDING
-                        val l = layout(item, item.text, stickyFont(item), item.w - 2 * pad, textInk(item))
+                        val l = layout(item, item.text, noteFont, item.w - 2 * pad, textInk(item))
                         clipRect(left, top, left + item.w, top + item.h) {
                             drawText(l, topLeft = Offset(left + pad, item.y - l.size.height / 2f))
                         }
@@ -441,7 +495,7 @@ class ItemPainter(private var measurer: TextMeasurer) : TextHeight {
                 ItemKind.Icon -> drawIcon(item, left, top)
                 ItemKind.Text -> {
                     fillAndBorder(item, left, top)
-                    if (showText && item.text.isNotEmpty()) {
+                    if (showText && item.text.isNotEmpty() && !tooSmall(item.fontSize)) {
                         val l = layout(item, item.text, item.fontSize, item.w, textInk(item))
                         drawText(l, topLeft = Offset(left, top))
                     }
@@ -455,18 +509,20 @@ class ItemPainter(private var measurer: TextMeasurer) : TextHeight {
         if (item.text.isEmpty()) return
         val side = min(item.w, item.h)
         if (side <= 0f) return
-        val l = measurer.measure(
+        val color = ink(item.inkColor)
+        val key = LayoutKey(item.text, side, ceil(side).toInt(), if (item.filled) 1 else 0, "\u0000icon", false, false, false, 1, false, color.hashCode())
+        val l = (if (cacheText) layouts[key] else null) ?: measurer.measure(
             text = item.text,
             style = TextStyle(
                 fontFamily = Symbols.family(item.filled),
                 fontSize = side.sp,
                 lineHeight = side.sp,
-                color = ink(item.inkColor),
+                color = color,
                 textAlign = TextAlign.Center,
             ),
             constraints = Constraints.fixedWidth(max(1, ceil(side).toInt())),
             density = unit,
-        )
+        ).also { if (cacheText) layouts[key] = it }
         drawText(
             l,
             topLeft = Offset(left + (item.w - side) / 2f, top + (item.h - l.size.height) / 2f),
@@ -493,6 +549,7 @@ class ItemPainter(private var measurer: TextMeasurer) : TextHeight {
     ) {
         val s = camera.zoom * density
         viewScale = s
+        thin = skipTiny
         // The part of the board on screen. Items wholly outside it are skipped, so a big board
         // draws only what you can see and loads no photos you can't see.
         val viewL = camera.centerX - size.width / 2f / s
@@ -514,6 +571,7 @@ class ItemPainter(private var measurer: TextMeasurer) : TextHeight {
                 drawItem(crop.second, border = false)
             }
         }
+        thin = false
     }
 }
 

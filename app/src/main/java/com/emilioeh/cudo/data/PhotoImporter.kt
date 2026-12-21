@@ -17,6 +17,8 @@ import kotlin.math.roundToInt
  * board draws. The copy is turned the right way up, as the camera meant it.
  */
 class PhotoImporter(private val resolver: ContentResolver) {
+    /** The longest side of the board's copy, in pixels: the photo sharpness setting. */
+    @Volatile var maxEdge: Int = MAX_EDGE
 
     /** Copies one photo in. Returns null if it can't be read; nothing is left behind then. */
     fun import(uri: Uri, dir: File): NewPhoto? {
@@ -38,7 +40,7 @@ class PhotoImporter(private val resolver: ContentResolver) {
             val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(original)) { decoder, info, _ ->
                 val w = info.size.width
                 val h = info.size.height
-                val scale = min(1f, MAX_EDGE / max(1, max(w, h)).toFloat())
+                val scale = min(1f, maxEdge / max(1, max(w, h)).toFloat())
                 if (scale < 1f) decoder.setTargetSize(max(1, (w * scale).roundToInt()), max(1, (h * scale).roundToInt()))
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             }
