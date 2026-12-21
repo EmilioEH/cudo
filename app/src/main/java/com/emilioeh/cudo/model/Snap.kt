@@ -18,7 +18,12 @@ data class Gap(val x1: Float, val y1: Float, val x2: Float, val y2: Float, val e
 }
 
 /** What shows over the board while something is dragged or measured. */
-data class SnapView(val guides: List<Guide> = emptyList(), val gaps: List<Gap> = emptyList()) {
+data class SnapView(
+    val guides: List<Guide> = emptyList(),
+    val gaps: List<Gap> = emptyList(),
+    /** The item being measured to, outlined in red, as [left, top, right, bottom]. */
+    val target: List<Float>? = null,
+) {
     val isEmpty: Boolean get() = guides.isEmpty() && gaps.isEmpty()
 }
 

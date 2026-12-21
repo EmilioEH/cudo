@@ -1976,7 +1976,10 @@ class BoardEditor(
     fun measureBetween(a: String, b: String) {
         val one = items.firstOrNull { it.id == a } ?: return
         val two = items.firstOrNull { it.id == b } ?: return
-        snapView = com.emilioeh.cudo.model.SnapView(gaps = com.emilioeh.cudo.model.Snap.measure(one.bounds(), two.bounds()))
+        snapView = com.emilioeh.cudo.model.SnapView(
+            gaps = com.emilioeh.cudo.model.Snap.measure(one.bounds(), two.bounds()),
+            target = two.bounds().toList(),
+        )
     }
 
     /** Turns the magnet off or on, and says which. */

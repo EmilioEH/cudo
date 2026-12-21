@@ -407,6 +407,11 @@ private val SnapPink = Color(0xFFE8318A)
 /** The red guide lines and measured gaps over the board, each gap with its length on a small tag. */
 private fun DrawScope.drawSnap(editor: BoardEditor, view: com.emilioeh.cudo.model.SnapView, labels: androidx.compose.ui.text.TextMeasurer) {
     val thin = 1.dp.toPx()
+    view.target?.let { t ->
+        val tl = Offset(editor.screenX(t[0]), editor.screenY(t[1]))
+        val br = Offset(editor.screenX(t[2]), editor.screenY(t[3]))
+        drawRect(SnapRed, tl, androidx.compose.ui.geometry.Size(br.x - tl.x, br.y - tl.y), style = Stroke(thin * 1.5f))
+    }
     for (g in view.guides) {
         drawLine(SnapRed, Offset(editor.screenX(g.x1), editor.screenY(g.y1)), Offset(editor.screenX(g.x2), editor.screenY(g.y2)), thin)
     }

@@ -377,7 +377,7 @@ class ReviewShots {
     private val snapItems = listOf(
         Item("f", ItemKind.Frame, 60f, 70f, 300f, 420f, title = "Settings"),
         Item("hd", ItemKind.Box, 60f, -80f, 260f, 60f, filled = true, color = Palette.BLUE),
-        Item("s1", ItemKind.Sticky, -20f, 40f, 100f, 100f, text = "Account"),
+        Item("s1", ItemKind.Sticky, -20f, 40f, 100f, 100f, color = Palette.YELLOW, text = "Account"),
         Item("s2", ItemKind.Sticky, 130f, 40f, 100f, 100f, color = Palette.PURPLE, text = "Privacy"),
         Item("bt", ItemKind.Box, 60f, 190f, 260f, 48f, filled = true, color = Palette.RED, corner = 12f),
     )
@@ -386,9 +386,9 @@ class ReviewShots {
     private val equalItems = listOf(
         Item("f", ItemKind.Frame, 60f, 70f, 300f, 420f, title = "Settings"),
         Item("hd", ItemKind.Box, 60f, -80f, 260f, 60f, filled = true, color = Palette.BLUE),
-        Item("e1", ItemKind.Sticky, -35f, 40f, 70f, 70f, text = "A"),
+        Item("e1", ItemKind.Sticky, -35f, 40f, 70f, 70f, color = Palette.YELLOW, text = "A"),
         Item("e2", ItemKind.Sticky, 60f, 40f, 70f, 70f, color = Palette.PURPLE, text = "B"),
-        Item("e3", ItemKind.Sticky, 155f, 40f, 70f, 70f, text = "C"),
+        Item("e3", ItemKind.Sticky, 155f, 40f, 70f, 70f, color = Palette.YELLOW, text = "C"),
     )
 
     private fun snapBoard(list: List<Item>, selected: String? = null) {
@@ -463,7 +463,7 @@ class ReviewShots {
         tap("Board menu")
         compose.onNodeWithText("Settings").performClick()
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("Grid spacing: 16").performScrollTo()
+        compose.onNodeWithText("JPG exports").performScrollTo()
         compose.waitForIdle()
         shot("g7-settings-grid-$screen")
     }
