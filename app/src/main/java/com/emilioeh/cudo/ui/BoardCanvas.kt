@@ -151,9 +151,7 @@ fun BoardCanvas(
                                     waiting.cancel()
                                     pendingUndo[0] = null
                                     editor.fitBoard()
-                                    editor.blip = "DEBUG fit ${editor.camera.value.zoom}"
                                 } else {
-                                    editor.note = "DEBUG waiting"
                                     pendingUndo[0] = scope.launch {
                                         delay(TWO_FINGER_DOUBLE_TAP_MS)
                                         pendingUndo[0] = null
