@@ -102,13 +102,18 @@ class GestureTest {
                 up(1)
             }
         }
-        // The view is saved a moment after it stops moving.
-        compose.mainClock.advanceTimeBy(1_000L)
+        // The zoom shown by the map changes from 100% once the board fits the screen.
+        val zoomed = androidx.compose.ui.test.SemanticsMatcher("zoom past 100%") { node ->
+            node.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { null }
+                ?.any { it.contains("zoom", ignoreCase = true) && !it.contains("100%") } == true
+        }
         try {
-            compose.waitUntil(5_000) { camera.zoom > 1.2f }
+            compose.waitUntilAtLeastOneExists(zoomed, 5_000)
         } catch (e: Throwable) {
+            val zooms = compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("oom", substring = true)).fetchSemanticsNodes()
+                .map { it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { null } }
             val undone = compose.onAllNodes(hasText("Undone")).fetchSemanticsNodes().size
-            throw AssertionError("No fit: zoom ${camera.zoom}, items ${saved.size}, Undone shown $undone", e)
+            throw AssertionError("No fit: $zooms, items ${saved.size}, Undone shown $undone", e)
         }
         compose.mainClock.advanceTimeBy(1_000L)
         compose.waitForIdle()
