@@ -19,6 +19,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -73,6 +76,8 @@ fun RailStage(
     var flyFrom by remember { mutableStateOf(Offset.Zero) }
     var prev by remember { mutableStateOf<String?>(null) }
     var switchTo by remember { mutableStateOf<String?>(null) }
+    // Bumped when the open screen swaps sections, so the new rows come in one after another.
+    var restagger by remember { mutableStateOf(0) }
     // Going back, the icon leaves from where the arrow was, not from the panel as it slides away.
     var arrowLeft by remember { mutableStateOf<Offset?>(null) }
     // The panel's place before the motion slides it, in the root's space.
@@ -94,6 +99,44 @@ fun RailStage(
     val arrowIn = with(d) { Offset((2.dp + 24.dp).toPx(), (4.dp + 24.dp).toPx()) }
     fun arrowNow(): Offset? = panelAt?.let { it + arrowIn + Offset(panelTx(mo["pn"]), 0f) }
 
+    // The rope that becomes the arrow: the arc corner's own keys and timings.
+    fun setRope(v: Float) {
+        mo.set("col", v)
+        mo.set("tp", if (v >= 1f) Rope.end else Rope.circle)
+        mo.set("tl", if (v >= 1f) Rope.end - Rope.arrow else 0f)
+        mo.set("bb", v)
+    }
+    fun ropeToArrow(at: Float) {
+        mo.msp("col", 1f, at, 1.3f, 1.6f)
+        mo.msp("tp", Rope.end, at + 200f, 0.5f, 0.85f, 0.5f)
+        mo.msp("tl", Rope.end - Rope.arrow, at + 240f, 0.42f, 1.05f, 1f)
+        mo.mtw("bb", 1f, 220f, at + 720f, easeOut)
+    }
+    fun arrowToRope() {
+        mo.mtw("bb", 0f, 120f, 0f, easeIn)
+        mo.msp("tl", 0f, 0f, 0.6f, 1f, 1f)
+        mo.msp("tp", Rope.circle, 40f, 0.75f, 1f, 1f)
+        mo.msp("col", 0f, 220f, 1f, 1.5f)
+    }
+    fun rowCount() = sections.firstOrNull { it.title == shown }?.rows?.size?.coerceAtMost(16) ?: 0
+    fun rowsOut() { for (k in 0 until 16) mo.set("rw$k", 0f) }
+    fun rowsIn(start: Float, gap: Float) {
+        val n = (sections.firstOrNull { it.title == (switchTo ?: shown ?: focusedTitle) }?.rows?.size ?: 0).coerceAtMost(16)
+        for (k in 0 until 16) if (k >= n) mo.set("rw$k", 1f)
+        for (k in 0 until n) mo.sp("rw$k", 1f, delay = start + k * gap, stiff = 1.1f)
+    }
+
+    // When the rail comes on (an item picked), its icons come in one after another, like the ring's.
+    LaunchedEffect(Unit) {
+        mo.set("re", 0f)
+        titles.forEachIndexed { k, t ->
+            mo.set("en:$t", 0f)
+            mo.sp("en:$t", 1f, delay = 40f + k * 55f, stiff = 1.1f)
+        }
+        mo.tw("re", 1f, 220f)
+        for (k in 0 until 16) mo.set("rw$k", 1f)
+    }
+
     LaunchedEffect(focusedTitle) {
         val was = prev
         prev = focusedTitle
@@ -105,11 +148,17 @@ fun RailStage(
                 arrowLeft = null
                 flyFrom = slots[focusedTitle] ?: Offset.Zero
                 mo.set("ic", 0f)
-                mo.set("mk", 0f)
+                setRope(0f)
                 mo.set("pn", 0f)
+                rowsOut()
+                // The icon leads; on the cover screen the others tuck in where you can see them first.
+                val lead = if (openScreen) 70f else 170f
                 mo.sp("ic", 1f, stiff = 0.9f, zf = 1.6f)
-                mo.sp("pn", 1f, delay = 70f, zf = 1.4f)
-                mo.mtw("mk", 1f, 300f, delay = 300f)
+                // The panel grows like the arc's ring, and its rows come in one after another like the ring's icons.
+                mo.sp("pn", 1f, delay = lead, stiff = 0.55f, zf = 1.2f)
+                rowsIn(lead + 100f, 55f)
+                // As the icon lands it redraws itself into the arrow: the corner's own gather and rope.
+                ropeToArrow(230f)
                 if (!openScreen) {
                     for (t in titles) if (t != focusedTitle) mo.sp("tk:$t", 1f, delay = 30f * rank(t, focusedTitle), stiff = 1.1f, zf = 1.6f)
                     // The rail's outline draws in round the tapped icon with the others, never left empty.
@@ -124,16 +173,23 @@ fun RailStage(
                 flyer = shown
                 flyFrom = slots[shown] ?: flyFrom
                 arrowLeft = arrowNow()
-                mo.mtw("mk", 0f, 220f)
-                mo.tw("pn", 0f, 240f, delay = 180f)
-                mo.sp("ic", 0f, delay = 320f, stiff = 0.9f, zf = 1.6f)
+                // The arrow gathers back into the circle and the icon, as the corner does going back.
+                arrowToRope()
+                // The rows leave in reverse order, like the ring's icons, then the panel slides away.
+                val n = rowCount()
+                for (k in 0 until n) mo.tw("rw$k", 0f, 150f, delay = (n - 1 - k) * 30f, ease = easeIn)
+                val panelAt0 = 120f + n * 30f
+                mo.tw("pn", 0f, 260f, delay = panelAt0)
+                // The icon flies home as the rail comes back to meet it.
+                val fly = 460f
+                mo.sp("ic", 0f, delay = fly, stiff = 0.9f, zf = 1.6f)
                 if (!openScreen) {
                     val from = shown ?: ""
                     val far = titles.maxOfOrNull { rank(it, from) } ?: 0
-                    for (t in titles) if (t != from) mo.sp("tk:$t", 0f, delay = 320f + 30f * (far - rank(t, from)), stiff = 1.1f, zf = 1.6f)
-                    mo.tw("rb", 0f, 260f, delay = 300f)
+                    for (t in titles) if (t != from) mo.sp("tk:$t", 0f, delay = fly - 80f + 30f * (far - rank(t, from)), stiff = 1.1f, zf = 1.6f)
+                    mo.tw("rb", 0f, 260f, delay = fly - 100f)
                 } else {
-                    mo.tw("hl", 0f, 200f, delay = 160f)
+                    mo.tw("hl", 0f, 200f, delay = fly + 120f)
                 }
             }
             // Another section on the open screen: the highlight slides, the rows swap as it lands.
@@ -168,6 +224,12 @@ fun RailStage(
         if (focusedTitle == null) shown = null else if (shown == null || !openScreen) shown = focusedTitle
     }
 
+    LaunchedEffect(restagger) {
+        if (restagger == 0) return@LaunchedEffect
+        rowsOut()
+        rowsIn(0f, 40f)
+    }
+
     // Switching on the open screen: swap the rows once the highlight is nearly there.
     val pending = switchTo
     if (openScreen && pending != null && shown != null && shown != pending) {
@@ -177,6 +239,7 @@ fun RailStage(
         if (abs(mo["hy"] - target) < span * 0.3f) {
             shown = pending
             switchTo = null
+            restagger++
         }
     }
 
@@ -188,7 +251,9 @@ fun RailStage(
             railAt = { railTop = it },
             slotAt = { t, at -> slots[t] = at },
             shift = { t ->
-                if (openScreen) Offset.Zero else {
+                // Coming on, each icon slides in from the edge a little, with the ring's spring.
+                val enterShift = Offset((1f - mo["en:$t"]) * 20.dp.value * d.density, 0f)
+                enterShift + if (openScreen) Offset.Zero else {
                     // Tucked: drawn toward the tapped icon's slot.
                     val k = cl(mo["tk:$t"], 0f, 1.2f)
                     val to = slots[flyer ?: shown ?: ""]
@@ -197,18 +262,23 @@ fun RailStage(
                 }
             },
             alpha = { t ->
-                when {
+                val enter = cl(mo["en:$t"] * 1.6f)
+                enter * when {
                     !openScreen && t == (flyer ?: shown) && (flyer != null || shown != null) -> if (mo["pn"] > 0.001f || mo.running) 0f else 1f
                     !openScreen -> 1f - cl((mo["tk:$t"] - 0.55f) / 0.45f)
                     else -> 1f
                 }
             },
             capsule = { h ->
-                // Cover screen: the outline closes in round the tapped icon as the others tuck in, then goes.
-                val k = if (openScreen) 0f else inOut(cl(mo["rb"]))
-                val half = 26.dp.value * d.density
-                val y = slotY(slots[flyer ?: shown ?: ""], railTop)
-                floatArrayOf(1f - cl((k - 0.55f) / 0.45f), lerpF(0f, y - half, k), lerpF(h, y + half, k))
+                if (openScreen) {
+                    floatArrayOf(cl(mo["re"]), 0f, h)
+                } else {
+                    // Cover screen: the outline closes in round the tapped icon as the others tuck in, then goes.
+                    val k = inOut(cl(mo["rb"]))
+                    val half = 26.dp.value * d.density
+                    val y = slotY(slots[flyer ?: shown ?: ""], railTop)
+                    floatArrayOf((1f - cl((k - 0.55f) / 0.45f)) * cl(mo["re"]), lerpF(0f, y - half, k), lerpF(h, y + half, k))
+                }
             },
             highlight = {
                 if (!openScreen) null else {
@@ -239,6 +309,7 @@ fun RailStage(
             },
             backAt = { },
             backAlpha = { if (flyer != null && mo.running) 0f else 1f },
+            row = { k -> mo["rw$k"] },
         )
     }
 
@@ -310,7 +381,7 @@ fun RailStage(
                     .graphicsLayer {
                         // Squash and stretch only while it flies, capped like the arc's discs so it stays
                         // round; landed and while it redraws into the arrow, it's a circle.
-                        val travelling = mo["mk"] <= 0.001f && abs(mo["ic"] - (if (focusedTitle == null) 0f else 1f)) > 0.04f
+                        val travelling = mo["col"] <= 0.001f && abs(mo["ic"] - (if (focusedTitle == null) 0f else 1f)) > 0.04f
                         if (travelling) {
                             val v = mo.velocityOf("ic")
                             val dv = ((arrowLeft ?: arrowNow() ?: flyFrom) - flyFrom) * v
@@ -325,29 +396,50 @@ fun RailStage(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                // The icon gathers in…
+                // The icon gathers into one circle, as the corner's discs do…
                 Box(
                     Modifier.graphicsLayer {
-                        val g = cl(mo["mk"] / 0.45f)
-                        val s = 1f - 0.55f * easeIn(g)
-                        scaleX = s
-                        scaleY = s
-                        alpha = 1f - cl((mo["mk"] - 0.25f) / 0.25f)
+                        val g = cl(mo["col"])
+                        val sc = 1f - 0.5f * easeIn(g)
+                        scaleX = sc
+                        scaleY = sc
+                        alpha = 1f - cl((g - 0.35f) / 0.4f)
                     },
                 ) { RailIcon(fs, tint) }
-                // …then the arrow draws on: the shaft from right to left, then the barbs flick out.
+                // …then that circle is a rope whose tip leads along one trail into the arrow, and the
+                // lower barb flicks in last: the corner menu's own drawing and timings.
                 Canvas(Modifier.size(24.dp)) {
-                    val m2 = mo["mk"]
-                    val shaft = easeOut(cl((m2 - 0.3f) / 0.45f))
-                    val barbs = easeOut(cl((m2 - 0.68f) / 0.32f))
-                    if (shaft <= 0f) return@Canvas
+                    val col = cl(mo["col"])
+                    val tp = mo["tp"]
+                    val tl = mo["tl"]
+                    val bb = cl(mo["bb"])
                     val u = size.width / 24f
                     val w = 2f * u
-                    val tipX = lerpF(19f, 5f, shaft)
-                    drawLine(arrowTint, Offset(19f * u, 12f * u), Offset(tipX * u, 12f * u), w, StrokeCap.Round)
-                    if (barbs > 0f) {
-                        drawLine(arrowTint, Offset(5f * u, 12f * u), Offset(lerpF(5f, 11f, barbs) * u, lerpF(12f, 6f, barbs) * u), w, StrokeCap.Round)
-                        drawLine(arrowTint, Offset(5f * u, 12f * u), Offset(lerpF(5f, 11f, barbs) * u, lerpF(12f, 18f, barbs) * u), w, StrokeCap.Round)
+                    fun at(o: Offset) = Offset(o.x * u, o.y * u)
+                    val ropeOn = col > 0.85f && (tl > 0.05f || tp > Rope.circle + 0.05f)
+                    if (!ropeOn) {
+                        // Gathering: the circle firms up where the icon shrinks into it.
+                        val a = cl((col - 0.3f) / 0.5f)
+                        if (a > 0f) {
+                            drawCircle(arrowTint.copy(alpha = a), 8.4f * 0.6743f * u, at(labToIcon(0f, 0f)), style = Stroke(w))
+                        }
+                    } else {
+                        val (e0, e1) = Rope.ends(tl, tp)
+                        val n = Rope.POINTS
+                        val pts = (0 until n).map { val q = Rope.at(lerpF(e0, e1, it / (n - 1f))); at(labToIcon(q[0], q[1])) }
+                        val path = Path()
+                        path.moveTo(pts[0].x, pts[0].y)
+                        for (i in 1 until n - 1) {
+                            val m = (pts[i] + pts[i + 1]) / 2f
+                            path.quadraticTo(pts[i].x, pts[i].y, m.x, m.y)
+                        }
+                        path.lineTo(pts[n - 1].x, pts[n - 1].y)
+                        drawPath(path, arrowTint, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    }
+                    if (bb >= 0.015f) {
+                        val s0 = at(Offset(5f, 12f))
+                        val s1 = at(Offset(11f, 18f))
+                        drawLine(arrowTint, s0, s0 + (s1 - s0) * bb, w, StrokeCap.Round)
                     }
                 }
             }

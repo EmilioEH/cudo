@@ -644,7 +644,7 @@ class ReviewShots {
         compose.mainClock.autoAdvance = false
         fun frames(tag: String) {
             var at = 0L
-            for (ms in listOf(16L, 60L, 110L, 160L, 220L, 280L, 340L, 420L, 500L, 600L, 720L, 900L, 1200L, 1800L)) {
+            for (ms in listOf(16L, 80L, 160L, 240L, 320L, 400L, 480L, 560L, 640L, 760L, 880L, 1000L, 1150L, 1300L, 1500L, 1800L, 2400L)) {
                 compose.mainClock.advanceTimeBy(ms - at)
                 at = ms
                 captureScreenRoboImage("$OUT/w-$tag-${ms.toString().padStart(4, '0')}-$screen.png")
@@ -666,6 +666,21 @@ class ReviewShots {
         compose.mainClock.autoAdvance = true
     }
 
+    /** The rail coming on as an item is picked: its icons come in one after another. */
+    private fun railEnter(screen: String) {
+        compose.mainClock.autoAdvance = false
+        board(selected = "s1")
+        var at = 0L
+        for (ms in listOf(16L, 60L, 120L, 180L, 240L, 300L, 380L, 460L, 560L, 700L, 900L)) {
+            compose.mainClock.advanceTimeBy(ms - at)
+            at = ms
+            captureScreenRoboImage("$OUT/w-enter-${ms.toString().padStart(4, '0')}-$screen.png")
+        }
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun enterCover() = railEnter("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun enterInner() = railEnter("inner")
     @Config(qualifiers = REAL_COVER) @Test fun motionCover() = railMotion("cover")
     @Config(qualifiers = REAL_INNER) @Test fun motionInner() = railMotion("inner")
 

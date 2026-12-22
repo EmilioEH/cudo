@@ -310,7 +310,18 @@ fun FocusPanel(
                     .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                SectionBody(editor, section, openScreen, numbers, editing, { editing = it }, inline = true)
+                SectionBody(
+                    editor, section, openScreen, numbers, editing, { editing = it }, inline = true,
+                    rowMod = motion?.let { m ->
+                        { k ->
+                            Modifier.graphicsLayer {
+                                val r = m.row(k)
+                                alpha = cl(r * 1.8f)
+                                translationX = (1f - r) * 20.dp.toPx()
+                            }
+                        }
+                    },
+                )
             }
         }
         }
@@ -335,4 +346,6 @@ class PanelLook(
     val scaleY: () -> Float,
     val backAt: (Offset) -> Unit,
     val backAlpha: () -> Float,
+    /** How far each row has come in, from 0 to 1 (and a touch past with the spring). */
+    val row: (Int) -> Float = { 1f },
 )

@@ -317,8 +317,30 @@ internal fun SectionBody(
     setEditing: (String?) -> Unit,
     /** A small panel from the rail: everything opens right in the panel, never a pop-up over the board. */
     inline: Boolean = false,
+    /** Motion for each row, by its place in the section (the rail's panels bring rows in one by one). */
+    rowMod: ((Int) -> Modifier)? = null,
 ) {
-    for (row in section.rows) {
+    for ((index, row) in section.rows.withIndex()) {
+        if (rowMod != null) {
+            Column(rowMod(index), verticalArrangement = Arrangement.spacedBy(6.dp)) { SectionRow(editor, section, row, openScreen, numbers, editing, setEditing, inline) }
+        } else {
+            SectionRow(editor, section, row, openScreen, numbers, editing, setEditing, inline)
+        }
+    }
+}
+
+@Composable
+private fun SectionRow(
+    editor: BoardEditor,
+    section: PropSection,
+    row: PanelRow,
+    openScreen: Boolean,
+    numbers: List<String>,
+    editing: String?,
+    setEditing: (String?) -> Unit,
+    inline: Boolean,
+) {
+    run {
         when (row) {
             is NumberRow -> {
                 val name = row.number.name
