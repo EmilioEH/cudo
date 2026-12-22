@@ -249,9 +249,10 @@ fun ArcMenu(
                 }
                 mo.tw("cd", 1f, 200f)
                 mo.msp("sp", 1f, 0f)
-                // The discs stay solid while they slide, then turn hollow quickly once they're there.
+                // The discs stay solid while they slide and turn hollow as the corner turns dark, so
+                // dark discs never sit unseen on the dark corner.
                 mo.set("hol", 0f)
-                mo.tw("hol", 1f, 110f, 150f)
+                mo.tw("hol", 1f, 100f, 100f)
                 mo.sp("r1", 1f, 50f, 0.9f)
                 mo.tw("e1", 1f, 300f, 90f)
                 for (k in 0 until n) mo.sp("a$k", 1f, 150f + k * 55f, 1.1f)
@@ -281,7 +282,7 @@ fun ArcMenu(
                 mo.tw("e1", 0f, 220f, extra + 80f)
                 mo.tw("r1", 0f, 230f, extra + 130f, easeIn)
                 mo.msp("sp", 0f, if (deep) 420f else 170f)
-                mo.tw("hol", 0f, 100f, if (deep) 520f else 210f)
+                mo.tw("hol", 0f, 100f, if (deep) 620f else 250f)
                 mo.tw("cd", 0f, 220f, if (deep) 560f else 200f)
                 launch {
                     delay(((if (deep) 700f else 320f) / ArcFeel.SPEED).toLong())
