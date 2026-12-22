@@ -101,11 +101,15 @@ fun StyleRail(
                     Modifier
                         .onGloballyPositioned { look.railAt(it.positionInRoot()) }
                         .drawBehind {
-                            // The capsule fades as its icons tuck away (cover screen).
-                            val a = look.capsule()
+                            // The capsule closes in round the tapped icon as the others tuck away (cover screen).
+                            val c = look.capsule(size.height)
+                            val a = c[0]
                             if (a > 0f) {
-                                drawRoundRect(colors.chrome.copy(alpha = colors.chrome.alpha * a), cornerRadius = CornerRadius(28.dp.toPx()))
-                                drawRoundRect(colors.chromeBorder.copy(alpha = colors.chromeBorder.alpha * a), cornerRadius = CornerRadius(28.dp.toPx()), style = Stroke(1.dp.toPx()))
+                                val top = c[1].coerceIn(0f, size.height)
+                                val bottom = c[2].coerceIn(top, size.height)
+                                val r = CornerRadius(minOf(28.dp.toPx(), (bottom - top) / 2f))
+                                drawRoundRect(colors.chrome.copy(alpha = colors.chrome.alpha * a), topLeft = Offset(0f, top), size = Size(size.width, bottom - top), cornerRadius = r)
+                                drawRoundRect(colors.chromeBorder.copy(alpha = colors.chromeBorder.alpha * a), topLeft = Offset(0f, top), size = Size(size.width, bottom - top), cornerRadius = r, style = Stroke(1.dp.toPx()))
                             }
                             // One highlight that slides from icon to icon and stretches as it goes.
                             look.highlight()?.let { (y, h, a2) ->
@@ -319,7 +323,8 @@ class RailLook(
     val slotAt: (String, Offset) -> Unit,
     val shift: (String) -> Offset,
     val alpha: (String) -> Float,
-    val capsule: () -> Float,
+    /** For the rail's height: the outline's strength, then its top and bottom. */
+    val capsule: (Float) -> FloatArray,
     /** The highlight's middle (from the rail's top), its height, and its strength; null for none. */
     val highlight: () -> Triple<Float, Float, Float>?,
 )

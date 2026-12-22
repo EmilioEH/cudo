@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -72,15 +73,26 @@ fun RailStage(
     var flyFrom by remember { mutableStateOf(Offset.Zero) }
     var prev by remember { mutableStateOf<String?>(null) }
     var switchTo by remember { mutableStateOf<String?>(null) }
+    // Going back, the icon leaves from where the arrow was, not from the panel as it slides away.
+    var arrowLeft by remember { mutableStateOf<Offset?>(null) }
     // The panel's place before the motion slides it, in the root's space.
     var panelAt by remember { mutableStateOf<Offset?>(null) }
 
+    val focusedNow by rememberUpdatedState(focusedTitle)
     val titles = sections.map { it.title }
     fun rank(of: String, from: String): Int {
         val a = titles.indexOf(of)
         val b = titles.indexOf(from)
         return if (a < 0 || b < 0) 0 else abs(a - b)
     }
+
+    val panelW = with(d) { panelWidth(openScreen).toPx() }
+    val railRoomPx = if (openScreen) with(d) { (RAIL_WIDTH + RAIL_GAP).toPx() } else 0f
+    val edgePx = with(d) { 24.dp.toPx() }
+    fun panelTx(p: Float) = if (openScreen) (1f - p) * (panelW * 0.55f + railRoomPx * 0.3f) else (1f - min(p, 1f)) * (panelW + edgePx)
+    // The back arrow's middle on the panel, wherever the motion has slid it.
+    val arrowIn = with(d) { Offset((2.dp + 24.dp).toPx(), (4.dp + 24.dp).toPx()) }
+    fun arrowNow(): Offset? = panelAt?.let { it + arrowIn + Offset(panelTx(mo["pn"]), 0f) }
 
     LaunchedEffect(focusedTitle) {
         val was = prev
@@ -90,6 +102,7 @@ fun RailStage(
             was == null && focusedTitle != null -> {
                 shown = focusedTitle
                 flyer = focusedTitle
+                arrowLeft = null
                 flyFrom = slots[focusedTitle] ?: Offset.Zero
                 mo.set("ic", 0f)
                 mo.set("mk", 0f)
@@ -98,8 +111,9 @@ fun RailStage(
                 mo.sp("pn", 1f, delay = 70f, zf = 1.4f)
                 mo.mtw("mk", 1f, 300f, delay = 300f)
                 if (!openScreen) {
-                    for (t in titles) if (t != focusedTitle) mo.sp("tk:$t", 1f, delay = 30f * rank(t, focusedTitle), stiff = 1.1f)
-                    mo.tw("rb", 1f, 220f, delay = 110f)
+                    for (t in titles) if (t != focusedTitle) mo.sp("tk:$t", 1f, delay = 30f * rank(t, focusedTitle), stiff = 1.1f, zf = 1.6f)
+                    // The rail's outline draws in round the tapped icon with the others, never left empty.
+                    mo.tw("rb", 1f, 240f, delay = 0f)
                 } else {
                     mo.set("hy", slotY(slots[focusedTitle], railTop))
                     mo.tw("hl", 1f, 180f, delay = 120f)
@@ -109,14 +123,15 @@ fun RailStage(
             was != null && focusedTitle == null -> {
                 flyer = shown
                 flyFrom = slots[shown] ?: flyFrom
+                arrowLeft = arrowNow()
                 mo.mtw("mk", 0f, 220f)
-                mo.sp("ic", 0f, delay = 180f, stiff = 0.9f, zf = 1.6f)
-                mo.tw("pn", 0f, 280f, delay = 210f, ease = easeIn)
+                mo.tw("pn", 0f, 300f, delay = 200f, ease = easeIn)
+                mo.sp("ic", 0f, delay = 280f, stiff = 0.9f, zf = 1.6f)
                 if (!openScreen) {
                     val from = shown ?: ""
                     val far = titles.maxOfOrNull { rank(it, from) } ?: 0
-                    for (t in titles) if (t != from) mo.sp("tk:$t", 0f, delay = 240f + 30f * (far - rank(t, from)), stiff = 1.1f)
-                    mo.tw("rb", 0f, 220f, delay = 200f)
+                    for (t in titles) if (t != from) mo.sp("tk:$t", 0f, delay = 420f + 30f * (far - rank(t, from)), stiff = 1.1f, zf = 1.6f)
+                    mo.tw("rb", 0f, 260f, delay = 400f)
                 } else {
                     mo.tw("hl", 0f, 200f, delay = 160f)
                 }
@@ -165,13 +180,6 @@ fun RailStage(
         }
     }
 
-    val panelW = with(d) { panelWidth(openScreen).toPx() }
-    val railRoomPx = if (openScreen) with(d) { (RAIL_WIDTH + RAIL_GAP).toPx() } else 0f
-    val edgePx = with(d) { 24.dp.toPx() }
-    fun panelTx(p: Float) = if (openScreen) (1f - p) * (panelW * 0.55f + railRoomPx * 0.3f) else (1f - min(p, 1f)) * (panelW + edgePx)
-    // The back arrow's middle on the panel, wherever the motion has slid it.
-    val arrowIn = with(d) { Offset((2.dp + 24.dp).toPx(), (4.dp + 24.dp).toPx()) }
-    fun arrowNow(): Offset? = panelAt?.let { it + arrowIn + Offset(panelTx(mo["pn"]), 0f) }
     val section = sections.firstOrNull { it.title == shown } ?: sections.firstOrNull { it.title == focusedTitle }
     val flying = flyer != null && (mo.running)
 
@@ -195,7 +203,13 @@ fun RailStage(
                     else -> 1f
                 }
             },
-            capsule = { if (openScreen) 1f else 1f - cl(mo["rb"]) },
+            capsule = { h ->
+                // Cover screen: the outline closes in round the tapped icon as the others tuck in, then goes.
+                val k = if (openScreen) 0f else inOut(cl(mo["rb"]))
+                val half = 26.dp.value * d.density
+                val y = slotY(slots[flyer ?: shown ?: ""], railTop)
+                floatArrayOf(1f - cl((k - 0.55f) / 0.45f), lerpF(0f, y - half, k), lerpF(h, y + half, k))
+            },
             highlight = {
                 if (!openScreen) null else {
                     val a = cl(mo["hl"])
@@ -215,11 +229,12 @@ fun RailStage(
                 // The arc's overshoot goes into the shape, and it stretches along the slide.
                 val p = mo["pn"]
                 val over = if (p > 1f) 1f + (p - 1f) * 0.6f else 1f
-                val v = abs(mo.velocityOf("pn"))
+                // Only on the way out: going back it slides away clean.
+                val v = if (focusedNow == null) 0f else abs(mo.velocityOf("pn"))
                 over * cl(1f + 0.012f * ArcFeel.SQUASH * v, 1f, 1.12f)
             },
             scaleY = {
-                val v = abs(mo.velocityOf("pn"))
+                val v = if (focusedNow == null) 0f else abs(mo.velocityOf("pn"))
                 1f / cl(1f + 0.012f * ArcFeel.SQUASH * v, 1f, 1.12f)
             },
             backAt = { },
@@ -287,23 +302,25 @@ fun RailStage(
                 Modifier
                     .align(Alignment.TopStart)
                     .offset {
-                        val p = ghostAt(flyFrom - stageAt, (arrowNow() ?: flyFrom) - stageAt, mo["ic"])
+                        val p = ghostAt(flyFrom - stageAt, ((if (focusedTitle == null) arrowLeft else null) ?: arrowNow() ?: flyFrom) - stageAt, mo["ic"])
                         val half = 24.dp.toPx()
                         IntOffset((p.x - half).roundToInt(), (p.y - half).roundToInt())
                     }
                     .size(48.dp)
                     .graphicsLayer {
-                        // Squash and stretch along the way it flies.
-                        val v = mo.velocityOf("ic")
-                        val dv = ((arrowNow() ?: flyFrom) - flyFrom) * v
-                        val m = hypot(dv.x, dv.y) / density
-                        val a = cl(1f + 0.0006f * ArcFeel.SQUASH * m, 1f, 1.18f)
-                        if (m > 1f) {
-                            rotationZ = 0f
+                        // Squash and stretch only while it flies, capped like the arc's discs so it stays
+                        // round; landed and while it redraws into the arrow, it's a circle.
+                        val travelling = mo["mk"] <= 0.001f && abs(mo["ic"] - (if (focusedTitle == null) 0f else 1f)) > 0.04f
+                        if (travelling) {
+                            val v = mo.velocityOf("ic")
+                            val dv = ((arrowLeft ?: arrowNow() ?: flyFrom) - flyFrom) * v
+                            val m = hypot(dv.x, dv.y) / density
+                            val a = cl(1f + 0.00025f * ArcFeel.SQUASH * m, 1f, 1.08f)
                             val ang = atan2(dv.y, dv.x)
-                            // Stretch mostly sideways: the flight is mostly across.
-                            scaleX = 1f + (a - 1f) * abs(kotlin.math.cos(ang))
-                            scaleY = 1f / scaleX
+                            val sx = 1f + (a - 1f) * abs(kotlin.math.cos(ang))
+                            val sy = 1f + (a - 1f) * abs(kotlin.math.sin(ang))
+                            scaleX = sx / kotlin.math.sqrt(sy)
+                            scaleY = sy / kotlin.math.sqrt(sx)
                         }
                     },
                 contentAlignment = Alignment.Center,
@@ -343,11 +360,12 @@ private fun slotY(slot: Offset?, railTop: Offset): Float = (slot?.y ?: railTop.y
 
 /** The flying icon's path: a swoop from its slot to the back arrow, carrying on past the end with the spring. */
 private fun ghostAt(from: Offset, to: Offset, t: Float): Offset {
-    val c = Offset(lerpF(from.x, to.x, 0.55f), from.y + (to.y - from.y) * 0.1f - 28f)
+    // Up (or down) the rail's line, then along the header: never across the panel's rows.
+    val c = Offset(from.x, to.y)
     val k = cl(t)
     val a = from + (c - from) * k
     val b = c + (to - c) * k
     val p = a + (b - a) * k
     // Past the arrow it carries on with the spring; short of the slot it stops there.
-    return p + (to - from) * (max(t, 1f) - 1f)
+    return p + (to - c) * 2f * (max(t, 1f) - 1f)
 }
