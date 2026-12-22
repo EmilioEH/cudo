@@ -189,6 +189,15 @@ fun ArcMenu(
     val mid = innerPx + thickness / 2f
     val cx = if (left) 0f else outerPx
     val cy = outerPx
+    // While it closes, the last ring stays up to zip back into the corner; it takes no taps then.
+    val keep = remember { arrayOf(items, backItems) }
+    if (open && items.isNotEmpty()) {
+        keep[0] = items
+        keep[1] = backItems
+    }
+    @Suppress("NAME_SHADOWING") val items = if (open) items else keep[0]
+    @Suppress("NAME_SHADOWING") val backItems = if (open) backItems else keep[1]
+    val latestOpen by rememberUpdatedState(open)
     val total = items.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(0.001f)
     // Where each choice starts along the band, in degrees from the side of the screen.
     val starts = FloatArray(items.size + 1)
@@ -237,6 +246,7 @@ fun ArcMenu(
                         // A tap picks the choice by where it falls along the band, so choices
                         // close together never catch each other's taps.
                         fun choiceAt(p: Offset): Int {
+                            if (!latestOpen) return -1
                             val dx = p.x - cx
                             val dy = p.y - cy
                             val dist = hypot(dx, dy)
@@ -253,6 +263,7 @@ fun ArcMenu(
                                 pressed = -1
                             },
                         ) { p ->
+                            if (!latestOpen) return@detectTapGestures
                             val dx = p.x - cx
                             val dy = p.y - cy
                             if (hypot(dx, dy) > outerPx + 4.dp.toPx()) return@detectTapGestures
