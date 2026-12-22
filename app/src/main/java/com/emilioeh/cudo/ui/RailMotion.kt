@@ -302,7 +302,7 @@ fun RailStage(
                 Modifier
                     .align(Alignment.TopStart)
                     .offset {
-                        val p = ghostAt(flyFrom - stageAt, ((if (focusedTitle == null) arrowLeft else null) ?: arrowNow() ?: flyFrom) - stageAt, mo["ic"])
+                        val p = ghostAt(flyFrom - stageAt, ((if (focusedTitle == null) arrowLeft else null) ?: arrowNow() ?: flyFrom) - stageAt, mo["ic"], 24.dp.toPx())
                         val half = 24.dp.toPx()
                         IntOffset((p.x - half).roundToInt(), (p.y - half).roundToInt())
                     }
@@ -358,14 +358,37 @@ fun RailStage(
 /** An icon's middle, measured from the rail's top. */
 private fun slotY(slot: Offset?, railTop: Offset): Float = (slot?.y ?: railTop.y) - railTop.y
 
-/** The flying icon's path: a swoop from its slot to the back arrow, carrying on past the end with the spring. */
-private fun ghostAt(from: Offset, to: Offset, t: Float): Offset {
-    // Up (or down) the rail's line, then along the header: never across the panel's rows.
+/**
+ * The flying icon's path: straight along the rail's line between its slot and the header's
+ * height, round a soft corner, then straight along the header to the back arrow. It never
+ * cuts across the panel's rows. Past the arrow it carries on with the spring.
+ */
+private fun ghostAt(from: Offset, to: Offset, t: Float, corner: Float): Offset {
     val c = Offset(from.x, to.y)
-    val k = cl(t)
-    val a = from + (c - from) * k
-    val b = c + (to - c) * k
-    val p = a + (b - a) * k
-    // Past the arrow it carries on with the spring; short of the slot it stops there.
-    return p + (to - c) * 2f * (max(t, 1f) - 1f)
+    val l1 = hypot(c.x - from.x, c.y - from.y)
+    val l2 = hypot(to.x - c.x, to.y - c.y)
+    val total = l1 + l2
+    if (total < 1f) return to
+    val r = minOf(corner, l1 / 2f, l2 / 2f)
+    val u1 = if (l1 > 0f) (c - from) / l1 else Offset.Zero
+    val u2 = if (l2 > 0f) (to - c) / l2 else Offset.Zero
+    val a = c - u1 * r
+    val b = c + u2 * r
+    // Lengths: first leg to a, the corner (about its chord), then b to the arrow.
+    val la = l1 - r
+    val lc = hypot(b.x - a.x, b.y - a.y) * 1.1f
+    val lb = l2 - r
+    val sum = la + lc + lb
+    val d = cl(t) * sum
+    val p = when {
+        d <= la -> from + u1 * d
+        d <= la + lc -> {
+            val k = (d - la) / lc
+            val q1 = a + (c - a) * k
+            val q2 = c + (b - c) * k
+            q1 + (q2 - q1) * k
+        }
+        else -> b + u2 * (d - la - lc)
+    }
+    return p + u2 * sum * (max(t, 1f) - 1f)
 }
