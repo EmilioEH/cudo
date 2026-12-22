@@ -318,7 +318,6 @@ internal fun SectionBody(
     /** A small panel from the rail: everything opens right in the panel, never a pop-up over the board. */
     inline: Boolean = false,
 ) {
-    val colorRows = section.rows.count { it is ColorRow }
     for (row in section.rows) {
         when (row) {
             is NumberRow -> {
@@ -338,7 +337,7 @@ internal fun SectionBody(
             is StripRow -> StripRowView(row, if (openScreen) 304.dp else 200.dp)
             is PresetRow -> StripRowView(StripRow(listOf(row.presets)), if (openScreen) 304.dp else 200.dp, quiet = true)
             is ColorRow -> if (inline) {
-                ColorInline(editor, row.color, openScreen, label = if (colorRows > 1 || row.color.name != section.title) row.color.name else null)
+                ColorInline(editor, row.color, openScreen, label = if (section.rows.size > 1) row.color.name else null)
             } else {
                 ColorRowView(editor, row.color, openScreen)
             }
@@ -866,7 +865,12 @@ private fun ColorInline(editor: BoardEditor, prop: ColorProp, openScreen: Boolea
                 contentAlignment = Alignment.Center,
             ) { content() }
         }
-        val cols = if (openScreen) 6 else 4
+        // Even rows: as few as fit, then the cells shared out evenly between them.
+        val count = prop.choices.count { !it.rainbow && !(it.label == "Yours" && it.swatch in recent) } +
+            recent.take(6).size + prop.choices.count { it.rainbow } + (if (apply != null) 1 else 0)
+        val most = if (openScreen) 6 else 4
+        val rows = (count + most - 1) / most
+        val cols = if (rows <= 1) most else (count + rows - 1) / rows
         FlowRow(maxItemsInEachRow = cols, modifier = Modifier.width(PANEL_TAP * cols)) {
             for (choice in prop.choices.filter { !it.rainbow && !(it.label == "Yours" && it.swatch in recent) }) {
                 Cell(choice.description, choice.on, {
