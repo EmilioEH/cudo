@@ -299,7 +299,7 @@ fun ItemPanel(
                     if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), color = scheme.outlineVariant)
                     val isFolded = section.title in folded
                     SectionTitle(section, isFolded) { toggle(section.title) }
-                    if (!isFolded) SectionBody(editor, section, openScreen, numbers, editing) { editing = it }
+                    if (!isFolded) SectionBody(editor, section, openScreen, numbers, editing, { editing = it })
                 }
             }
         }
