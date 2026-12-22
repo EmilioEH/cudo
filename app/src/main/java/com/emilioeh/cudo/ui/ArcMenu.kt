@@ -781,17 +781,21 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMark(
                 // shows as a crescent; open, hollow rings. The two cross-fade quickly once the discs
                 // have slid into place, so they never go grey on the way.
                 val h = cl(hol)
-                if (h < 1f && col < 0.01f) {
-                    drawCircle(button.copy(alpha = 1f - h), rad + gap, c)
-                    drawCircle(ArcDark.copy(alpha = 1f - h), rad, c)
+                val g = cl(col * 4f)
+                // Both looks stay strong through the short cross-fade, so the discs never look faint.
+                val solid = cl((1f - h) * 2.5f) * (1f - g)
+                val hollow = max(cl(h * 2.5f), g)
+                if (solid > 0f) {
+                    drawCircle(button.copy(alpha = solid), rad + gap, c)
+                    drawCircle(ArcDark.copy(alpha = solid), rad, c)
                 }
-                if (h > 0f || col > 0f) {
+                if (hollow > 0f) {
                     var color = if (front) ArcPurple else Color.White
                     if (col > 0f) color = androidx.compose.ui.graphics.lerp(color, Color.White, cl(col / 0.35f))
                     val width0 = 2.2.dp.toPx()
                     val ringR = lerpF(rad - width0 / 2f, gatherR, cl(col))
                     val w = lerpF(width0, arrowW, cl(col))
-                    drawCircle(color.copy(alpha = max(h, cl(col * 4f))), ringR, c, style = Stroke(w))
+                    drawCircle(color.copy(alpha = hollow), ringR, c, style = Stroke(w))
                 }
             }
         }
