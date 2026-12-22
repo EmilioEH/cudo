@@ -74,6 +74,16 @@ class AppSettings(private val prefs: SharedPreferences) {
             prefs.edit().putBoolean(K_SNAP, v).apply()
         }
 
+    private var wiggleState by mutableStateOf(prefs.getBoolean(K_WIGGLE, false))
+
+    /** Whether the closed menu corner gives a small wiggle now and then. Off unless turned on. */
+    var menuWiggle: Boolean
+        get() = wiggleState
+        set(v) {
+            wiggleState = v
+            prefs.edit().putBoolean(K_WIGGLE, v).apply()
+        }
+
     /** The colors new notes, shapes, text, lines and pencil strokes start in. */
     var newColors: NewColors
         get() = colorsState
@@ -112,5 +122,6 @@ class AppSettings(private val prefs: SharedPreferences) {
         private const val K_JPG = "jpg_quality"
         private const val K_GRID = "grid_spacing"
         private const val K_SNAP = "snapping"
+        private const val K_WIGGLE = "menu_wiggle"
     }
 }

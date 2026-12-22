@@ -871,6 +871,8 @@ fun BoardScreen(
                     size = arcSize,
                     canGoBack = arc.depth > 1,
                     closedBack = if (editor.drawing) "Put the pencil away" else null,
+                    level = arc.depth,
+                    wiggle = settings.menuWiggle,
                     // A ring deeper in shows the one it came from as a thin band; a tap there
                     // steps back and opens that choice at once.
                     backItems = arc.parent?.takeIf { arc.open }?.let { p ->

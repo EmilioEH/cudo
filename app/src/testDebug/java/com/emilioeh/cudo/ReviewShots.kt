@@ -536,6 +536,31 @@ class ReviewShots {
         compose.mainClock.autoAdvance = true
     }
 
+    /** The motion, frame by frame: opening, then going a ring deeper, then back. */
+    private fun paletteMotion(screen: String) {
+        snapBoard(snapItems)
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        fun frames(tag: String, steps: List<Long>) {
+            var at = 0L
+            for (ms in steps) {
+                compose.mainClock.advanceTimeBy(ms - at)
+                at = ms
+                captureScreenRoboImage("$OUT/mo-$tag-${ms.toString().padStart(3, '0')}-$screen.png")
+            }
+        }
+        compose.onNodeWithContentDescription("Open menu").performClick()
+        frames("1open", listOf(16L, 60L, 100L, 140L, 180L, 220L, 260L, 320L, 450L))
+        compose.onNodeWithContentDescription("Add items").performClick()
+        frames("2deeper", listOf(16L, 60L, 100L, 140L, 180L, 220L, 300L))
+        compose.onNodeWithContentDescription("Back").performClick()
+        frames("3back", listOf(16L, 60L, 100L, 140L, 180L, 220L, 300L))
+        compose.onNodeWithContentDescription("Close menu").performClick()
+        frames("4close", listOf(16L, 50L, 90L, 130L, 170L, 220L))
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun moCover() = paletteMotion("cover")
     @Config(qualifiers = REAL_COVER) @Test fun a1Cover() = paletteArc("cover")
     @Config(qualifiers = REAL_INNER) @Test fun a1Inner() = paletteArc("inner")
     @Config(qualifiers = REAL_COVER) @Test fun a5Cover() = paletteArcLeft("cover")
