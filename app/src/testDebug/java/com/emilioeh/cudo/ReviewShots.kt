@@ -546,21 +546,22 @@ class ReviewShots {
             for (ms in steps) {
                 compose.mainClock.advanceTimeBy(ms - at)
                 at = ms
-                captureScreenRoboImage("$OUT/mv-$tag-${ms.toString().padStart(4, '0')}-$screen.png")
+                captureScreenRoboImage("$OUT/m3-$tag-${ms.toString().padStart(4, '0')}-$screen.png")
             }
         }
         compose.onNodeWithContentDescription("Open menu").performClick()
-        frames("1open", listOf(16L, 120L, 220L, 320L, 420L, 520L, 620L, 720L, 850L, 1050L))
+        frames("1open", listOf(16L, 80L, 160L, 240L, 320L, 400L, 500L, 600L, 750L, 1000L))
         compose.onNodeWithContentDescription("Add items").performClick()
-        frames("2deeper", listOf(16L, 120L, 240L, 360L, 480L, 600L, 720L, 850L, 1050L))
+        frames("2deeper", listOf(16L, 100L, 200L, 300L, 400L, 500L, 600L, 700L, 850L, 1000L, 1150L, 1400L))
         compose.onNodeWithContentDescription("Back").performClick()
-        frames("3back", listOf(16L, 120L, 240L, 360L, 480L, 600L, 720L, 850L, 1050L))
+        frames("3back", listOf(16L, 100L, 200L, 300L, 400L, 550L, 700L, 850L, 1000L, 1200L, 1500L))
         compose.onNodeWithContentDescription("Close menu").performClick()
-        frames("4close", listOf(16L, 150L, 300L, 450L, 600L, 750L, 900L, 1300L))
+        frames("4close", listOf(16L, 80L, 160L, 240L, 320L, 400L, 500L, 650L, 900L))
         compose.mainClock.autoAdvance = true
     }
 
     @Config(qualifiers = REAL_COVER) @Test fun moCover() = paletteMotion("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun moInner() = paletteMotion("inner")
     @Config(qualifiers = REAL_COVER) @Test fun a1Cover() = paletteArc("cover")
     @Config(qualifiers = REAL_INNER) @Test fun a1Inner() = paletteArc("inner")
     @Config(qualifiers = REAL_COVER) @Test fun a5Cover() = paletteArcLeft("cover")

@@ -1,17 +1,24 @@
 package com.emilioeh.cudo.ui
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.mutableFloatStateOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlin.math.max
+import kotlin.math.min
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
-import kotlin.math.abs
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -140,93 +147,226 @@ fun ArcMenu(
      * choice straight away.
      */
     backItems: List<ArcItem> = emptyList(),
-    /** How many rings deep the menu is; a change squeezes the ring before into the band and draws the new one. */
+    /** How many rings deep the menu is. */
     level: Int = 1,
 ) {
     val colors = LocalCanvasColors.current
     val scheme = MaterialTheme.colorScheme
     val reduce = rememberReduceMotion()
-    // One clock for opening and closing. Opening goes one step at a time: the corner darkens, the
-    // ring's edge draws itself like a pen stroke, then the choices are sketched in along it.
-    // Closing runs the same steps backward.
-    val clock = remember { Animatable(if (open) 1f else 0f) }
-    LaunchedEffect(open, reduce) {
-        val target = if (open) 1f else 0f
-        if (reduce) {
-            clock.snapTo(target)
-        } else {
-            val ms = (abs(target - clock.value) * (if (open) OPEN_MS else CLOSE_MS)).roundToInt()
-            clock.animateTo(target, tween(ms, easing = LinearEasing))
-        }
-    }
-    val openMs = clock.value * OPEN_MS
-    // A change of ring: going deeper, the ring before squeezes into the thin band and the new one
-    // draws itself; going back, the ring grows out of the band again.
-    val change = remember { Animatable(1f) }
-    var deeper by remember { mutableStateOf(true) }
-    var lastLevel by remember { mutableIntStateOf(level) }
-    LaunchedEffect(level) {
-        if (level == lastLevel) return@LaunchedEffect
-        deeper = level > lastLevel
-        lastLevel = level
-        if (!open || reduce) {
-            change.snapTo(1f)
-        } else {
-            change.snapTo(0f)
-            change.animateTo(1f, tween(LEVEL_MS, easing = LinearEasing))
-        }
-    }
-    val levelMs = change.value * LEVEL_MS
-    // How far along the drawing of the ring is, in ms: the pen starts once the corner has darkened.
-    // Going back, the ring isn't drawn again: it grows out of the band whole, and its choices are
-    // sketched in as it does.
-    val changing = change.value < 1f
-    val drawMs = minOf(openMs - RING_LEAD_MS, if (changing && deeper) levelMs - RING_LEAD_MS else Float.MAX_VALUE)
-    val iconMs = minOf(openMs - RING_LEAD_MS, if (changing) levelMs - (if (deeper) RING_LEAD_MS else BACK_LEAD_MS) else Float.MAX_VALUE)
-    val penDeg = 90f * ease((drawMs - EDGE_DELAY_MS) / PEN_MS)
-    val bodyDeg = 90f * ease((drawMs - BODY_DELAY_MS) / PEN_MS)
-    val squeeze = if (deeper && change.value < 1f) ease(levelMs / SQUEEZE_MS) else 1f
-    val grow = if (!deeper && change.value < 1f) ease(levelMs / SQUEEZE_MS) else 1f
+    val mo = remember { ArcMotion() }
+    mo.instant = reduce
+    val view = LocalView.current
     val d = LocalDensity.current
     val outerPx = with(d) { size.outer.toPx() }
     val innerPx = with(d) { size.inner.toPx() }
-    val cx = if (left) 0f else outerPx
-    val cy = outerPx
-    // While it closes, the last ring stays up to fold away; it takes no taps then.
-    val keep = remember { arrayOf(items, backItems) }
-    if (open && items.isNotEmpty()) {
-        keep[0] = items
-        keep[1] = backItems
-    }
-    @Suppress("NAME_SHADOWING") val items = if (open) items else keep[0]
-    @Suppress("NAME_SHADOWING") val backItems = if (open) backItems else keep[1]
-    val latestOpen by rememberUpdatedState(open)
-    val total = items.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(0.001f)
-    // Where each choice starts along the band, in degrees from the side of the screen.
-    val starts = FloatArray(items.size + 1)
-    items.forEachIndexed { i, it -> starts[i + 1] = starts[i] + 90f * it.weight / total }
-
-    val latestItems by rememberUpdatedState(items)
-    val latestStarts by rememberUpdatedState(starts)
-    val latestBack by rememberUpdatedState(backItems)
-    // The thin band of the ring before, between the corner button and this ring.
     val hubPx = with(d) { size.hub.toPx() }
     val bandOut = innerPx - with(d) { 6.dp.toPx() }
     val bandIn = hubPx + with(d) { 5.dp.toPx() }
-    val hasBack = backItems.isNotEmpty()
-    // Going back, the ring grows out of the band to its full size.
-    val rOut = bandOut + (outerPx - bandOut) * grow
-    val rIn = bandIn + (innerPx - bandIn) * grow
-    val thickness = rOut - rIn
-    val mid = rIn + thickness / 2f
+    val fullMid = (innerPx + outerPx) / 2f
+    val bandMid = (bandIn + bandOut) / 2f
+    val cx = if (left) 0f else outerPx
+    val cy = outerPx
 
-    /** A point [deg] degrees along the band from the side, as an angle on screen. */
+    // What each level showed while open, so a ring that's left can fold away, and the last open
+    // state, so the menu can fold away after it closes. Neither takes taps then.
+    val ringAt = remember { HashMap<Int, List<ArcItem>>() }
+    val keep = remember { arrayOf<Any>(items, backItems, level) }
+    if (open && items.isNotEmpty()) {
+        ringAt[level] = items
+        keep[0] = items
+        keep[1] = backItems
+        keep[2] = level
+    }
+    @Suppress("UNCHECKED_CAST", "NAME_SHADOWING") val items = if (open) items else keep[0] as List<ArcItem>
+    @Suppress("UNCHECKED_CAST", "NAME_SHADOWING") val backItems = if (open) backItems else keep[1] as List<ArcItem>
+    val shownLevel = if (open) level else keep[2] as Int
+    var leaving by remember { mutableStateOf<List<ArcItem>>(emptyList()) }
+    var backing by remember { mutableStateOf(false) }
+
+    // The motion, as in the motion lab: open, close, a ring deeper, and back.
+    val prev = remember { intArrayOf(if (open) 1 else 0, level) }
+    val prevName = remember { arrayOf(name) }
+    remember {
+        mo.set("tp", Rope.circle)
+        if (open) {
+            for (key in listOf("cd", "sp", "r1", "e1")) mo.set(key, 1f)
+            for (k in 0 until 16) mo.set("a$k", 1f)
+            if (level >= 2) {
+                for (key in listOf("band", "r2", "e2", "col", "bb")) mo.set(key, 1f)
+                for (k in 0 until 16) mo.set("b$k", 1f)
+                mo.set("tp", Rope.end)
+                mo.set("tl", Rope.end - Rope.arrow)
+            }
+        }
+        0
+    }
+    LaunchedEffect(open, level, name) {
+        val wasOpen = prev[0] == 1
+        val wasLevel = prev[1]
+        val wasName = prevName[0]
+        prev[0] = if (open) 1 else 0
+        prev[1] = level
+        prevName[0] = name
+        val n = items.size
+        fun cornerToArrow() {
+            mo.msp("col", 1f, 0f, 1.3f, 1.6f)
+            mo.mtw("pop", 1f, 260f, 150f, popCurve)
+            mo.msp("tp", Rope.end, 200f, 0.5f, 0.85f, 0.5f)
+            mo.msp("tl", Rope.end - Rope.arrow, 240f, 0.42f, 1.05f, 1f)
+            mo.mtw("bb", 1f, 220f, 720f, easeOut)
+        }
+        fun cornerToCircles() {
+            mo.mtw("bb", 0f, 140f, 0f, easeIn)
+            mo.msp("tl", 0f, 60f, 0.6f, 1f, 1f)
+            mo.msp("tp", Rope.circle, 110f, 0.75f, 1f, 1f)
+            mo.msp("col", 0f, 560f, 1f, 1.5f)
+        }
+        fun ringBIn(count: Int) {
+            mo.set("r2", 0f)
+            mo.set("e2", 0f)
+            for (k in 0 until 16) mo.set("b$k", 0f)
+            mo.sp("r2", 1f, 130f, 0.9f)
+            mo.tw("e2", 1f, 300f, 170f)
+            for (k in 0 until count) mo.sp("b$k", 1f, 240f + k * 55f, 1.1f)
+        }
+        fun ringBOut(count: Int) {
+            for (k in 0 until count) mo.tw("b$k", 0f, 140f, (count - 1 - k) * 28f, easeIn)
+            mo.tw("e2", 0f, 200f, 50f)
+            mo.tw("r2", 0f, 220f, 100f, easeIn)
+        }
+        when {
+            open && !wasOpen -> {
+                backing = false
+                for (key in listOf("band", "r2", "e2", "col", "bb", "tl")) mo.set(key, 0f)
+                mo.set("tp", Rope.circle)
+                for (k in 0 until 16) {
+                    mo.set("a$k", 0f)
+                    mo.set("b$k", 0f)
+                }
+                mo.tw("cd", 1f, 200f)
+                mo.msp("sp", 1f, 0f)
+                mo.sp("r1", 1f, 50f, 0.9f)
+                mo.tw("e1", 1f, 300f, 90f)
+                for (k in 0 until n) mo.sp("a$k", 1f, 150f + k * 55f, 1.1f)
+                if (level >= 2) {
+                    mo.set("band", 1f)
+                    ringBIn(n)
+                    cornerToArrow()
+                }
+            }
+            !open && wasOpen -> {
+                backing = false
+                val a = if (wasLevel >= 2) backItems.size else n
+                val extra = if (wasLevel >= 2) 100f else 0f
+                if (wasLevel >= 2) {
+                    ringBOut(n)
+                    cornerToCircles()
+                }
+                for (k in 0 until a) mo.tw("a$k", 0f, 150f, extra + (a - 1 - k) * 30f, easeIn)
+                mo.tw("e1", 0f, 220f, extra + 80f)
+                mo.tw("r1", 0f, 230f, extra + 130f, easeIn)
+                mo.msp("sp", 0f, if (wasLevel >= 2) 600f else 170f)
+                mo.tw("cd", 0f, 220f, if (wasLevel >= 2) 480f else 200f)
+                launch {
+                    delay(((if (wasLevel >= 2) 600f else 320f) / ArcFeel.SPEED).toLong())
+                    view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                }
+            }
+            open && level > wasLevel -> {
+                backing = false
+                // The ring that was up becomes the band: from full size, it squeezes down.
+                if (wasLevel >= 2) {
+                    mo.set("band", 0f)
+                    mo.set("r1", 1f)
+                    mo.set("e1", 1f)
+                    for (k in 0 until 16) mo.set("a$k", 1f)
+                }
+                mo.sp("band", 1f, 0f, 0.9f)
+                ringBIn(n)
+                if (wasLevel == 1) cornerToArrow()
+            }
+            open && level < wasLevel -> {
+                // The ring that's left folds away while the one it came from grows out of the band.
+                leaving = ringAt[wasLevel] ?: emptyList()
+                backing = true
+                ringBOut(leaving.size)
+                mo.sp("band", 0f, 140f, 0.9f)
+                if (level == 1) cornerToCircles()
+            }
+            open && name != wasName -> {
+                // Another ring at the same level: its choices come in again.
+                val front = if (level >= 2) "b" else "a"
+                for (k in 0 until 16) mo.set("$front$k", 0f)
+                for (k in 0 until n) mo.sp("$front$k", 1f, k * 55f, 1.1f)
+            }
+        }
+    }
+    // Frames run only while something moves.
+    LaunchedEffect(mo.running) {
+        if (!mo.running) return@LaunchedEffect
+        var base = -1L
+        var last = -1L
+        while (mo.running) {
+            withFrameNanos { t ->
+                if (base < 0L) base = t
+                val dt = if (last < 0L) 0f else (t - last) / 1e9f
+                last = t
+                mo.step((t - base) / 1e6f, dt)
+            }
+        }
+    }
+    LaunchedEffect(mo.running, backing) {
+        if (!mo.running && backing) {
+            // Back a ring: the ring before now shows as the band again, and this one in full.
+            backing = false
+            leaving = emptyList()
+            if (level >= 2) {
+                mo.set("band", 1f)
+                mo.set("r2", 1f)
+                mo.set("e2", 1f)
+                for (k in 0 until 16) mo.set("b$k", 1f)
+            }
+        }
+    }
+    // Idle motion: the closed corner bobs and peeks, ring 1 sways, ring 2 nudges. Only drawing
+    // reads it, so it repaints and never rebuilds the menu.
+    val idleMs = remember { mutableFloatStateOf(0f) }
+    val idleOn = !reduce && android.os.Build.FINGERPRINT != "robolectric"
+    if (idleOn) {
+        LaunchedEffect(Unit) {
+            var base = -1L
+            while (true) withFrameNanos { t ->
+                if (base < 0L) base = t
+                idleMs.floatValue = (t - base) / 1e6f
+            }
+        }
+    }
+    val mode = if (!open) 0 else if (level >= 2) 2 else 1
+
+    val slotA = if (backing) items else if (shownLevel >= 2) backItems else items
+    val slotB = if (backing) leaving else if (shownLevel >= 2) items else emptyList()
+    val band = mo["band"]
+    val r1 = mo["r1"]
+    val r2 = mo["r2"]
+
+    val latestOpen by rememberUpdatedState(open)
+    val latestItems by rememberUpdatedState(items)
+    val latestBack by rememberUpdatedState(backItems)
+    /** Where each choice of [list] starts along the band, in degrees from the side of the screen. */
+    fun startsOf(list: List<ArcItem>): FloatArray {
+        val total = list.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(0.001f)
+        val s = FloatArray(list.size + 1)
+        list.forEachIndexed { i, it -> s[i + 1] = s[i] + 90f * it.weight / total }
+        return s
+    }
+    val latestStarts by rememberUpdatedState(startsOf(items))
     fun screenAngle(deg: Float): Float = if (left) 270f + deg else 270f - deg
-    /** The sweep of an arc drawn [deg] degrees from the side of the screen toward the bottom. */
     fun along(deg: Float): Float = if (left) deg else -deg
+    val showRing = mo["cd"] > 0f || r1 > 0f || r2 > 0f
+    val bandShown = band > 0.001f && slotA.isNotEmpty()
 
     Box(modifier.size(size.outer)) {
-        if (clock.value > 0f && items.isNotEmpty()) {
+        if (showRing && items.isNotEmpty()) {
             Box(
                 Modifier
                     .matchParentSize()
@@ -237,16 +377,16 @@ fun ArcMenu(
                             val x = if (left) 0f else box.width
                             val y = box.height
                             val o = outerPx + 4.dp.toPx()
-                            val n = minOf(if (hasBack) bandIn - 2.dp.toPx() else innerPx - 4.dp.toPx(), rIn - 4.dp.toPx()).coerceAtLeast(0f)
+                            val n = (if (bandShown || backItems.isNotEmpty()) bandIn - 2.dp.toPx() else innerPx - 4.dp.toPx()).coerceAtLeast(0f)
                             val start = if (left) 270f else 180f
                             arcTo(Rect(x - o, y - o, x + o, y + o), start, 90f, true)
                             arcTo(Rect(x - n, y - n, x + n, y + n), start + 90f, -90f, false)
                             close()
                         }
                     }
-                    .pointerInput(left, outerPx, innerPx, hasBack) {
+                    .pointerInput(left, outerPx, innerPx) {
                         // A tap picks the choice by where it falls along the band, so choices
-                        // close together never catch each other's taps. Taps work while it draws.
+                        // close together never catch each other's taps. Taps work while it moves.
                         detectTapGestures { p ->
                             if (!latestOpen) return@detectTapGestures
                             val dx = p.x - cx
@@ -271,173 +411,127 @@ fun ArcMenu(
                         }
                     },
             ) {
-                val ring = colors.chrome
-                val edge = colors.chromeBorder
-                val highlight = scheme.primaryContainer
-                val accent = ArcPurple
-                val onFlags = items.map { it.on && (it.swatch == null || it.labeled) }
-                if (hasBack) {
-                    // The ring before: squeezing down from full size into the thin band.
-                    val bandAlpha = ease((openMs - RING_LEAD_MS) / PEN_MS)
-                    Canvas(Modifier.matchParentSize()) {
-                        val o = outerPx + (bandOut - outerPx) * squeeze
-                        val n = innerPx + (bandIn - innerPx) * squeeze
-                        val bm = (o + n) / 2f
-                        val c = androidx.compose.ui.graphics.lerp(ring, ArcBand, squeeze)
-                        drawArc(c.copy(alpha = c.alpha * bandAlpha), 270f, along(90f), false, Offset(cx - bm, cy - bm), Size(bm * 2, bm * 2), style = Stroke(o - n))
-                    }
-                }
+                val dark = colors.background.luminance() < 0.5f
+                val edgeLine = colors.chromeBorder
+                val divider = if (dark) Color(0xFF3A3756) else colors.chromeBorder
+                val fill = colors.chrome
+                // Ring A: the first ring, or the ring before squeezed into the band.
+                val inA = lerpF(innerPx, bandIn, band)
+                val outA = inA + (lerpF(outerPx, bandOut, band) - inA) * max(0f, r1)
+                val inB = innerPx
+                val outB = innerPx + (outerPx - innerPx) * max(0f, r2)
+                val startsA = startsOf(slotA)
+                val startsB = startsOf(slotB)
+                val e1 = mo["e1"]
+                val e2 = mo["e2"]
                 Canvas(Modifier.matchParentSize()) {
-                    val topLeft = Offset(cx - mid, cy - mid)
-                    val oval = Size(mid * 2, mid * 2)
-                    // The dark band follows just behind the pen.
-                    if (bodyDeg > 0f) {
-                        drawArc(Color.Black.copy(alpha = 0.10f), 270f, along(bodyDeg), false, topLeft, oval, style = Stroke(thickness + 3.dp.toPx()))
-                        drawArc(ring, 270f, along(bodyDeg), false, topLeft, oval, style = Stroke(thickness))
-                        onFlags.forEachIndexed { i, on ->
-                            val a0 = starts[i]
-                            val a1 = minOf(starts[i + 1], bodyDeg)
-                            if (on && a1 > a0 + 2f) {
-                                drawArc(highlight, screenAngle(a0 + 1f), along(a1 - a0 - 2f), false, topLeft, oval, style = Stroke(thickness - 8.dp.toPx()))
-                            }
-                        }
-                        for (i in 1 until items.size) {
-                            // A thin line between choices, except between color dots.
-                            if (starts[i] > bodyDeg) break
-                            if (items[i].swatch != null && items[i - 1].swatch != null) continue
-                            val a = screenAngle(starts[i]) * (PI / 180f).toFloat()
-                            val r0 = rIn + 9.dp.toPx()
-                            val r1 = rOut - 9.dp.toPx()
-                            drawLine(
-                                edge,
-                                Offset(cx + r0 * cos(a), cy + r0 * sin(a)),
-                                Offset(cx + r1 * cos(a), cy + r1 * sin(a)),
-                                strokeWidth = 1.dp.toPx(),
+                    fun ring(ri: Float, ro: Float, alpha: Float) {
+                        if (ro <= ri + 0.2f || alpha <= 0f) return
+                        val m = (ri + ro) / 2f
+                        val t = ro - ri
+                        val tl = Offset(cx - m, cy - m)
+                        val ov = Size(m * 2, m * 2)
+                        drawArc(Color.Black.copy(alpha = 0.16f * alpha), 270f, along(90f), false, Offset(cx - m, cy - m), ov, style = Stroke(t + 6.dp.toPx()))
+                        if (dark) {
+                            val g = Brush.radialGradient(
+                                0.4f to Color(0xFF211F33), 1f to Color(0xFF2A2840),
+                                center = Offset(cx, cy), radius = outerPx * 1.1f,
                             )
+                            drawArc(g, 270f, along(90f), false, tl, ov, style = Stroke(t), alpha = alpha)
+                        } else {
+                            drawArc(fill, 270f, along(90f), false, tl, ov, style = Stroke(t), alpha = alpha)
                         }
-                        drawArc(edge, 270f, along(bodyDeg), false, Offset(cx - rIn, cy - rIn), Size(rIn * 2, rIn * 2), style = Stroke(1.dp.toPx()))
                     }
-                    // The brand purple along the outer edge, drawn on like a pen stroke with a round tip.
-                    if (penDeg > 0f) {
-                        drawArc(
-                            accent, 270f, along(penDeg), false, Offset(cx - rOut, cy - rOut), Size(rOut * 2, rOut * 2),
-                            style = Stroke(2.5.dp.toPx(), cap = if (penDeg < 90f) StrokeCap.Round else StrokeCap.Butt),
-                        )
+                    fun dividers(starts: FloatArray, list: List<ArcItem>, ri: Float, ro: Float, e: Float, fade: Float) {
+                        val nd = list.size - 1
+                        for (i in 1..nd) {
+                            if (list[i].swatch != null && list[i - 1].swatch != null) continue
+                            val p = cl(e * 1.3f - 0.2f * (i - 1) * 3f / nd) * fade
+                            if (p <= 0f) continue
+                            val a = screenAngle(starts[i]) * (PI / 180f).toFloat()
+                            val r0 = ri + 6.dp.toPx()
+                            val r1x = lerpF(r0, ro - 6.dp.toPx(), p)
+                            drawLine(divider, Offset(cx + r0 * cos(a), cy + r0 * sin(a)), Offset(cx + r1x * cos(a), cy + r1x * sin(a)), 1.dp.toPx(), cap = StrokeCap.Round)
+                        }
                     }
+                    fun edge(r: Float, e: Float, alpha: Float) {
+                        if (e < 0.015f || alpha <= 0f) return
+                        val tl = Offset(cx - r, cy - r)
+                        val ov = Size(r * 2, r * 2)
+                        drawIntoCanvas { c ->
+                            val glow = Paint().asFrameworkPaint().apply {
+                                isAntiAlias = true
+                                style = android.graphics.Paint.Style.STROKE
+                                strokeWidth = 6.dp.toPx()
+                                strokeCap = android.graphics.Paint.Cap.ROUND
+                                color = ArcPurple.copy(alpha = 0.5f * alpha).toArgb()
+                                maskFilter = android.graphics.BlurMaskFilter(3.dp.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
+                            }
+                            val start = 270f
+                            c.nativeCanvas.drawArc(tl.x, tl.y, tl.x + ov.width, tl.y + ov.height, start, along(90f * min(1f, e)), false, glow)
+                        }
+                        drawArc(ArcPurple.copy(alpha = alpha), 270f, along(90f * min(1f, e)), false, tl, ov, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round))
+                    }
+                    ring(inA, outA, cl(r1 * 3f))
+                    if (slotA.isNotEmpty()) dividers(startsA, slotA, inA, outA, e1, 1f - cl(band))
+                    edge(outA, e1, 1f - cl(band))
+                    ring(inB, outB, cl(r2 * 3f))
+                    if (slotB.isNotEmpty()) {
+                        dividers(startsB, slotB, inB, outB, e2, 1f)
+                        drawArc(edgeLine, 270f, along(90f), false, Offset(cx - inB, cy - inB), Size(inB * 2, inB * 2), style = Stroke(1.dp.toPx()), alpha = cl(r2 * 3f))
+                    }
+                    edge(outB, e2, 1f)
                 }
-                val hPx = thickness - with(d) { 6.dp.toPx() }
-                items.forEachIndexed { i, item ->
-                    key(item.description) {
-                        val sweep = starts[i + 1] - starts[i]
-                        val chord = 2f * mid * sin((sweep / 2f) * (PI / 180f).toFloat())
-                        val wPx = minOf(chord - with(d) { 2.dp.toPx() }, with(d) { 84.dp.toPx() }).coerceAtLeast(1f)
-                        val centre = starts[i] + sweep / 2f
-                        val a = screenAngle(centre) * (PI / 180f).toFloat()
-                        val x = cx + mid * cos(a) - wPx / 2f
-                        val y = cy + mid * sin(a) - hPx / 2f
-                        // Each choice is sketched in once the pen has passed it: a light line first,
-                        // then the choice itself fills in.
-                        val f = ((iconMs - ICON_DELAY_MS - centre / 90f * ICON_SPREAD_MS) / ICON_MS).coerceIn(0f, 1f)
-                        if (f > 0f) {
-                            Box(Modifier.offset { IntOffset(x.roundToInt(), y.roundToInt()) }) {
-                                Sketched(f) {
-                                    Wedge(item, with(d) { wPx.toDp() }, with(d) { hPx.toDp() }, size.labelSp)
+                // The choices: chips that grow, then their icons draw on.
+                val thick = outerPx - innerPx
+                val hPx = thick - with(d) { 6.dp.toPx() }
+                for (slot in 0..1) {
+                    val list = if (slot == 0) slotA else slotB
+                    val starts = if (slot == 0) startsA else startsB
+                    val prefix = if (slot == 0) "a" else "b"
+                    val squeezed = if (slot == 0) cl(band) else 0f
+                    val idleShift = if (slot == 0) 0 else 2
+                    list.forEachIndexed { k, item ->
+                        key(prefix, item.description) {
+                            val p = mo["$prefix$k"]
+                            if (p > 0.001f) {
+                                val sweep = starts[k + 1] - starts[k]
+                                val equal = (k + 0.5f) * 90f / list.size
+                                val centre = lerpF(starts[k] + sweep / 2f, equal, squeezed)
+                                val r = lerpF(fullMid, bandMid, squeezed)
+                                val chord = 2f * fullMid * sin((sweep / 2f) * (PI / 180f).toFloat())
+                                val wPx = minOf(chord - with(d) { 2.dp.toPx() }, with(d) { 84.dp.toPx() }).coerceAtLeast(1f)
+                                val a = screenAngle(centre) * (PI / 180f).toFloat()
+                                val x = cx + r * cos(a) - wPx / 2f
+                                val y = cy + r * sin(a) - hPx / 2f
+                                val sc = lerpF(1f, 0.5f, squeezed) * (0.55f + 0.45f * p)
+                                val op = cl(p * 3f) * lerpF(1f, 0.5f, squeezed)
+                                val chipR = minOf(thick * 0.315f, wPx / 2f - with(d) { 1.dp.toPx() }).coerceAtLeast(0f)
+                                Box(
+                                    Modifier
+                                        .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
+                                        .graphicsLayer {
+                                            scaleX = max(0f, sc)
+                                            scaleY = max(0f, sc)
+                                            alpha = op
+                                            val t = idleMs.floatValue
+                                            if (mode != 0 && t > 0f) {
+                                                translationY = sin(t / 800f + (k + idleShift) * 1.4f) * 0.9f * (1f - squeezed) * density
+                                            }
+                                        },
+                                ) {
+                                    Wedge(item, with(d) { wPx.toDp() }, with(d) { hPx.toDp() }, size.labelSp, p, with(d) { chipR.toDp() })
                                 }
                             }
-                        }
-                    }
-                }
-                if (hasBack) {
-                    // The ring before's icons ride down with it into the band, shrinking and fading.
-                    val fullMid = (innerPx + outerPx) / 2f
-                    val bm = fullMid + ((bandIn + bandOut) / 2f - fullMid) * squeeze
-                    val iconDp = 26.dp + (20.dp - 26.dp) * squeeze
-                    val icon = with(d) { iconDp.toPx() }
-                    val fade = (1f - 0.55f * squeeze) * ease((openMs - RING_LEAD_MS) / PEN_MS)
-                    backItems.forEachIndexed { i, item ->
-                        val a = screenAngle((i + 0.5f) * 90f / backItems.size) * (PI / 180f).toFloat()
-                        val x = cx + bm * cos(a) - icon / 2f
-                        val y = cy + bm * sin(a) - icon / 2f
-                        val glyph = item.icon
-                        if (glyph != null) {
-                            Icon(
-                                glyph,
-                                contentDescription = null,
-                                tint = Color.White.copy(alpha = fade),
-                                modifier = Modifier
-                                    .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
-                                    .size(iconDp)
-                                    .semantics {
-                                        contentDescription = item.description
-                                        role = Role.Button
-                                        onClick { item.onClick(); true }
-                                    },
-                            )
                         }
                     }
                 }
             }
         }
 
-        Hub(open, name, canGoBack, closedBack, onHub, left, size, reduce, Modifier.align(if (left) Alignment.BottomStart else Alignment.BottomEnd))
+        Hub(open, name, canGoBack, closedBack, onHub, left, size, mo, mode, idleMs, Modifier.align(if (left) Alignment.BottomStart else Alignment.BottomEnd))
     }
 }
-
-/**
- * Something drawn as if sketched: at [f] 0 nothing, then a light pencil line wipes across it,
- * then the thing itself fills in over the line and the line fades.
- */
-@Composable
-private fun Sketched(f: Float, content: @Composable () -> Unit) {
-    val line = (f / 0.55f).coerceIn(0f, 1f)
-    val fill = ease((f - 0.35f) / 0.65f)
-    Box {
-        Box(
-            Modifier
-                .clearAndSetSemantics { }
-                .graphicsLayer {
-                    alpha = 0.6f * (1f - fill)
-                    translationX = 0.8.dp.toPx()
-                    translationY = -0.8.dp.toPx()
-                    rotationZ = -3f
-                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-                }
-                .drawWithContent {
-                    clipRect(right = size.width * ease(line)) {
-                        this@drawWithContent.drawContent()
-                        drawRect(Color.White, blendMode = androidx.compose.ui.graphics.BlendMode.SrcIn)
-                    }
-                },
-        ) { content() }
-        Box(Modifier.graphicsLayer { alpha = fill }) { content() }
-    }
-}
-
-/** Soft start, soft settle, no overshoot; [f] is clamped to 0..1. */
-internal fun ease(f: Float): Float = EaseInOut.transform(f.coerceIn(0f, 1f))
-
-private val EaseInOut = CubicBezierEasing(0.45f, 0f, 0.55f, 1f)
-
-/** The opening, step by step: the corner darkens first, then the pen draws the ring's edge with
- * the dark band just behind it, then the choices are sketched in along it, side to bottom. */
-private const val OPEN_MS = 1000f
-private const val CLOSE_MS = 800f
-private const val RING_LEAD_MS = 220f
-private const val EDGE_DELAY_MS = 0f
-private const val BODY_DELAY_MS = 60f
-private const val PEN_MS = 460f
-private const val ICON_DELAY_MS = 200f
-private const val ICON_SPREAD_MS = 300f
-private const val ICON_MS = 280f
-/** A change of ring: the squeeze into the band, with the new ring drawn after the same lead. */
-private const val LEVEL_MS = 1000
-private const val SQUEEZE_MS = 480f
-/** Going back, how soon the choices start to be sketched in as the ring grows. */
-private const val BACK_LEAD_MS = 60f
-/** The corner: darkening and lightening, and the circles unrolling into the back arrow. */
-private const val HUB_MS = 420
-private const val HUB_CLOSE_DELAY_MS = 420
-private const val MORPH_MS = 520
 
 /** True when the phone's "Remove animations" setting is on: everything then jumps to its end. */
 @Composable
@@ -454,13 +548,11 @@ private val ArcPurple = Color(0xFF9D8CF5)
 /** The dark the corner button turns when the menu is open. */
 private val ArcDark = Color(0xFF24213A)
 
-/** The thin band of the ring before: one shade lighter than the corner, so the two read apart. */
-private val ArcBand = Color(0xFF353150)
-
 /**
- * The corner button. Closed, it's purple with three discs stacked at 45 degrees, like layers. Open,
- * it turns dark and the discs fan apart and go hollow; a ring deeper in, it shows a return arrow
- * that steps back one ring.
+ * The corner button, as in the motion lab. Closed, it's purple with three discs stacked at 45
+ * degrees. Opening, it darkens and the discs slide apart into a trefoil. A ring deeper, the discs
+ * gather into one circle, which unrolls as one line into the back arrow; going back, the line
+ * runs back along the same path into the circle, and the discs spread out again.
  */
 @Composable
 private fun Hub(
@@ -471,7 +563,9 @@ private fun Hub(
     onClick: () -> Unit,
     left: Boolean,
     size: ArcSize,
-    reduce: Boolean,
+    mo: ArcMotion,
+    mode: Int,
+    idleMs: androidx.compose.runtime.MutableFloatState,
     modifier: Modifier,
 ) {
     val quarter = remember(left) {
@@ -483,43 +577,19 @@ private fun Hub(
             close()
         }
     }
-    // Opening, the corner darkens first and the discs ease apart; closing, it lightens last, once
-    // the ring has folded away, and settles with a soft click.
-    val hub = remember { Animatable(if (open) 1f else 0f) }
-    val view = LocalView.current
-    LaunchedEffect(open, reduce) {
-        if (reduce) {
-            hub.snapTo(if (open) 1f else 0f)
-        } else if (open) {
-            hub.animateTo(1f, tween(HUB_MS, easing = EaseInOut))
-        } else if (hub.value > 0f) {
-            val wasOpen = hub.value > 0.5f
-            hub.animateTo(0f, tween(HUB_MS, delayMillis = HUB_CLOSE_DELAY_MS, easing = EaseInOut))
-            if (wasOpen) view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
-        }
-    }
-    val t = hub.value
-    // A ring deeper in, the three hollow circles unroll into the back arrow; going back to the
-    // first ring, the arrow curls up into the circles again.
-    val morph = remember { Animatable(if (open && canGoBack) 1f else 0f) }
-    LaunchedEffect(open && canGoBack, reduce) {
-        val target = if (open && canGoBack) 1f else 0f
-        if (reduce) morph.snapTo(target) else morph.animateTo(target, tween(MORPH_MS, easing = EaseInOut))
-    }
-    val m = morph.value
     val d = LocalDensity.current
     val r = with(d) { size.hub.toPx() }
-    // The arrow sits in the part of the quarter circle away from the corner's edges.
     val box = size.hub * 0.62f
     val boxPx = with(d) { box.toPx() }
     val bx = if (left) r * 0.30f - boxPx * 0.25f else r - r * 0.30f - boxPx * 0.75f
     val by = r - r * 0.30f - boxPx * 0.75f
     val closedArrow = !open && closedBack != null
+    val barb = remember { BarbPath() }
     Box(
         modifier
             .size(size.hub)
             .clip(quarter)
-            // No ripple: the corner's own change of color and icon shows the press.
+            // No ripple: the corner's own change of color and mark shows the press.
             .clickable(
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null,
@@ -538,13 +608,19 @@ private fun Hub(
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val cx = if (left) 0f else this.size.width
-            val fill = androidx.compose.ui.graphics.lerp(ArcPurple, ArcDark, t)
-            drawArc(fill, if (left) 270f else 180f, 90f, true, Offset(cx - r, 0f), Size(2 * r, 2 * r))
-            when {
-                closedArrow -> Unit
-                m > 0f -> drawMorph(cx, r, left, m, Offset(bx, by), boxPx)
-                else -> drawDiscs(cx, r, left, t)
+            val corner = Offset(cx, r)
+            val cd = cl(mo["cd"])
+            // The corner: purple, then a darker shade drawn over it as it opens, with a faint rim.
+            val tl = Offset(cx - r, 0f)
+            val ov = Size(2 * r, 2 * r)
+            val start = if (left) 270f else 180f
+            drawArc(Brush.radialGradient(listOf(Color(0xFF8A77F0), Color(0xFFADA0FA)), corner, r * 90f / 82f), start, 90f, true, tl, ov)
+            if (cd > 0f) {
+                drawArc(Brush.radialGradient(listOf(Color(0xFF1F1D30), Color(0xFF2E2B47)), corner, r * 90f / 82f), start, 90f, true, tl, ov, alpha = cd)
+                drawArc(Color.White.copy(alpha = 0.08f * cd), start, 90f, false, tl + Offset(0.5f, 0.5f), Size(ov.width - 1f, ov.height - 1f), style = Stroke(1.dp.toPx()))
             }
+            if (closedArrow) return@Canvas
+            drawMark(mo, mode, idleMs.floatValue, corner, r / 82f, left, barb)
         }
         if (closedArrow) {
             Icon(
@@ -560,99 +636,131 @@ private fun Hub(
     }
 }
 
-/** Where the three discs sit once fanned apart, front first, and the radius of their hollow rings. */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.fannedDiscs(cx: Float, r: Float, left: Boolean): List<Offset> {
-    val sign = if (left) 1f else -1f
-    val diag = (45f * PI / 180f).toFloat()
-    val mid = Offset(cx + sign * 0.44f * r * cos(diag), r - 0.44f * r * sin(diag))
-    val spread = 6.5.dp.toPx()
-    return listOf(Offset(-sign * 0.87f, 0.5f), Offset(sign * 0.87f, 0.5f), Offset(0f, -1f)).map { mid + it * spread }
+/** The arrow's lower barb, which flicks in last, trimmed by how far it's drawn. */
+private class BarbPath {
+    val path: android.graphics.Path = android.graphics.Path().apply {
+        moveTo(-7f, 0.3f)
+        cubicTo(-3f, 3f, 1f, 5.6f, 4.5f, 8.4f)
+    }
+    val measure = android.graphics.PathMeasure(path, false)
+    val length = measure.length
+    val part = android.graphics.Path()
 }
 
-/**
- * The three hollow circles unrolling into the back arrow at [m] 1: each circle opens at the point
- * nearest its stroke of the arrow and straightens out along it. The front (purple) circle becomes
- * the shaft, the other two the arrow's head.
- */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMorph(cx: Float, r: Float, left: Boolean, m: Float, at: Offset, box: Float) {
-    val centres = fannedDiscs(cx, r, left)
-    val ring = 8.5.dp.toPx() - 1.1.dp.toPx()
-    // The arrow's strokes on the icon's 24 grid, as the BackArrow icon draws them.
-    val inset = box * 0.14f
-    val unit = box * 0.72f / 24f
-    fun p(u: Float, v: Float) = Offset(at.x + inset + u * unit, at.y + inset + v * unit)
-    val strokes = listOf(p(5f, 12f) to p(19f, 12f), p(5f, 12f) to p(11f, 18f), p(5f, 12f) to p(11f, 6f))
-    val width = 2.2.dp.toPx() + (2f * unit - 2.2.dp.toPx()) * m
-    val steps = 48
-    for (k in 0..2) {
-        val c = centres[k]
-        val (a, b) = strokes[k]
-        val start = atan2(a.y - c.y, a.x - c.x)
-        // Turn the way that unrolls toward the stroke's far end.
-        val turn = if (((b.x - a.x) * (a.y - c.y) - (b.y - a.y) * (a.x - c.x)) > 0f) -1f else 1f
-        val path = Path()
-        for (i in 0..steps) {
-            val s = i / steps.toFloat()
-            val ang = start + turn * 2f * PI.toFloat() * s
-            val circle = Offset(c.x + ring * cos(ang), c.y + ring * sin(ang))
-            val line = a + (b - a) * s
-            val q = circle + (line - circle) * m
-            if (i == 0) path.moveTo(q.x, q.y) else path.lineTo(q.x, q.y)
+/** Disc spots in the lab's units: stacked along the diagonal, and fanned into a trefoil; front last. */
+private val Stacked = listOf(floatArrayOf(-9.5f, -9.5f), floatArrayOf(-4.75f, -4.75f), floatArrayOf(0f, 0f))
+private val Fanned = listOf(floatArrayOf(0f, -8.5f), floatArrayOf(-8f, 5f), floatArrayOf(8f, 5f))
+
+/** The corner mark, as the lab's render() draws it, at [u] pixels to a lab unit. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMark(
+    mo: ArcMotion, mode: Int, t: Float, corner: Offset, u: Float, left: Boolean, barb: BarbPath,
+) {
+    val sx = if (left) -1f else 1f
+    fun pulse(per: Float, ph: Float = 0f): Float {
+        val q = ((t + ph) % per) / per
+        return if (q < 0.14f) sin(q / 0.14f * PI.toFloat()).let { it * it } else 0f
+    }
+    var mx = -40f
+    var rot = 0f
+    var peek = 0f
+    var bob = 0f
+    if (t > 0f) {
+        if (mode == 0) { peek = pulse(4200f) * 0.3f; bob = 1f }
+        if (mode == 1) rot = sin(t / 1100f) * 9f
+        if (mode == 2) mx -= pulse(3200f, 600f) * 3f
+    }
+    val sp = mo["sp"]
+    val col = mo["col"]
+    val sq = 1f + 0.12f * mo["pop"]
+    val centre = corner + Offset(sx * mx * u, -40f * u)
+    val spv = sp + peek
+    val open = cl(sp)
+    val vsp = mo.velocityOf("sp")
+    val vcol = mo.velocityOf("col")
+    val tl = mo["tl"]
+    val tp = mo["tp"]
+    val ropeOn = col > 0.85f && (tl > 0.05f || tp > Rope.circle + 0.05f)
+    withTransform({
+        translate(centre.x, centre.y)
+        rotate(rot * sx, Offset.Zero)
+        scale(sq * u, sq * u, Offset.Zero)
+    }) {
+        for (i in 0..2) {
+            if (i < 2 && col > 0.92f) continue
+            if (i == 2 && ropeOn) continue
+            var x = lerpF(Stacked[i][0], Fanned[i][0], spv) * sx
+            var y = lerpF(Stacked[i][1], Fanned[i][1], spv)
+            y += bob * sin(t / 650f + i * 0.9f) * 1.1f
+            x = lerpF(x, 0f, col)
+            y = lerpF(y, 0f, col)
+            val rad = lerpF(lerpF(11f, 8.4f, open), 8.4f, cl(col))
+            // Squash and stretch along the way the disc is moving.
+            val mvx = ((Fanned[i][0] - Stacked[i][0]) * vsp - Fanned[i][0] * vcol) * sx
+            val mvy = (Fanned[i][1] - Stacked[i][1]) * vsp - Fanned[i][1] * vcol
+            val m = hypot(mvx, mvy)
+            val a = cl(1f + 0.02f * ArcFeel.SQUASH * m * 0.12f, 0.88f, 1.12f)
+            val ang = atan2(mvy, mvx) * 180f / PI.toFloat()
+            val c = Offset(x, y)
+            val stroke = when {
+                open < 0.02f -> Color(0xFFA596F7)
+                open < 0.5f -> ArcPurple
+                i == 2 && col < 0.35f -> Color(0xFFB6A9FF)
+                else -> Color.White
+            }
+            val width = lerpF(2.6f, 2.3f, open)
+            withTransform({
+                if (m > 0.01f) {
+                    rotate(ang, c)
+                    scale(a, 1f / a, c)
+                    rotate(-ang, c)
+                }
+            }) {
+                if (open < 1f) drawCircle(Color(0xFF16151F).copy(alpha = 1f - open), rad, c)
+                drawCircle(stroke, rad, c, style = Stroke(width))
+            }
         }
-        val color = if (k == 0) androidx.compose.ui.graphics.lerp(ArcPurple, Color.White, m) else Color.White
-        drawPath(path, color, style = Stroke(width, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        if (ropeOn) {
+            val (a, b) = Rope.ends(tl, tp)
+            val n = Rope.POINTS
+            val pts = (0 until n).map { Rope.at(lerpF(a, b, it / (n - 1f))) }
+            val path = Path()
+            path.moveTo(pts[0][0], pts[0][1])
+            for (i in 1 until n - 1) {
+                val mx2 = (pts[i][0] + pts[i + 1][0]) / 2f
+                val my2 = (pts[i][1] + pts[i + 1][1]) / 2f
+                path.quadraticTo(pts[i][0], pts[i][1], mx2, my2)
+            }
+            path.lineTo(pts[n - 1][0], pts[n - 1][1])
+            drawPath(path, Color.White, style = Stroke(2.6f, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        }
+        val bb = cl(mo["bb"])
+        if (bb >= 0.015f) {
+            barb.part.reset()
+            barb.measure.getSegment(0f, barb.length * bb, barb.part, true)
+            drawPath(barb.part.asComposePath(), Color.White, style = Stroke(2.6f, cap = StrokeCap.Round))
+        }
     }
 }
 
-/**
- * Three discs along the corner's 45 degree line. At [t] 0 they stack: a solid front disc with two
- * thick crescents behind it, pointing into the screen. At 1 they fan apart along an arc and go
- * hollow, the front one in purple.
- */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDiscs(cx: Float, r: Float, left: Boolean, raw: Float) {
-    val rad = 8.5.dp.toPx()
-    val gap = 1.8.dp.toPx()
-    // [raw] can pass 1 for a moment as the discs pop apart; only their spots go past.
-    val t = raw.coerceIn(0f, 1f)
-    val ink = androidx.compose.ui.graphics.lerp(ArcDark, Color.White, t)
-    // Back to front. Stacked, each disc sits 5.5 dp further from the corner along the diagonal;
-    // fanned, they open into a small cluster of three around the middle of the quarter circle.
-    val sign = if (left) 1f else -1f
-    val diag = (45f * PI / 180f).toFloat()
-    val mid = Offset(cx + sign * 0.44f * r * cos(diag), r - 0.44f * r * sin(diag))
-    val spread = 6.5.dp.toPx()
-    // Cluster spots: the front disc low toward the screen's side, one low toward the corner's
-    // other side, one on top.
-    val fan = listOf(Offset(-sign * 0.87f, 0.5f), Offset(sign * 0.87f, 0.5f), Offset(0f, -1f))
-    for (k in 2 downTo 0) {
-        val stackDist = 0.36f * r + k * 5.5.dp.toPx()
-        val stacked = Offset(cx + sign * stackDist * cos(diag), r - stackDist * sin(diag))
-        val fanned = mid + fan[k] * spread
-        val x = stacked.x + (fanned.x - stacked.x) * raw
-        val y = stacked.y + (fanned.y - stacked.y) * raw
-        val c = Offset(x, y)
-        // A ring of the button's color around each disc keeps the one behind a crescent.
-        if (t < 0.5f) drawCircle(androidx.compose.ui.graphics.lerp(ArcPurple, ArcDark, t), rad + gap * (1f - 2 * t), c)
-        val front = k == 0
-        val color = if (front && t > 0.5f) ArcPurple else ink
-        val width = (rad * 2) * (1f - t) + 2.2.dp.toPx() * t
-        if (width >= rad * 2 - 0.5f) {
-            drawCircle(color, rad, c)
-        } else {
-            drawCircle(color, rad - width / 2f, c, style = Stroke(width))
-        }
-    }
-}
-
-/** One choice on the band. */
+/** One choice on the band: a chip that grows, then its icon draws on, stroke by stroke. */
 @Composable
-private fun Wedge(item: ArcItem, w: Dp, h: Dp, labelSp: Float) {
+private fun Wedge(item: ArcItem, w: Dp, h: Dp, labelSp: Float, p: Float = 1f, chipR: Dp = 0.dp) {
     val scheme = MaterialTheme.colorScheme
     val colors = LocalCanvasColors.current
+    val dark = colors.background.luminance() < 0.5f
+    val icon = item.icon
+    val plainIcon = icon != null && item.swatch == null && !item.rainbow
     val tint = when {
         item.danger -> scheme.error
+        item.on && plainIcon -> scheme.onPrimaryContainer
         item.on -> scheme.primary
+        dark -> Color(0xFFF1EFFA)
         else -> colors.chromeContent
+    }
+    val chip = when {
+        item.on -> scheme.primaryContainer
+        dark -> Color(0xFF34314F)
+        else -> scheme.surfaceVariant
     }
     Column(
         Modifier
@@ -669,8 +777,102 @@ private fun Wedge(item: ArcItem, w: Dp, h: Dp, labelSp: Float) {
     ) {
         when {
             item.swatch != null || item.rainbow -> Swatch(item, minOf(w, h, 26.dp))
-            item.icon == null -> GlyphLabel(item, tint, labelSp)
-            else -> Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(26.dp))
+            icon == null -> GlyphLabel(item, tint, labelSp)
+            else -> {
+                val strokes = remember(icon) { IconStrokes(icon) }
+                Canvas(Modifier.fillMaxSize()) {
+                    val c = Offset(size.width / 2f, size.height / 2f)
+                    val pc = cl(p)
+                    val cr = chipR.toPx()
+                    if (cr > 0f) drawCircle(chip.copy(alpha = chip.alpha * cl(p * 2f) * 0.9f), cr * cl(p * 1.4f, 0f, 1.2f) / 1.2f, c)
+                    strokes.draw(this, c, 24.dp.toPx(), tint, pc)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * An icon's strokes, measured so they can be drawn on a bit at a time: each path starts a little
+ * after the one before, as the motion lab draws them.
+ */
+private class IconStrokes(icon: ImageVector) {
+    private class Part(val contours: List<android.graphics.Path>, val lengths: FloatArray, val stroke: Float, val fill: Boolean, val whole: android.graphics.Path)
+    private val parts = ArrayList<Part>()
+    private val viewport = icon.viewportWidth
+    private val seg = android.graphics.Path()
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        strokeCap = android.graphics.Paint.Cap.ROUND
+        strokeJoin = android.graphics.Paint.Join.ROUND
+    }
+
+    init {
+        fun walk(g: androidx.compose.ui.graphics.vector.VectorGroup) {
+            for (node in g) {
+                when (node) {
+                    is androidx.compose.ui.graphics.vector.VectorGroup -> walk(node)
+                    is androidx.compose.ui.graphics.vector.VectorPath -> {
+                        val whole = androidx.compose.ui.graphics.vector.PathParser().addPathNodes(node.pathData).toPath().asAndroidPath()
+                        val m = android.graphics.PathMeasure(whole, false)
+                        val contours = ArrayList<android.graphics.Path>()
+                        val lengths = ArrayList<Float>()
+                        do {
+                            val len = m.length
+                            if (len > 0f) {
+                                val one = android.graphics.Path()
+                                m.getSegment(0f, len, one, true)
+                                contours += one
+                                lengths += len
+                            }
+                        } while (m.nextContour())
+                        parts += Part(contours, lengths.toFloatArray(), node.strokeLineWidth, node.stroke == null && node.fill != null, whole)
+                    }
+                    else -> Unit
+                }
+            }
+        }
+        walk(icon.root)
+    }
+
+    fun draw(scope: androidx.compose.ui.graphics.drawscope.DrawScope, centre: Offset, sizePx: Float, tint: Color, p: Float) {
+        val s = sizePx / viewport
+        scope.drawIntoCanvas { canvas ->
+            val nc = canvas.nativeCanvas
+            nc.save()
+            nc.translate(centre.x - sizePx / 2f, centre.y - sizePx / 2f)
+            nc.scale(s, s)
+            parts.forEachIndexed { i, part ->
+                val q = cl((p - 0.15f - i * 0.1f) / 0.6f)
+                if (q < 0.015f) return@forEachIndexed
+                if (part.fill) {
+                    paint.style = android.graphics.Paint.Style.FILL
+                    paint.color = tint.copy(alpha = tint.alpha * q).toArgb()
+                    nc.drawPath(part.whole, paint)
+                    return@forEachIndexed
+                }
+                paint.style = android.graphics.Paint.Style.STROKE
+                paint.strokeWidth = part.stroke
+                paint.color = tint.toArgb()
+                if (q > 0.999f) {
+                    part.contours.forEach { nc.drawPath(it, paint) }
+                    return@forEachIndexed
+                }
+                var left = part.lengths.sum() * q
+                part.contours.forEachIndexed { k, contour ->
+                    if (left <= 0f) return@forEachIndexed
+                    val len = part.lengths[k]
+                    if (left >= len) {
+                        nc.drawPath(contour, paint)
+                    } else {
+                        val m = android.graphics.PathMeasure(contour, false)
+                        seg.reset()
+                        m.getSegment(0f, left, seg, true)
+                        nc.drawPath(seg, paint)
+                    }
+                    left -= len
+                }
+            }
+            nc.restore()
         }
     }
 }
