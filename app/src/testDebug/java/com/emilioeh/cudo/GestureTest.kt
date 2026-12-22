@@ -70,21 +70,38 @@ class GestureTest {
         compose.waitForIdle()
     }
 
+    /**
+     * The short message shows for a moment; the menu's springs can take longer than that to settle,
+     * so look for it frame by frame instead of waiting for everything to stop.
+     */
+    private fun seen(text: String) {
+        compose.mainClock.autoAdvance = false
+        try {
+            repeat(60) {
+                if (compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()) return
+                compose.mainClock.advanceTimeBy(32L)
+            }
+            throw AssertionError("Never showed \"$text\"")
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
     @Test fun twoFingersUndoAndThreeRedo() {
         open()
         tap(2)
         // Undo waits a moment, in case a second two-finger tap comes to fit the board.
         compose.mainClock.advanceTimeBy(400L)
         compose.waitUntil(5_000) { saved.size == 1 }
-        compose.waitUntilAtLeastOneExists(hasText("Undone"), 2_000)
+        seen("Undone")
 
         tap(3)
         compose.waitUntil(5_000) { saved.size == 2 }
-        compose.waitUntilAtLeastOneExists(hasText("Redone"), 2_000)
+        seen("Redone")
 
         // Nothing left to redo: it says so and changes nothing.
         tap(3)
-        compose.waitUntilAtLeastOneExists(hasText("Nothing to redo"), 2_000)
+        seen("Nothing to redo")
         assertEquals(2, saved.size)
     }
 
