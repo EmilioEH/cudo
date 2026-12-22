@@ -372,17 +372,20 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDiscs(cx: Float
     val gap = 1.8.dp.toPx()
     val ink = androidx.compose.ui.graphics.lerp(ArcDark, Color.White, t)
     // Back to front. Stacked, each disc sits 5.5 dp further from the corner along the diagonal;
-    // fanned, they spread across 28 degrees around the middle of the quarter circle.
+    // fanned, they open into a small cluster of three around the middle of the quarter circle.
+    val sign = if (left) 1f else -1f
+    val diag = (45f * PI / 180f).toFloat()
+    val mid = Offset(cx + sign * 0.44f * r * cos(diag), r - 0.44f * r * sin(diag))
+    val spread = 6.5.dp.toPx()
+    // Cluster spots: the front disc low toward the screen's side, one low toward the corner's
+    // other side, one on top.
+    val fan = listOf(Offset(-sign * 0.87f, 0.5f), Offset(sign * 0.87f, 0.5f), Offset(0f, -1f))
     for (k in 2 downTo 0) {
         val stackDist = 0.36f * r + k * 5.5.dp.toPx()
-        val stackDeg = 45f
-        val fanDist = 0.50f * r
-        val fanDeg = 45f + (k - 1) * 28f
-        val dist = stackDist + (fanDist - stackDist) * t
-        val deg = stackDeg + (fanDeg - stackDeg) * t
-        val a = (deg * PI / 180f).toFloat()
-        val x = if (left) cx + dist * cos(a) else cx - dist * cos(a)
-        val y = r - dist * sin(a)
+        val stacked = Offset(cx + sign * stackDist * cos(diag), r - stackDist * sin(diag))
+        val fanned = mid + fan[k] * spread
+        val x = stacked.x + (fanned.x - stacked.x) * t
+        val y = stacked.y + (fanned.y - stacked.y) * t
         val c = Offset(x, y)
         // A ring of the button's color around each disc keeps the one behind a crescent.
         if (t < 0.5f) drawCircle(androidx.compose.ui.graphics.lerp(ArcPurple, ArcDark, t), rad + gap * (1f - 2 * t), c)
