@@ -125,6 +125,11 @@ fun ArcMenu(
     canGoBack: Boolean = false,
     /** What the closed corner button does instead of opening, like "Stop drawing"; it then shows back. */
     closedBack: String? = null,
+    /**
+     * The ring this one came from, shown faded on a thin band inside it. A tap there opens that
+     * choice straight away.
+     */
+    backItems: List<ArcItem> = emptyList(),
 ) {
     val colors = LocalCanvasColors.current
     val scheme = MaterialTheme.colorScheme
@@ -143,6 +148,12 @@ fun ArcMenu(
 
     val latestItems by rememberUpdatedState(items)
     val latestStarts by rememberUpdatedState(starts)
+    val latestBack by rememberUpdatedState(backItems)
+    // The thin band of the ring before, between the corner button and this ring.
+    val hubPx = with(d) { size.hub.toPx() }
+    val bandOut = innerPx - with(d) { 6.dp.toPx() }
+    val bandIn = hubPx + with(d) { 5.dp.toPx() }
+    val hasBack = backItems.isNotEmpty()
 
     /** A point [deg] degrees along the band from the side, as an angle on screen. */
     fun screenAngle(deg: Float): Float = if (left) 270f + deg else 270f - deg
@@ -164,14 +175,14 @@ fun ArcMenu(
                             val x = if (left) 0f else box.width
                             val y = box.height
                             val o = outerPx + 4.dp.toPx()
-                            val n = (innerPx - 4.dp.toPx()).coerceAtLeast(0f)
+                            val n = (if (hasBack) bandIn - 2.dp.toPx() else innerPx - 4.dp.toPx()).coerceAtLeast(0f)
                             val start = if (left) 270f else 180f
                             arcTo(Rect(x - o, y - o, x + o, y + o), start, 90f, true)
                             arcTo(Rect(x - n, y - n, x + n, y + n), start + 90f, -90f, false)
                             close()
                         }
                     }
-                    .pointerInput(left, outerPx, innerPx) {
+                    .pointerInput(left, outerPx, innerPx, hasBack) {
                         // A tap picks the choice by where it falls along the band, so choices
                         // close together never catch each other's taps.
                         detectTapGestures { p ->
@@ -181,6 +192,14 @@ fun ArcMenu(
                             val ang = (atan2(dy, dx) * 180f / PI.toFloat() + 360f) % 360f
                             val deg = if (left) ang - 270f else 270f - ang
                             if (deg < 0f || deg > 90f) return@detectTapGestures
+                            if (hypot(dx, dy) < innerPx - 3.dp.toPx()) {
+                                // The thin band: the ring before, in equal slices.
+                                val back = latestBack
+                                if (back.isEmpty()) return@detectTapGestures
+                                val k = (deg / 90f * back.size).toInt().coerceIn(0, back.size - 1)
+                                if (back[k].enabled) back[k].onClick()
+                                return@detectTapGestures
+                            }
                             val now = latestItems
                             val ends = latestStarts
                             val i = now.indices.firstOrNull { deg >= ends[it] && deg <= ends[it + 1] } ?: return@detectTapGestures
@@ -192,6 +211,7 @@ fun ArcMenu(
                 val ring = colors.chrome
                 val edge = colors.chromeBorder
                 val highlight = scheme.primaryContainer
+                val accent = ArcPurple
                 val onFlags = items.map { it.on && (it.swatch == null || it.labeled) }
                 Canvas(Modifier.matchParentSize()) {
                     val topLeft = Offset(cx - mid, cy - mid)
@@ -220,8 +240,39 @@ fun ArcMenu(
                             strokeWidth = 1.dp.toPx(),
                         )
                     }
-                    drawArc(edge, start, 90f, false, Offset(cx - outerPx, cy - outerPx), Size(outerPx * 2, outerPx * 2), style = Stroke(1.dp.toPx()))
+                    // The ring that's up has the brand purple along its outer edge.
+                    drawArc(accent, start, 90f, false, Offset(cx - outerPx, cy - outerPx), Size(outerPx * 2, outerPx * 2), style = Stroke(2.5.dp.toPx()))
                     drawArc(edge, start, 90f, false, Offset(cx - innerPx, cy - innerPx), Size(innerPx * 2, innerPx * 2), style = Stroke(1.dp.toPx()))
+                    if (hasBack) {
+                        // The ring before, shrunk to a thin dark band.
+                        val bm = (bandIn + bandOut) / 2f
+                        drawArc(ArcDark, start, 90f, false, Offset(cx - bm, cy - bm), Size(bm * 2, bm * 2), style = Stroke(bandOut - bandIn))
+                    }
+                }
+                if (hasBack) {
+                    val bm = (bandIn + bandOut) / 2f
+                    val icon = with(d) { 20.dp.toPx() }
+                    backItems.forEachIndexed { i, item ->
+                        val a = screenAngle((i + 0.5f) * 90f / backItems.size) * (PI / 180f).toFloat()
+                        val x = cx + bm * cos(a) - icon / 2f
+                        val y = cy + bm * sin(a) - icon / 2f
+                        val glyph = item.icon
+                        if (glyph != null) {
+                            Icon(
+                                glyph,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.45f),
+                                modifier = Modifier
+                                    .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
+                                    .size(20.dp)
+                                    .semantics {
+                                        contentDescription = item.description
+                                        role = Role.Button
+                                        onClick { item.onClick(); true }
+                                    },
+                            )
+                        }
+                    }
                 }
 
                 val hPx = thickness - with(d) { 6.dp.toPx() }
@@ -245,10 +296,19 @@ fun ArcMenu(
     }
 }
 
-/** The corner button: opens the menu, or folds it away. While open it shows the ring's name. */
+/** The brand purple the corner button wears when closed, and the border of the open ring. */
+private val ArcPurple = Color(0xFF9D8CF5)
+
+/** The dark the corner button turns when the menu is open, and the thin band of the ring before. */
+private val ArcDark = Color(0xFF24213A)
+
+/**
+ * The corner button. Closed, it's purple with three discs stacked at 45 degrees, like layers. Open,
+ * it turns dark and the discs fan apart and go hollow; a ring deeper in, it shows a return arrow
+ * that steps back one ring.
+ */
 @Composable
 private fun Hub(open: Boolean, name: String, canGoBack: Boolean, closedBack: String?, onClick: () -> Unit, left: Boolean, size: ArcSize, modifier: Modifier) {
-    val scheme = MaterialTheme.colorScheme
     val quarter = remember(left) {
         GenericShape { s, _ ->
             val r = s.width
@@ -258,13 +318,15 @@ private fun Hub(open: Boolean, name: String, canGoBack: Boolean, closedBack: Str
             close()
         }
     }
+    val t by animateFloatAsState(if (open) 1f else 0f, tween(170), label = "hub")
     val d = LocalDensity.current
     val r = with(d) { size.hub.toPx() }
-    // The name sits in the part of the quarter circle away from the corner's edges.
+    // The arrow sits in the part of the quarter circle away from the corner's edges.
     val box = size.hub * 0.62f
     val boxPx = with(d) { box.toPx() }
     val bx = if (left) r * 0.30f - boxPx * 0.25f else r - r * 0.30f - boxPx * 0.75f
     val by = r - r * 0.30f - boxPx * 0.75f
+    val arrow = (open && canGoBack) || (!open && closedBack != null)
     Box(
         modifier
             .size(size.hub)
@@ -280,30 +342,57 @@ private fun Hub(open: Boolean, name: String, canGoBack: Boolean, closedBack: Str
                 if (open) stateDescription = name
             },
     ) {
-        val ink = scheme.onPrimary
         Canvas(Modifier.fillMaxSize()) {
             val cx = if (left) 0f else this.size.width
-            drawArc(scheme.primary, if (left) 270f else 180f, 90f, true, Offset(cx - r, 0f), Size(2 * r, 2 * r))
-            if (!open && closedBack == null) {
-                // Three dots along a small curve, like the band that opens from here.
-                val rr = r * 0.52f
-                for (k in 0..2) {
-                    val deg = (if (left) 270f + 18f + k * 27f else 270f - 18f - k * 27f) * (PI / 180f).toFloat()
-                    drawCircle(ink, radius = 3.4.dp.toPx(), center = Offset(cx + rr * cos(deg), r + rr * sin(deg)))
-                }
-            }
+            val fill = androidx.compose.ui.graphics.lerp(ArcPurple, ArcDark, t)
+            drawArc(fill, if (left) 270f else 180f, 90f, true, Offset(cx - r, 0f), Size(2 * r, 2 * r))
+            if (!arrow) drawDiscs(cx, r, left, t)
         }
-        if (open || closedBack != null) {
-            // The corner button steps back out: one ring up, or closed at the top.
+        if (arrow) {
             Icon(
                 ToolIcons.BackArrow,
                 contentDescription = null,
-                tint = ink,
+                tint = if (open) Color.White else ArcDark,
                 modifier = Modifier
                     .offset { IntOffset(bx.roundToInt(), by.roundToInt()) }
                     .size(box)
                     .padding(box * 0.14f),
             )
+        }
+    }
+}
+
+/**
+ * Three discs along the corner's 45 degree line. At [t] 0 they stack: a solid front disc with two
+ * thick crescents behind it, pointing into the screen. At 1 they fan apart along an arc and go
+ * hollow, the front one in purple.
+ */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDiscs(cx: Float, r: Float, left: Boolean, t: Float) {
+    val rad = 8.5.dp.toPx()
+    val gap = 1.8.dp.toPx()
+    val ink = androidx.compose.ui.graphics.lerp(ArcDark, Color.White, t)
+    // Back to front. Stacked, each disc sits 5.5 dp further from the corner along the diagonal;
+    // fanned, they spread across 28 degrees around the middle of the quarter circle.
+    for (k in 2 downTo 0) {
+        val stackDist = 0.36f * r + k * 5.5.dp.toPx()
+        val stackDeg = 45f
+        val fanDist = 0.50f * r
+        val fanDeg = 45f + (k - 1) * 28f
+        val dist = stackDist + (fanDist - stackDist) * t
+        val deg = stackDeg + (fanDeg - stackDeg) * t
+        val a = (deg * PI / 180f).toFloat()
+        val x = if (left) cx + dist * cos(a) else cx - dist * cos(a)
+        val y = r - dist * sin(a)
+        val c = Offset(x, y)
+        // A ring of the button's color around each disc keeps the one behind a crescent.
+        if (t < 0.5f) drawCircle(androidx.compose.ui.graphics.lerp(ArcPurple, ArcDark, t), rad + gap * (1f - 2 * t), c)
+        val front = k == 0
+        val color = if (front && t > 0.5f) ArcPurple else ink
+        val width = (rad * 2) * (1f - t) + 2.2.dp.toPx() * t
+        if (width >= rad * 2 - 0.5f) {
+            drawCircle(color, rad, c)
+        } else {
+            drawCircle(color, rad - width / 2f, c, style = Stroke(width))
         }
     }
 }

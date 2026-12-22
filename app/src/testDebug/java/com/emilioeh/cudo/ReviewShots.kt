@@ -393,7 +393,11 @@ class ReviewShots {
         Item("e3", ItemKind.Sticky, 155f, 40f, 70f, 70f, color = Palette.YELLOW, text = "C"),
     )
 
-    private fun snapBoard(list: List<Item>, selected: String? = null) {
+    private fun snapBoard(list: List<Item>, selected: String? = null, arcLeft: Boolean = false) {
+        if (arcLeft) {
+            val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<Context>()
+            app.getSharedPreferences("cudo_prefs", Context.MODE_PRIVATE).edit().putBoolean("arc_left", true).commit()
+        }
         compose.activity.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
         compose.setContent {
             CudoTheme(dark = true) {
@@ -497,6 +501,46 @@ class ReviewShots {
         compose.waitForIdle()
         shot("m3b-select-done-$screen")
     }
+
+    // ---- the palette arc: stacked-disc corner, purple-edged ring, thin band for the ring before
+
+    private fun paletteArc(screen: String) {
+        snapBoard(snapItems)
+        shot("a1-closed-$screen")
+        tap("Open menu")
+        shot("a2-layer1-$screen")
+        tap("Add items")
+        shot("a3-layer2-add-$screen")
+        tap("Shapes")
+        shot("a4-layer3-shapes-$screen")
+    }
+
+    private fun paletteArcLeft(screen: String) {
+        snapBoard(snapItems, arcLeft = true)
+        tap("Open menu")
+        shot("a5-left-layer1-$screen")
+        tap("Add items")
+        shot("a6-left-layer2-$screen")
+    }
+
+    /** The corner opening, a few frames apart. */
+    private fun paletteMorph(screen: String) {
+        snapBoard(snapItems)
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Open menu").performClick()
+        for ((k, ms) in listOf(0L, 50L, 50L, 50L, 120L).withIndex()) {
+            compose.mainClock.advanceTimeBy(ms)
+            captureScreenRoboImage("$OUT/a7-morph$k-$screen.png")
+        }
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun a1Cover() = paletteArc("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun a1Inner() = paletteArc("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun a5Cover() = paletteArcLeft("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun a5Inner() = paletteArcLeft("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun a7Cover() = paletteMorph("cover")
 
     @Config(qualifiers = REAL_COVER) @Test fun m1Cover() = modes("cover")
     @Config(qualifiers = REAL_INNER) @Test fun m1Inner() = modes("inner")

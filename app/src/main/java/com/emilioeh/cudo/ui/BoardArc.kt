@@ -28,6 +28,9 @@ class ArcState {
     /** How many rings deep the menu is; the corner button steps back one. */
     val depth: Int get() = stack.size
 
+    /** The ring this one came from, or null at the first ring. */
+    val parent: Ring? get() = stack.getOrNull(stack.size - 2)
+
     fun openAt(ring: Ring) {
         stack = listOf(ring)
         open = true
@@ -71,7 +74,7 @@ fun deviceIcon(device: Device): ImageVector = when (device) {
 }
 
 /** The choices on the ring that's up. */
-fun arcItems(arc: ArcState, editor: BoardEditor, hooks: ArcHooks): List<ArcItem> {
+fun arcItems(arc: ArcState, editor: BoardEditor, hooks: ArcHooks, ring: Ring = arc.ring): List<ArcItem> {
     val close = arc::close
     fun startPlacing(kind: ItemKind) {
         // Taking a tool goes back to Select, since Pan can't place anything.
@@ -82,7 +85,7 @@ fun arcItems(arc: ArcState, editor: BoardEditor, hooks: ArcHooks): List<ArcItem>
         close()
     }
     fun drawing(kind: ItemKind) = editor.placing == kind
-    return when (arc.ring) {
+    return when (ring) {
         // Top right to bottom left: Add, Sticky note, Draw, Frame. Pan and Select live by the map.
         Ring.Top -> listOf(
             ArcItem("Add", ToolIcons.Plus, "Add items") { arc.go(Ring.Add) },
