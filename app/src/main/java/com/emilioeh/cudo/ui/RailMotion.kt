@@ -130,8 +130,8 @@ fun RailStage(
                 if (!openScreen) {
                     val from = shown ?: ""
                     val far = titles.maxOfOrNull { rank(it, from) } ?: 0
-                    for (t in titles) if (t != from) mo.sp("tk:$t", 0f, delay = 420f + 30f * (far - rank(t, from)), stiff = 1.1f, zf = 1.6f)
-                    mo.tw("rb", 0f, 260f, delay = 400f)
+                    for (t in titles) if (t != from) mo.sp("tk:$t", 0f, delay = 320f + 30f * (far - rank(t, from)), stiff = 1.1f, zf = 1.6f)
+                    mo.tw("rb", 0f, 260f, delay = 300f)
                 } else {
                     mo.tw("hl", 0f, 200f, delay = 160f)
                 }
@@ -302,7 +302,7 @@ fun RailStage(
                 Modifier
                     .align(Alignment.TopStart)
                     .offset {
-                        val p = ghostAt(flyFrom - stageAt, ((if (focusedTitle == null) arrowLeft else null) ?: arrowNow() ?: flyFrom) - stageAt, mo["ic"], 24.dp.toPx())
+                        val p = ghostAt(flyFrom - stageAt, ((if (focusedTitle == null) arrowLeft else null) ?: arrowNow() ?: flyFrom) - stageAt, mo["ic"], 24.dp.toPx(), if (openScreen) railTop.x - stageAt.x - RAIL_GAP.toPx() / 2f else null)
                         val half = 24.dp.toPx()
                         IntOffset((p.x - half).roundToInt(), (p.y - half).roundToInt())
                     }
@@ -359,36 +359,53 @@ fun RailStage(
 private fun slotY(slot: Offset?, railTop: Offset): Float = (slot?.y ?: railTop.y) - railTop.y
 
 /**
- * The flying icon's path: straight along the rail's line between its slot and the header's
- * height, round a soft corner, then straight along the header to the back arrow. It never
- * cuts across the panel's rows. Past the arrow it carries on with the spring.
+ * The flying icon's path, from its slot to the back arrow: along the rail's line (cover) or
+ * the seam between panel and rail (open screen) to the header's height, round soft corners,
+ * then along the header. It never cuts across the panel's rows. Past the arrow it carries on
+ * with the spring.
  */
-private fun ghostAt(from: Offset, to: Offset, t: Float, corner: Float): Offset {
-    val c = Offset(from.x, to.y)
-    val l1 = hypot(c.x - from.x, c.y - from.y)
-    val l2 = hypot(to.x - c.x, to.y - c.y)
-    val total = l1 + l2
-    if (total < 1f) return to
-    val r = minOf(corner, l1 / 2f, l2 / 2f)
-    val u1 = if (l1 > 0f) (c - from) / l1 else Offset.Zero
-    val u2 = if (l2 > 0f) (to - c) / l2 else Offset.Zero
-    val a = c - u1 * r
-    val b = c + u2 * r
-    // Lengths: first leg to a, the corner (about its chord), then b to the arrow.
-    val la = l1 - r
-    val lc = hypot(b.x - a.x, b.y - a.y) * 1.1f
-    val lb = l2 - r
-    val sum = la + lc + lb
-    val d = cl(t) * sum
-    val p = when {
-        d <= la -> from + u1 * d
-        d <= la + lc -> {
-            val k = (d - la) / lc
-            val q1 = a + (c - a) * k
-            val q2 = c + (b - c) * k
-            q1 + (q2 - q1) * k
-        }
-        else -> b + u2 * (d - la - lc)
+private fun ghostAt(from: Offset, to: Offset, t: Float, corner: Float, seamX: Float?): Offset {
+    val pts = if (seamX != null) {
+        listOf(from, Offset(seamX, from.y), Offset(seamX, to.y), to)
+    } else {
+        listOf(from, Offset(from.x, to.y), to)
     }
-    return p + u2 * sum * (max(t, 1f) - 1f)
+    // Straight runs between rounded corners.
+    data class Seg(val a: Offset, val b: Offset, val c: Offset?, val len: Float)
+    val segs = ArrayList<Seg>()
+    var start = pts[0]
+    for (i in 1 until pts.size - 1) {
+        val p = pts[i]
+        val inLen = hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y)
+        val outLen = hypot(pts[i + 1].x - p.x, pts[i + 1].y - p.y)
+        val r = minOf(corner, inLen / 2f, outLen / 2f)
+        val uIn = if (inLen > 0f) (p - pts[i - 1]) / inLen else Offset.Zero
+        val uOut = if (outLen > 0f) (pts[i + 1] - p) / outLen else Offset.Zero
+        val a = p - uIn * r
+        val b = p + uOut * r
+        segs += Seg(start, a, null, hypot(a.x - start.x, a.y - start.y))
+        segs += Seg(a, b, p, hypot(b.x - a.x, b.y - a.y) * 1.1f)
+        start = b
+    }
+    val end = pts.last()
+    segs += Seg(start, end, null, hypot(end.x - start.x, end.y - start.y))
+    val total = segs.sumOf { it.len.toDouble() }.toFloat()
+    if (total < 1f) return to
+    var d = cl(t) * total
+    var at = end
+    for (sg in segs) {
+        if (d <= sg.len || sg === segs.last()) {
+            val k = if (sg.len > 0f) cl(d / sg.len) else 1f
+            at = if (sg.c == null) sg.a + (sg.b - sg.a) * k else {
+                val q1 = sg.a + (sg.c - sg.a) * k
+                val q2 = sg.c + (sg.b - sg.c) * k
+                q1 + (q2 - q1) * k
+            }
+            break
+        }
+        d -= sg.len
+    }
+    val last = segs.last()
+    val dir = if (last.len > 0f) (last.b - last.a) / last.len else Offset.Zero
+    return at + dir * total * (max(t, 1f) - 1f)
 }
