@@ -1,6 +1,7 @@
 package com.emilioeh.cudo
 
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.assertIsSelected
@@ -248,7 +249,8 @@ class ScreenshotTest {
     /** Opens the right-hand panel for what's picked. */
     private fun panel() {
         compose.waitForIdle()
-        tap("Style, arrange and align")
+        compose.onNodeWithContentDescription("Style rail").performTouchInput { longClick() }
+        compose.waitForIdle()
         openAllSections()
     }
 

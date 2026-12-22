@@ -285,31 +285,44 @@ fun ItemPanel(
                     if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), color = scheme.outlineVariant)
                     val isFolded = section.title in folded
                     SectionTitle(section, isFolded) { toggle(section.title) }
-                    if (!isFolded) for (row in section.rows) {
-                        when (row) {
-                            is NumberRow -> {
-                                val name = row.number.name
-                                NumberRowView(
-                                    editor, row, openScreen,
-                                    editing = editing == name,
-                                    onEdit = { editing = name },
-                                    onDone = { next ->
-                                        val at = numbers.indexOf(name)
-                                        editing = if (next && at >= 0 && at + 1 < numbers.size) numbers[at + 1] else null
-                                    },
-                                )
-                                // On the cover screen there's no third column: its button gets a row.
-                                if (!openScreen && row.side != null) ButtonRowView(row.side)
-                            }
-                            is StripRow -> StripRowView(row, if (openScreen) 304.dp else 200.dp)
-                            is PresetRow -> StripRowView(StripRow(listOf(row.presets)), if (openScreen) 304.dp else 200.dp, quiet = true)
-                            is ColorRow -> ColorRowView(editor, row.color, openScreen)
-                            is DrillRow -> DrillRowView(row.drill)
-                            is ButtonRow -> ButtonRowView(row.item)
-                        }
-                    }
+                    if (!isFolded) SectionBody(editor, section, openScreen, numbers, editing) { editing = it }
                 }
             }
+        }
+    }
+}
+
+/** A section's rows, as the full panel and a focused panel from the rail both show them. */
+@Composable
+internal fun SectionBody(
+    editor: BoardEditor,
+    section: PropSection,
+    openScreen: Boolean,
+    numbers: List<String>,
+    editing: String?,
+    setEditing: (String?) -> Unit,
+) {
+    for (row in section.rows) {
+        when (row) {
+            is NumberRow -> {
+                val name = row.number.name
+                NumberRowView(
+                    editor, row, openScreen,
+                    editing = editing == name,
+                    onEdit = { setEditing(name) },
+                    onDone = { next ->
+                        val at = numbers.indexOf(name)
+                        setEditing(if (next && at >= 0 && at + 1 < numbers.size) numbers[at + 1] else null)
+                    },
+                )
+                // On the cover screen there's no third column: its button gets a row.
+                if (!openScreen && row.side != null) ButtonRowView(row.side)
+            }
+            is StripRow -> StripRowView(row, if (openScreen) 304.dp else 200.dp)
+            is PresetRow -> StripRowView(StripRow(listOf(row.presets)), if (openScreen) 304.dp else 200.dp, quiet = true)
+            is ColorRow -> ColorRowView(editor, row.color, openScreen)
+            is DrillRow -> DrillRowView(row.drill)
+            is ButtonRow -> ButtonRowView(row.item)
         }
     }
 }

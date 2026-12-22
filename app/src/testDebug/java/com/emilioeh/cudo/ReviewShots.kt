@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.core.graphics.Insets
@@ -194,7 +195,8 @@ class ReviewShots {
 
     private fun openPanel(id: String) {
         board(selected = id)
-        tap("Style, arrange and align")
+        compose.onNodeWithContentDescription("Style rail").performTouchInput { longClick() }
+        compose.waitForIdle()
     }
 
     private fun kinds(screen: String) {
@@ -501,6 +503,54 @@ class ReviewShots {
         compose.waitForIdle()
         shot("m3b-select-done-$screen")
     }
+
+    // ---- the style rail: an icon per section, one small panel at a time, long press for all
+
+    private fun rail(title: String) {
+        compose.onNode(hasContentDescription(title) and androidx.compose.ui.test.hasParent(hasContentDescription("Style rail"))).performClick()
+        compose.waitForIdle()
+    }
+
+    private fun railShape(screen: String) {
+        board(selected = "p2")
+        shot("s1-shape-rail-$screen")
+        rail("Position")
+        shot("s2-shape-position-$screen")
+        rail("Fill")
+        shot("s3-shape-fill-$screen")
+        rail("Layout")
+        shot("s4-shape-size-$screen")
+    }
+
+    private fun railSticky(screen: String) {
+        board(selected = "s1")
+        shot("s5-sticky-rail-$screen")
+        rail("Typography")
+        shot("s6-sticky-type-$screen")
+    }
+
+    private fun railPhoto(screen: String) {
+        board(selected = "ph")
+        shot("s7-photo-rail-$screen")
+        rail("Photo")
+        shot("s8-photo-tools-$screen")
+    }
+
+    private fun railFull(screen: String) {
+        board(selected = "p2")
+        compose.onNodeWithContentDescription("Style rail").performTouchInput { longClick() }
+        compose.waitForIdle()
+        shot("s9-long-press-full-$screen")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun s1Cover() = railShape("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun s1Inner() = railShape("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun s5Cover() = railSticky("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun s5Inner() = railSticky("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun s7Cover() = railPhoto("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun s7Inner() = railPhoto("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun s9Cover() = railFull("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun s9Inner() = railFull("inner")
 
     // ---- the palette arc: stacked-disc corner, purple-edged ring, thin band for the ring before
 
