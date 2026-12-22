@@ -231,6 +231,9 @@ fun RailStage(
         modifier.onGloballyPositioned { stageAt = it.positionInRoot() },
         contentAlignment = Alignment.CenterEnd,
     ) {
+        // On the open screen the panel grows out from under the rail; on the cover screen it slides over it.
+        @Composable
+        fun Panel() {
         // The panel, under the rail on the open screen so it grows out from behind it.
         if (section != null) {
             FocusPanel(
@@ -250,6 +253,9 @@ fun RailStage(
                     },
             )
         }
+        }
+        @Composable
+        fun Rail() {
         StyleRail(
             sections = sections,
             open = focusedTitle,
@@ -264,6 +270,14 @@ fun RailStage(
                 },
             look = railLook,
         )
+        }
+        if (openScreen) {
+            Panel()
+            Rail()
+        } else {
+            Rail()
+            Panel()
+        }
         // The flying icon: it leads to the back arrow's spot, then redraws itself into the arrow.
         val fs = sections.firstOrNull { it.title == flyer }
         if (flying && fs != null) {
