@@ -47,6 +47,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -152,7 +156,17 @@ class ColorProp(
 )
 
 /** A value that opens a page one level deeper, like the font list. */
-class DrillProp(val name: String, val text: String, val style: TextStyle?, val icon: ImageVector?, val onClick: () -> Unit)
+class DrillProp(
+    val name: String,
+    val text: String,
+    val style: TextStyle?,
+    val icon: ImageVector?,
+    /** In a small panel from the rail: the font list opens right in the panel. */
+    val fonts: Boolean = false,
+    /** In a small panel from the rail: the name is typed right in the panel. */
+    val rename: ((String) -> Unit)? = null,
+    val onClick: () -> Unit,
+)
 
 /** One row of a section. */
 sealed interface PanelRow
@@ -301,7 +315,10 @@ internal fun SectionBody(
     numbers: List<String>,
     editing: String?,
     setEditing: (String?) -> Unit,
+    /** A small panel from the rail: everything opens right in the panel, never a pop-up over the board. */
+    inline: Boolean = false,
 ) {
+    val colorRows = section.rows.count { it is ColorRow }
     for (row in section.rows) {
         when (row) {
             is NumberRow -> {
@@ -320,8 +337,16 @@ internal fun SectionBody(
             }
             is StripRow -> StripRowView(row, if (openScreen) 304.dp else 200.dp)
             is PresetRow -> StripRowView(StripRow(listOf(row.presets)), if (openScreen) 304.dp else 200.dp, quiet = true)
-            is ColorRow -> ColorRowView(editor, row.color, openScreen)
-            is DrillRow -> DrillRowView(row.drill)
+            is ColorRow -> if (inline) {
+                ColorInline(editor, row.color, openScreen, label = if (colorRows > 1 || row.color.name != section.title) row.color.name else null)
+            } else {
+                ColorRowView(editor, row.color, openScreen)
+            }
+            is DrillRow -> when {
+                inline && row.drill.fonts -> FontInline(editor, row.drill)
+                inline && row.drill.rename != null -> NameInline(row.drill)
+                else -> DrillRowView(row.drill)
+            }
             is ButtonRow -> ButtonRowView(row.item)
         }
     }
@@ -779,6 +804,193 @@ private fun ColorRowView(editor: BoardEditor, prop: ColorProp, openScreen: Boole
     }
 }
 
+/**
+ * A color, all in the panel: what's on now, then every color as a swatch with the one in use
+ * ringed, then any color and the eyedropper. Nothing opens over the board: any color opens its
+ * picker right under the swatches.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ColorInline(editor: BoardEditor, prop: ColorProp, openScreen: Boolean, label: String?) {
+    val scheme = MaterialTheme.colorScheme
+    val apply = prop.apply
+    var more by remember(prop.name) { mutableStateOf(false) }
+    // The picker's drags make one undo step, closed when the picker goes.
+    if (more) DisposableEffect(prop.name) { onDispose { editor.restyleDone() } }
+    val picking = apply != null && editor.colorPick != null
+    val recent = if (apply != null) editor.recentColors else emptyList()
+    val named = prop.choices.firstOrNull { it.swatch != null && it.swatch == prop.current }?.label?.let { if (it == "Yours") "Your color" else it }
+    val nowName = when {
+        prop.current == null -> "Mixed"
+        prop.current == Look.AUTO -> "Automatic"
+        named != null -> named
+        else -> "Your color"
+    }
+    Column(Modifier.fillMaxWidth()) {
+        // What's on now.
+        Row(
+            Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 6.dp).semantics(mergeDescendants = true) {
+                stateDescription = nowName
+            },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (prop.current == null) {
+                Box(Modifier.size(22.dp).clip(RoundedCornerShape(6.dp)).border(1.dp, scheme.outline, RoundedCornerShape(6.dp)))
+            } else {
+                Dot(prop.current, false, false, 22.dp, square = true)
+            }
+            Text(
+                if (label != null) "$label · $nowName" else nowName,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 10.dp).weight(1f),
+            )
+            val cur = prop.current
+            if (cur != null && cur != Look.AUTO && cur != Look.NONE) {
+                Text(Look.hex(cur), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, maxLines = 1)
+            }
+        }
+        @Composable
+        fun Cell(description: String, on: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
+            Box(
+                Modifier
+                    .size(PANEL_TAP)
+                    .clip(CircleShape)
+                    .background(if (on && description.startsWith("Stop")) scheme.secondaryContainer else Color.Transparent)
+                    .clickable(role = Role.Button, onClick = onClick)
+                    .semantics {
+                        contentDescription = description
+                        selected = on
+                    },
+                contentAlignment = Alignment.Center,
+            ) { content() }
+        }
+        val cols = if (openScreen) 6 else 4
+        FlowRow(maxItemsInEachRow = cols, modifier = Modifier.width(PANEL_TAP * cols)) {
+            for (choice in prop.choices.filter { !it.rainbow && !(it.label == "Yours" && it.swatch in recent) }) {
+                Cell(choice.description, choice.on, {
+                    more = false
+                    choice.onClick()
+                }) {
+                    if (choice.swatch != null) Dot(choice.swatch, false, choice.on, 38.dp) else if (choice.icon != null) Icon(choice.icon, contentDescription = null)
+                }
+            }
+            if (apply != null) {
+                for (c in recent.take(6)) {
+                    Cell("Recent color", c == prop.current, {
+                        more = false
+                        editor.restyle { apply(it, c) }
+                    }) { Dot(c, false, c == prop.current, 38.dp) }
+                }
+            }
+            for (choice in prop.choices.filter { it.rainbow }) {
+                Cell(if (more) "Close ${choice.description.lowercase()}" else choice.description, more, {
+                    if (apply == null) choice.onClick() else more = !more
+                }) { Dot(null, true, more, 38.dp) }
+            }
+            if (apply != null) {
+                Cell(if (picking) "Stop picking a color" else "Pick a color from the board", picking, {
+                    if (editor.colorPick != null) editor.cancelColorPick() else editor.startColorPick(apply)
+                }) {
+                    Icon(ToolIcons.Eyedropper, contentDescription = null, modifier = Modifier.size(22.dp), tint = if (picking) scheme.onSecondaryContainer else scheme.onSurface)
+                }
+            }
+        }
+        if (more && apply != null) {
+            val cur = prop.current
+            ColorChooser(
+                initial = if (cur == null || cur == Look.NONE || cur == Look.AUTO) 0xFF3A8DFF else cur,
+                onChange = { c -> editor.restyleLive { apply(it, c) } },
+                modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
+            )
+        }
+    }
+}
+
+/** The font, all in the panel: its row opens the font list right under it. */
+@Composable
+private fun FontInline(editor: BoardEditor, prop: DrillProp) {
+    val scheme = MaterialTheme.colorScheme
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(PANEL_TAP)
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (open) scheme.secondaryContainer else scheme.surfaceContainerHigh)
+                .clickable(role = Role.Button) { open = !open }
+                .semantics { contentDescription = if (open) "Close fonts" else prop.name }
+                .padding(start = 12.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicText(
+                prop.text,
+                style = (prop.style ?: TextStyle()).copy(color = scheme.onSurface, fontSize = 15.sp),
+                maxLines = 1,
+                softWrap = false,
+                autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 15.sp, stepSize = 0.5.sp),
+                modifier = Modifier.weight(1f),
+            )
+            Icon(if (open) ToolIcons.ChevronUp else ToolIcons.ChevronDown, contentDescription = null, modifier = Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
+        }
+        if (open) {
+            FontChooser(
+                current = editor.selected?.fontName.orEmpty(),
+                onPick = { name -> editor.restyle { it.copy(fontName = name) } },
+                onFailed = { name -> editor.note = "Couldn't download $name. Check your connection and try again." },
+                modifier = Modifier.fillMaxWidth().height(360.dp).padding(top = 6.dp),
+            )
+        }
+    }
+}
+
+/** A name typed right in the panel, like a frame's; it's kept when you press done or leave the box. */
+@Composable
+private fun NameInline(prop: DrillProp) {
+    val scheme = MaterialTheme.colorScheme
+    val rename = prop.rename ?: return
+    var value by remember(prop.text) { mutableStateOf(TextFieldValue(prop.text)) }
+    var focused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    fun save() {
+        val clean = value.text.trim().take(80)
+        if (clean.isNotEmpty() && clean != prop.text) rename(clean)
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(PANEL_TAP)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (focused) scheme.secondaryContainer else scheme.surfaceContainerHigh)
+            .padding(start = 12.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (prop.icon != null) Icon(prop.icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
+        BasicTextField(
+            value,
+            onValueChange = { value = it },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.labelLarge.copy(color = if (focused) scheme.onSecondaryContainer else scheme.onSurface),
+            cursorBrush = SolidColor(scheme.primary),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = {
+                save()
+                focusManager.clearFocus()
+            }),
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = if (prop.icon != null) 8.dp else 0.dp)
+                .onFocusChanged {
+                    if (focused && !it.isFocused) save()
+                    focused = it.isFocused
+                }
+                .semantics { contentDescription = prop.name },
+        )
+    }
+}
+
 /** Puts a pop-up to the left of the row that opened it, level with the row, kept on the screen. */
 private class BesidePanel(private val gap: Int) : PopupPositionProvider {
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
@@ -1214,7 +1426,7 @@ private fun buildSections(editor: BoardEditor, hooks: PanelHooks): List<PropSect
         sections += PropSection(
             "Typography",
             buildList {
-                add(DrillRow(DrillProp("Font", fontName ?: "Mixed", if (fontName != null) TextStyle(fontFamily = family) else null, null) { sh.fonts() }))
+                add(DrillRow(DrillProp("Font", fontName ?: "Mixed", if (fontName != null) TextStyle(fontFamily = family) else null, null, fonts = true) { sh.fonts() }))
                 add(NumberRow(NumberProp(null, ToolIcons.Text, "Text size", size, low = 6f, high = if (sticky) 96f else 160f, step = 1f) { it, v -> it.copy(fontSize = v, autoFit = false) }))
                 add(PresetRow(presets("Text size", size, sizes) { v -> editor.restyle { it.copy(fontSize = v, autoFit = false) } }))
                 if (sticky) {
@@ -1273,7 +1485,7 @@ private fun buildSections(editor: BoardEditor, hooks: PanelHooks): List<PropSect
             ItemKind.Frame -> sections += PropSection(
                 "Frame",
                 listOf(
-                    DrillRow(DrillProp("Name frame", item.frameTitle(), null, ToolIcons.Pencil) { hooks.nameFrame() }),
+                    DrillRow(DrillProp("Name frame", item.frameTitle(), null, ToolIcons.Pencil, rename = { editor.setTitle(it) }) { hooks.nameFrame() }),
                     ColorRow(
                         ColorProp(
                             "Name color",

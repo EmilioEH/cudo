@@ -575,6 +575,67 @@ class ReviewShots {
         compose.mainClock.autoAdvance = true
     }
 
+    // ---- two layers only: every small panel from the rail holds its colors, font list and name itself
+
+    private fun railTitles(): List<String> =
+        compose.onAllNodes(androidx.compose.ui.test.hasParent(hasContentDescription("Style rail"))).fetchSemanticsNodes().mapNotNull {
+            it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { null }?.firstOrNull()
+        }
+
+    /** Every small panel the item has, one after another. */
+    private fun flatAll(id: String, screen: String) {
+        board(selected = id)
+        val cover = screen == "cover"
+        for (title in railTitles()) {
+            rail(title)
+            // Nothing floats over the board: no pop-up windows at all.
+            check(compose.onAllNodes(androidx.compose.ui.test.isPopup()).fetchSemanticsNodes().isEmpty()) { "$title opened a pop-up" }
+            shot("u-$id-${title.lowercase()}-$screen")
+            if (cover) tap("Back to style rail") else rail(title)
+        }
+    }
+
+    /** The sticky's fill: any color's picker and the eyedropper open right in the panel. */
+    private fun flatMore(screen: String) {
+        board(selected = "s1")
+        rail("Fill")
+        compose.onNode(hasContentDescription("More", substring = true) and hasContentDescription("colors", substring = true)).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Shade").assertExists()
+        shot("u-more-colors-$screen")
+        compose.onNode(hasContentDescription("Close", substring = true) and hasContentDescription("colors", substring = true)).performScrollTo().performClick()
+        tap("Pick a color from the board")
+        shot("u-eyedropper-$screen")
+        tap("Stop picking a color")
+    }
+
+    /** The text's font list opens right under the font row. */
+    private fun flatFont(screen: String) {
+        board(selected = "t")
+        rail("Typography")
+        compose.onNodeWithContentDescription("Font").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Built in, work without a connection").assertExists()
+        shot("u-font-list-$screen")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun flatStickyCover() = flatAll("s1", "cover")
+    @Config(qualifiers = REAL_INNER) @Test fun flatStickyInner() = flatAll("s1", "inner")
+    @Config(qualifiers = REAL_COVER) @Test fun flatShapeCover() = flatAll("p2", "cover")
+    @Config(qualifiers = REAL_INNER) @Test fun flatShapeInner() = flatAll("p2", "inner")
+    @Config(qualifiers = REAL_COVER) @Test fun flatTextCover() = flatAll("t", "cover")
+    @Config(qualifiers = REAL_INNER) @Test fun flatTextInner() = flatAll("t", "inner")
+    @Config(qualifiers = REAL_COVER) @Test fun flatArrowCover() = flatAll("a1", "cover")
+    @Config(qualifiers = REAL_INNER) @Test fun flatArrowInner() = flatAll("a1", "inner")
+    @Config(qualifiers = REAL_COVER) @Test fun flatFrameCover() = flatAll("f2", "cover")
+    @Config(qualifiers = REAL_INNER) @Test fun flatFrameInner() = flatAll("f2", "inner")
+    @Config(qualifiers = REAL_COVER) @Test fun flatPhotoCover() = flatAll("ph", "cover")
+    @Config(qualifiers = REAL_INNER) @Test fun flatPhotoInner() = flatAll("ph", "inner")
+    @Config(qualifiers = REAL_COVER) @Test fun flatMoreCover() = flatMore("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun flatMoreInner() = flatMore("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun flatFontCover() = flatFont("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun flatFontInner() = flatFont("inner")
+
     @Config(qualifiers = REAL_COVER) @Test fun sr1Cover() = railCover()
     @Config(qualifiers = REAL_INNER) @Test fun sr1Inner() = railShape("inner")
     @Config(qualifiers = REAL_COVER) @Test fun sr5Cover() = railSticky("cover")

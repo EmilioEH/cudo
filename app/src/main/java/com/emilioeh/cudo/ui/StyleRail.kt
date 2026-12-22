@@ -227,7 +227,7 @@ fun FocusPanel(
                     .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                SectionBody(editor, section, openScreen, numbers, editing) { editing = it }
+                SectionBody(editor, section, openScreen, numbers, editing, { editing = it }, inline = true)
             }
         }
     }
