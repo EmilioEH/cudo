@@ -98,6 +98,8 @@ fun RailStage(
     // The back arrow's middle on the panel, wherever the motion has slid it.
     val arrowIn = with(d) { Offset((2.dp + 24.dp).toPx(), (4.dp + 24.dp).toPx()) }
     fun arrowNow(): Offset? = panelAt?.let { it + arrowIn + Offset(panelTx(mo["pn"]), 0f) }
+    // Where the arrow rests once the panel is in.
+    fun arrowRest(): Offset? = panelAt?.let { it + arrowIn }
 
     // The rope that becomes the arrow: the arc corner's own keys and timings.
     fun setRope(v: Float) {
@@ -160,12 +162,13 @@ fun RailStage(
                 rowsOut()
                 // The icon leads; on the cover screen the others tuck in where you can see them first.
                 val lead = if (openScreen) 70f else 170f
-                mo.sp("ic", 1f, stiff = 0.9f, zf = 1.6f)
+                // It flies for the arrow's resting spot and lands as the panel arrives under it.
+                mo.sp("ic", 1f, delay = lead * 0.6f, stiff = 0.7f, zf = 1.6f)
                 // The panel grows like the arc's ring, and its rows come in one after another like the ring's icons.
                 mo.sp("pn", 1f, delay = lead, stiff = 0.55f, zf = 1.2f)
                 rowsIn(lead + 100f, 55f)
                 // As the icon lands it redraws itself into the arrow: the corner's own gather and rope.
-                ropeToArrow(230f)
+                ropeToArrow(lead + 260f)
                 if (!openScreen) {
                     for (t in titles) if (t != focusedTitle) mo.sp("tk:$t", 1f, delay = 30f * rank(t, focusedTitle), stiff = 1.1f, zf = 1.6f)
                     // The rail's outline draws in round the tapped icon with the others, never left empty.
@@ -194,7 +197,7 @@ fun RailStage(
                     val from = shown ?: ""
                     val far = titles.maxOfOrNull { rank(it, from) } ?: 0
                     for (t in titles) if (t != from) mo.sp("tk:$t", 0f, delay = fly - 80f + 30f * (far - rank(t, from)), stiff = 1.1f, zf = 1.6f)
-                    mo.tw("rb", 0f, 260f, delay = fly - 100f)
+                    mo.tw("rb", 0f, 260f, delay = fly - 200f)
                 } else {
                     mo.tw("hl", 0f, 200f, delay = fly + 120f)
                 }
@@ -284,7 +287,7 @@ fun RailStage(
                     val k = inOut(cl(mo["rb"]))
                     val half = 26.dp.value * d.density
                     val y = slotY(slots[flyer ?: shown ?: ""], railTop)
-                    floatArrayOf((1f - cl((k - 0.55f) / 0.45f)) * cl(mo["re"]), lerpF(0f, y - half, k), lerpF(h, y + half, k))
+                    floatArrayOf((1f - cl((k - 0.75f) / 0.25f)) * cl(mo["re"]), lerpF(0f, y - half, k), lerpF(h, y + half, k))
                 }
             },
             highlight = {
@@ -380,7 +383,7 @@ fun RailStage(
                 Modifier
                     .align(Alignment.TopStart)
                     .offset {
-                        val p = ghostAt(flyFrom - stageAt, ((if (focusedTitle == null) arrowLeft else null) ?: arrowNow() ?: flyFrom) - stageAt, mo["ic"], 24.dp.toPx(), if (openScreen) railTop.x - stageAt.x - RAIL_GAP.toPx() / 2f else null)
+                        val p = ghostAt(flyFrom - stageAt, ((if (focusedTitle == null) arrowLeft else null) ?: arrowRest() ?: flyFrom) - stageAt, mo["ic"], 24.dp.toPx(), if (openScreen) railTop.x - stageAt.x - RAIL_GAP.toPx() / 2f else null)
                         val half = 24.dp.toPx()
                         IntOffset((p.x - half).roundToInt(), (p.y - half).roundToInt())
                     }
@@ -391,7 +394,7 @@ fun RailStage(
                         val travelling = mo["col"] <= 0.001f && abs(mo["ic"] - (if (focusedTitle == null) 0f else 1f)) > 0.04f
                         if (travelling) {
                             val v = mo.velocityOf("ic")
-                            val dv = ((arrowLeft ?: arrowNow() ?: flyFrom) - flyFrom) * v
+                            val dv = ((arrowLeft ?: arrowRest() ?: flyFrom) - flyFrom) * v
                             val m = hypot(dv.x, dv.y) / density
                             val a = cl(1f + 0.00025f * ArcFeel.SQUASH * m, 1f, 1.08f)
                             val ang = atan2(dv.y, dv.x)
