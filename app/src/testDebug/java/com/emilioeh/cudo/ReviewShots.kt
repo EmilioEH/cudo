@@ -556,6 +556,23 @@ class ReviewShots {
         tap("Back to style rail")
         rail("Fill")
         shot("t5-shape-fill-cover")
+        tap("Back to style rail")
+        // The small panel sliding out over the rail, then back, frame by frame.
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        fun frames(tag: String) {
+            var at = 0L
+            for (ms in listOf(16L, 80L, 140L, 200L, 260L, 340L, 500L)) {
+                compose.mainClock.advanceTimeBy(ms - at)
+                at = ms
+                captureScreenRoboImage("$OUT/t6-$tag-${ms.toString().padStart(3, '0')}-cover.png")
+            }
+        }
+        compose.onNode(hasContentDescription("Position") and androidx.compose.ui.test.hasParent(hasContentDescription("Style rail"))).performClick()
+        frames("out")
+        compose.onNodeWithContentDescription("Back to style rail").performClick()
+        frames("back")
+        compose.mainClock.autoAdvance = true
     }
 
     @Config(qualifiers = REAL_COVER) @Test fun sr1Cover() = railCover()

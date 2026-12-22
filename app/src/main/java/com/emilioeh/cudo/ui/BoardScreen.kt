@@ -1,5 +1,6 @@
 package com.emilioeh.cudo.ui
 
+import androidx.compose.animation.core.CubicBezierEasing
 import kotlin.math.max
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
@@ -937,22 +938,22 @@ fun BoardScreen(
                 if (railShown) {
                     val sections = propSections(editor, panelHooks, compact = !openScreen)
                     val focused = sections.firstOrNull { it.title == railFocus }
-                    // On the cover screen the small panel takes the rail's place, against the edge, and its
-                    // back arrow brings the rail back. On the open screen the rail stays beside the panel.
-                    val swap = !openScreen && focused != null
-                    Row(
-                        Modifier
-                            .align(Alignment.CenterEnd)
-                            .padding(bottom = if (arcLeft) 0.dp else clearArc)
-                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End + WindowInsetsSides.Top + WindowInsetsSides.Bottom))
-                            .padding(end = if (swap) 0.dp else RAIL_GAP, top = topRoom),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(RAIL_GAP),
-                    ) {
-                        if (focused != null) {
-                            FocusPanel(editor, focused, openScreen, onBack = { railFocus = null }, edge = swap)
-                        }
-                        if (!swap) {
+                    // On the open screen the rail stays beside the small panel. On the cover screen the small
+                    // panel slides out from the edge over the rail, and its back arrow slides it away again.
+                    val place = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(bottom = if (arcLeft) 0.dp else clearArc)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End + WindowInsetsSides.Top + WindowInsetsSides.Bottom))
+                        .padding(top = topRoom)
+                    if (openScreen) {
+                        Row(
+                            place.padding(end = RAIL_GAP),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(RAIL_GAP),
+                        ) {
+                            if (focused != null) {
+                                FocusPanel(editor, focused, openScreen, onBack = { railFocus = null })
+                            }
                             StyleRail(
                                 sections = sections,
                                 open = focused?.title,
@@ -962,6 +963,32 @@ fun BoardScreen(
                                     rightOpen = true
                                 },
                             )
+                        }
+                    } else {
+                        // The section stays drawn while the panel slides away.
+                        var shown by remember { mutableStateOf<PropSection?>(null) }
+                        if (focused != null) shown = focused
+                        Box(place, contentAlignment = Alignment.CenterEnd) {
+                            StyleRail(
+                                sections = sections,
+                                open = focused?.title,
+                                onOpen = { railFocus = it },
+                                onFull = {
+                                    railFocus = null
+                                    rightOpen = true
+                                },
+                                modifier = Modifier.padding(end = RAIL_GAP),
+                            )
+                            AnimatedVisibility(
+                                visible = focused != null,
+                                enter = slideInHorizontally(tween(DRAWER_MS, easing = DrawerEase)) { it },
+                                exit = slideOutHorizontally(tween(DRAWER_MS, easing = DrawerEase)) { it },
+                            ) {
+                                val section = focused ?: shown
+                                if (section != null) {
+                                    FocusPanel(editor, section, openScreen, onBack = { railFocus = null }, edge = true)
+                                }
+                            }
                         }
                     }
                 }
@@ -1568,3 +1595,8 @@ private fun ExportDialog(target: String, editor: BoardEditor, onDismiss: () -> U
     )
 }
 
+/** How long the cover screen's small style panel takes to slide over the rail, and back. */
+private const val DRAWER_MS = 340
+
+/** Soft start, soft settle, as the menu's other calm moves. */
+private val DrawerEase = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
