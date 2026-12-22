@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.core.graphics.Insets
@@ -194,7 +195,8 @@ class ReviewShots {
 
     private fun openPanel(id: String) {
         board(selected = id)
-        tap("Style, arrange and align")
+        compose.onNodeWithContentDescription("Style rail").performTouchInput { longClick() }
+        compose.waitForIdle()
     }
 
     private fun kinds(screen: String) {
@@ -501,6 +503,147 @@ class ReviewShots {
         compose.waitForIdle()
         shot("m3b-select-done-$screen")
     }
+
+    // ---- the style rail: an icon per section, one small panel at a time, long press for all
+
+    private fun rail(title: String) {
+        compose.onNode(hasContentDescription(title) and androidx.compose.ui.test.hasParent(hasContentDescription("Style rail"))).performClick()
+        compose.waitForIdle()
+    }
+
+    private fun railShape(screen: String) {
+        board(selected = "p2")
+        shot("s1-shape-rail-$screen")
+        rail("Position")
+        shot("s2-shape-position-$screen")
+        rail("Fill")
+        shot("s3-shape-fill-$screen")
+        rail("Layout")
+        shot("s4-shape-size-$screen")
+    }
+
+    private fun railSticky(screen: String) {
+        board(selected = "s1")
+        shot("s5-sticky-rail-$screen")
+        rail("Typography")
+        shot("s6-sticky-type-$screen")
+    }
+
+    private fun railPhoto(screen: String) {
+        board(selected = "ph")
+        shot("s7-photo-rail-$screen")
+        rail("Photo")
+        shot("s8-photo-tools-$screen")
+    }
+
+    private fun railFull(screen: String) {
+        board(selected = "p2")
+        compose.onNodeWithContentDescription("Style rail").performTouchInput { longClick() }
+        compose.waitForIdle()
+        shot("s9-long-press-full-$screen")
+    }
+
+    /** The cover screen: the small panel takes the rail's place, and its back arrow brings the rail back. */
+    private fun railCover() {
+        board(selected = "p2")
+        shot("t1-shape-rail-cover")
+        rail("Position")
+        shot("t2-shape-position-cover")
+        tap("Back to style rail")
+        shot("t3-back-to-rail-cover")
+        rail("Layout")
+        shot("t4-shape-size-cover")
+        tap("Back to style rail")
+        rail("Fill")
+        shot("t5-shape-fill-cover")
+        tap("Back to style rail")
+        // The small panel sliding out over the rail, then back, frame by frame.
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        fun frames(tag: String) {
+            var at = 0L
+            for (ms in listOf(16L, 80L, 140L, 200L, 260L, 340L, 500L)) {
+                compose.mainClock.advanceTimeBy(ms - at)
+                at = ms
+                captureScreenRoboImage("$OUT/t7-$tag-${ms.toString().padStart(3, '0')}-cover.png")
+            }
+        }
+        compose.onNode(hasContentDescription("Position") and androidx.compose.ui.test.hasParent(hasContentDescription("Style rail"))).performClick()
+        frames("out")
+        compose.onNodeWithContentDescription("Back to style rail").performClick()
+        frames("back")
+        compose.mainClock.autoAdvance = true
+    }
+
+    // ---- two layers only: every small panel from the rail holds its colors, font list and name itself
+
+    private fun railTitles(): List<String> =
+        compose.onAllNodes(androidx.compose.ui.test.hasParent(hasContentDescription("Style rail"))).fetchSemanticsNodes().mapNotNull {
+            it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { null }?.firstOrNull()
+        }
+
+    /** Every small panel the item has, one after another. */
+    private fun flatAll(id: String, screen: String) {
+        board(selected = id)
+        val cover = screen == "cover"
+        for (title in railTitles()) {
+            rail(title)
+            // Nothing floats over the board: no pop-up windows at all.
+            check(compose.onAllNodes(androidx.compose.ui.test.isPopup()).fetchSemanticsNodes().isEmpty()) { "$title opened a pop-up" }
+            shot("u-$id-${title.lowercase()}-$screen")
+            if (cover) tap("Back to style rail") else rail(title)
+        }
+    }
+
+    /** The sticky's fill: any color's picker and the eyedropper open right in the panel. */
+    private fun flatMore(screen: String) {
+        board(selected = "s1")
+        rail("Fill")
+        compose.onNode(hasContentDescription("More", substring = true) and hasContentDescription("colors", substring = true)).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Shade").assertExists()
+        shot("u-more-colors-$screen")
+        compose.onNode(hasContentDescription("Close", substring = true) and hasContentDescription("colors", substring = true)).performScrollTo().performClick()
+        tap("Pick a color from the board")
+        shot("u-eyedropper-$screen")
+        tap("Stop picking a color")
+    }
+
+    /** The text's font list opens right under the font row. */
+    private fun flatFont(screen: String) {
+        board(selected = "t")
+        rail("Typography")
+        compose.onNodeWithContentDescription("Font").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Built in, work without a connection").assertExists()
+        shot("u-font-list-$screen")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun flatStickyCover() = flatAll("s1", "cover")
+    @Config(qualifiers = REAL_INNER) @Test fun flatStickyInner() = flatAll("s1", "inner")
+    @Config(qualifiers = REAL_COVER) @Test fun flatShapeCover() = flatAll("p2", "cover")
+    @Config(qualifiers = REAL_INNER) @Test fun flatShapeInner() = flatAll("p2", "inner")
+    @Config(qualifiers = REAL_COVER) @Test fun flatTextCover() = flatAll("t", "cover")
+    @Config(qualifiers = REAL_INNER) @Test fun flatTextInner() = flatAll("t", "inner")
+    @Config(qualifiers = REAL_COVER) @Test fun flatArrowCover() = flatAll("a1", "cover")
+    @Config(qualifiers = REAL_INNER) @Test fun flatArrowInner() = flatAll("a1", "inner")
+    @Config(qualifiers = REAL_COVER) @Test fun flatFrameCover() = flatAll("f2", "cover")
+    @Config(qualifiers = REAL_INNER) @Test fun flatFrameInner() = flatAll("f2", "inner")
+    @Config(qualifiers = REAL_COVER) @Test fun flatPhotoCover() = flatAll("ph", "cover")
+    @Config(qualifiers = REAL_INNER) @Test fun flatPhotoInner() = flatAll("ph", "inner")
+    @Config(qualifiers = REAL_COVER) @Test fun flatMoreCover() = flatMore("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun flatMoreInner() = flatMore("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun flatFontCover() = flatFont("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun flatFontInner() = flatFont("inner")
+
+    @Config(qualifiers = REAL_COVER) @Test fun sr1Cover() = railCover()
+    @Config(qualifiers = REAL_INNER) @Test fun sr1Inner() = railShape("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun sr5Cover() = railSticky("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun sr5Inner() = railSticky("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun sr7Cover() = railPhoto("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun sr7Inner() = railPhoto("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun sr9Cover() = railFull("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun sr9Inner() = railFull("inner")
 
     // ---- the palette arc: stacked-disc corner, purple-edged ring, thin band for the ring before
 

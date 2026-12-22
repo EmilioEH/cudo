@@ -1,5 +1,8 @@
 package com.emilioeh.cudo.ui
 
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.CubicBezierEasing
 import kotlin.math.max
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
@@ -199,6 +202,8 @@ fun BoardScreen(
     val saveItems by rememberUpdatedState(onSaveItems)
     // The right-hand panel for what's picked, the page it's on, and what it widens for.
     var rightOpen by remember(board.id) { mutableStateOf(false) }
+    // The one section opened from the style rail, by its title.
+    var railFocus by remember(board.id) { mutableStateOf<String?>(null) }
     var wide by remember(board.id) { mutableStateOf<WidePanel?>(null) }
     // What's asking how to export, and which names are being changed.
     var exportAsk by remember(board.id) { mutableStateOf<String?>(null) }
@@ -563,6 +568,7 @@ fun BoardScreen(
         } else {
             if (arc.open && arc.ring == Ring.Item) arc.close()
             if (wide != WidePanel.Icons && !editor.drawing) rightOpen = false
+            railFocus = null
         }
     }
     // The pencil's color, thickness and eraser show in the right panel while it's out.
@@ -575,6 +581,7 @@ fun BoardScreen(
         }
     }
     BackHandler(enabled = layersOpen) { layersOpen = false }
+    BackHandler(enabled = railFocus != null && !rightOpen) { railFocus = null }
     BackHandler(enabled = rightOpen) { if (wide != null) closeWide() else rightOpen = false }
     BackHandler(enabled = arc.open) { arc.back() }
     // The add ring that a long press on empty board opens under the finger.
@@ -676,12 +683,17 @@ fun BoardScreen(
             }
         }
         // The side panels push the board over, so what's picked stays in view beside them.
+        // The style rail stands in for the panel's handle while what's picked has a style.
+        val railShown = (hasPick || editor.drawing) && !rightOpen && !typing && !cropping
         val rightWidth = when {
-            !rightOpen || typing || cropping -> 0.dp
-            wide != null -> if (openScreen) 400.dp else minOf(300.dp, maxWidth * 0.64f)
-            else -> panelWidth(openScreen)
+            typing || cropping -> 0.dp
+            rightOpen -> if (wide != null) (if (openScreen) 400.dp else minOf(300.dp, maxWidth * 0.64f)) else panelWidth(openScreen)
+            railShown -> railRoom(openScreen, railFocus != null)
+            else -> 0.dp
         }
-        val narrowRight = if (rightWidth > 0.dp) panelWidth(openScreen) else 0.dp
+        val sideOpen = rightWidth > 0.dp && (rightOpen || railFocus != null)
+        // The full panel slides the board over by its width; the rail only moves it when it would cover what's picked.
+        val narrowRight = if (rightOpen && rightWidth > 0.dp) panelWidth(openScreen) else 0.dp
         val leftWidth = if (layersOpen && !typing && !cropping) (if (openScreen) 320.dp else minOf(300.dp, maxWidth * 0.8f)) else 0.dp
         val pushPx = with(density) { (leftWidth - narrowRight).toPx() }
         var pushed by remember { mutableStateOf(0f) }
@@ -722,7 +734,7 @@ fun BoardScreen(
             val b = cam.toScreenY(bounds[3], h, density.density)
             val bottomLimit = h - imeBottom - margin
             val dy = when {
-                rightWidth > 0.dp && t < topClear -> topClear - t
+                sideOpen && t < topClear -> topClear - t
                 // Above the keyboard, but never up under the top buttons.
                 keyboardUp && b > bottomLimit -> max(bottomLimit - b, topClear - t)
                 else -> 0f
@@ -746,6 +758,7 @@ fun BoardScreen(
                     editor.quickAdd != null -> { closeQuick(forget = true); true }
                     layersOpen -> { layersOpen = false; true }
                     rightOpen -> { closeWide(); rightOpen = false; true }
+                    railFocus != null -> { railFocus = null; true }
                     arc.open && (arc.ring != Ring.Item || arc.depth > 1) -> { arc.close(); true }
                     else -> false
                 }
@@ -923,8 +936,73 @@ fun BoardScreen(
                         onClick = { layersOpen = !layersOpen },
                     )
                 }
+                // The style rail: an icon for each section; a tap opens that one section beside it.
+                if (railShown) {
+                    val sections = propSections(editor, panelHooks, compact = !openScreen)
+                    val focused = sections.firstOrNull { it.title == railFocus }
+                    // On the open screen the rail stays beside the small panel. On the cover screen the small
+                    // panel slides out from the edge over the rail, and its back arrow slides it away again.
+                    val place = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(bottom = if (arcLeft) 0.dp else clearArc)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End + WindowInsetsSides.Top + WindowInsetsSides.Bottom))
+                        .padding(top = topRoom)
+                    if (openScreen) {
+                        Row(
+                            place.padding(end = RAIL_GAP),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(RAIL_GAP),
+                        ) {
+                            if (focused != null) {
+                                FocusPanel(editor, focused, openScreen, onBack = { railFocus = null })
+                            }
+                            StyleRail(
+                                sections = sections,
+                                open = focused?.title,
+                                onOpen = { railFocus = it },
+                                onFull = {
+                                    railFocus = null
+                                    rightOpen = true
+                                },
+                            )
+                        }
+                    } else {
+                        // The section stays drawn while the panel slides away.
+                        var shown by remember { mutableStateOf<PropSection?>(null) }
+                        if (focused != null) shown = focused
+                        Box(place, contentAlignment = Alignment.CenterEnd) {
+                            // The rail fades away as the small panel slides out, and back as it slides in.
+                            AnimatedVisibility(
+                                visible = focused == null,
+                                enter = fadeIn(tween(DRAWER_MS, easing = DrawerEase)),
+                                exit = fadeOut(tween(DRAWER_MS, easing = DrawerEase)),
+                            ) {
+                                StyleRail(
+                                    sections = sections,
+                                    open = focused?.title,
+                                    onOpen = { railFocus = it },
+                                    onFull = {
+                                        railFocus = null
+                                        rightOpen = true
+                                    },
+                                    modifier = Modifier.padding(end = RAIL_GAP),
+                                )
+                            }
+                            AnimatedVisibility(
+                                visible = focused != null,
+                                enter = slideInHorizontally(tween(DRAWER_MS, easing = DrawerEase)) { it },
+                                exit = slideOutHorizontally(tween(DRAWER_MS, easing = DrawerEase)) { it },
+                            ) {
+                                val section = focused ?: shown
+                                if (section != null) {
+                                    FocusPanel(editor, section, openScreen, onBack = { railFocus = null }, edge = true)
+                                }
+                            }
+                        }
+                    }
+                }
                 // Style, Arrange and Align, from a handle on the right edge.
-                if (hasPick || rightOpen || editor.drawing) {
+                if (rightOpen) {
                     Row(
                         Modifier.align(Alignment.TopEnd).fillMaxHeight().padding(bottom = if (arcLeft) 0.dp else clearArc),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1526,3 +1604,8 @@ private fun ExportDialog(target: String, editor: BoardEditor, onDismiss: () -> U
     )
 }
 
+/** How long the cover screen's small style panel takes to slide over the rail, and back. */
+private const val DRAWER_MS = 340
+
+/** Soft start, soft settle, as the menu's other calm moves. */
+private val DrawerEase = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
