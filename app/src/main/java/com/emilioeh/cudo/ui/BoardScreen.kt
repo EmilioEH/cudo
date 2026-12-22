@@ -947,59 +947,18 @@ fun BoardScreen(
                         .padding(bottom = if (arcLeft) 0.dp else clearArc)
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End + WindowInsetsSides.Top + WindowInsetsSides.Bottom))
                         .padding(top = topRoom)
-                    if (openScreen) {
-                        Row(
-                            place.padding(end = RAIL_GAP),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(RAIL_GAP),
-                        ) {
-                            if (focused != null) {
-                                FocusPanel(editor, focused, openScreen, onBack = { railFocus = null })
-                            }
-                            StyleRail(
-                                sections = sections,
-                                open = focused?.title,
-                                onOpen = { railFocus = it },
-                                onFull = {
-                                    railFocus = null
-                                    rightOpen = true
-                                },
-                            )
-                        }
-                    } else {
-                        // The section stays drawn while the panel slides away.
-                        var shown by remember { mutableStateOf<PropSection?>(null) }
-                        if (focused != null) shown = focused
-                        Box(place, contentAlignment = Alignment.CenterEnd) {
-                            // The rail fades away as the small panel slides out, and back as it slides in.
-                            AnimatedVisibility(
-                                visible = focused == null,
-                                enter = fadeIn(tween(DRAWER_MS, easing = DrawerEase)),
-                                exit = fadeOut(tween(DRAWER_MS, easing = DrawerEase)),
-                            ) {
-                                StyleRail(
-                                    sections = sections,
-                                    open = focused?.title,
-                                    onOpen = { railFocus = it },
-                                    onFull = {
-                                        railFocus = null
-                                        rightOpen = true
-                                    },
-                                    modifier = Modifier.padding(end = RAIL_GAP),
-                                )
-                            }
-                            AnimatedVisibility(
-                                visible = focused != null,
-                                enter = slideInHorizontally(tween(DRAWER_MS, easing = DrawerEase)) { it },
-                                exit = slideOutHorizontally(tween(DRAWER_MS, easing = DrawerEase)) { it },
-                            ) {
-                                val section = focused ?: shown
-                                if (section != null) {
-                                    FocusPanel(editor, section, openScreen, onBack = { railFocus = null }, edge = true)
-                                }
-                            }
-                        }
-                    }
+                    RailStage(
+                        editor = editor,
+                        sections = sections,
+                        focusedTitle = focused?.title,
+                        openScreen = openScreen,
+                        onOpen = { railFocus = it },
+                        onFull = {
+                            railFocus = null
+                            rightOpen = true
+                        },
+                        modifier = if (openScreen) place.padding(end = RAIL_GAP) else place,
+                    )
                 }
                 // Style, Arrange and Align, from a handle on the right edge.
                 if (rightOpen) {
@@ -1603,9 +1562,3 @@ private fun ExportDialog(target: String, editor: BoardEditor, onDismiss: () -> U
         dismissButton = { TextButton(onClick = { go(share = true) }) { Text("Share") } },
     )
 }
-
-/** How long the cover screen's small style panel takes to slide over the rail, and back. */
-private const val DRAWER_MS = 340
-
-/** Soft start, soft settle, as the menu's other calm moves. */
-private val DrawerEase = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)

@@ -31,6 +31,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -77,19 +84,47 @@ fun StyleRail(
     onOpen: (String?) -> Unit,
     onFull: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The motion's hold on the rail: where its icons are, how they move and fade, the sliding highlight. */
+    look: RailLook? = null,
+    /** Off while the rail hides behind a panel: touches go past it. */
+    enabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     val colors = LocalCanvasColors.current
     val shape = RoundedCornerShape(28.dp)
+    val highlight = scheme.secondaryContainer
     Column(
         modifier
             .width(RAIL_WIDTH)
-            .clip(shape)
-            .background(colors.chrome)
-            .border(1.dp, colors.chromeBorder, shape)
+            .then(
+                if (look != null) {
+                    Modifier
+                        .onGloballyPositioned { look.railAt(it.positionInRoot()) }
+                        .drawBehind {
+                            // The capsule fades as its icons tuck away (cover screen).
+                            val a = look.capsule()
+                            if (a > 0f) {
+                                drawRoundRect(colors.chrome.copy(alpha = colors.chrome.alpha * a), cornerRadius = CornerRadius(28.dp.toPx()))
+                                drawRoundRect(colors.chromeBorder.copy(alpha = colors.chromeBorder.alpha * a), cornerRadius = CornerRadius(28.dp.toPx()), style = Stroke(1.dp.toPx()))
+                            }
+                            // One highlight that slides from icon to icon and stretches as it goes.
+                            look.highlight()?.let { (y, h, a2) ->
+                                val w = 48.dp.toPx() * (48.dp.toPx() / h).let { r -> kotlin.math.sqrt(r) }
+                                drawRoundRect(
+                                    highlight.copy(alpha = a2),
+                                    topLeft = Offset((size.width - w) / 2f, y - h / 2f),
+                                    size = Size(w, h),
+                                    cornerRadius = CornerRadius(16.dp.toPx()),
+                                )
+                            }
+                        }
+                } else {
+                    Modifier.clip(shape).background(colors.chrome).border(1.dp, colors.chromeBorder, shape)
+                },
+            )
             .semantics { contentDescription = "Style rail" }
             // The gaps between icons belong to the rail too: a tap there does nothing, a long press opens the full panel.
-            .pointerInput(onFull) { detectTapGestures(onLongPress = { onFull() }) }
+            .then(if (enabled) Modifier.pointerInput(onFull) { detectTapGestures(onLongPress = { onFull() }) } else Modifier)
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -98,10 +133,25 @@ fun StyleRail(
             val on = s.title == open
             Box(
                 Modifier
+                    .then(
+                        if (look != null) {
+                            Modifier
+                                .onGloballyPositioned { look.slotAt(s.title, it.positionInRoot() + Offset(it.size.width / 2f, it.size.height / 2f)) }
+                                .graphicsLayer {
+                                    val o = look.shift(s.title)
+                                    translationX = o.x
+                                    translationY = o.y
+                                    alpha = look.alpha(s.title)
+                                }
+                        } else {
+                            Modifier
+                        },
+                    )
                     .size(48.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(if (on) scheme.secondaryContainer else Color.Transparent)
+                    .background(if (on && look == null) scheme.secondaryContainer else Color.Transparent)
                     .combinedClickable(
+                        enabled = enabled,
                         role = Role.Button,
                         onClick = { onOpen(if (on) null else s.title) },
                         onLongClick = onFull,
@@ -121,7 +171,7 @@ fun StyleRail(
 
 /** A section's icon on the rail, showing its value where it can. */
 @Composable
-private fun RailIcon(s: PropSection, tint: Color) {
+internal fun RailIcon(s: PropSection, tint: Color) {
     val swatch = s.swatch
     when (s.title) {
         "Position" -> Text("XY", color = tint, fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
@@ -186,19 +236,48 @@ fun FocusPanel(
     modifier: Modifier = Modifier,
     /** Set against the screen's edge, in the rail's place: rounded on the board's side only. */
     edge: Boolean = false,
+    /** The rail's motion, when it moves the panel. */
+    motion: PanelLook? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val numbers = section.rows.filterIsInstance<NumberRow>().map { it.number.name }
     var editing by remember(section.title) { mutableStateOf<String?>(null) }
-    Surface(
-        color = scheme.surfaceContainerLow,
-        shape = if (edge) RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp) else RoundedCornerShape(24.dp),
-        shadowElevation = 6.dp,
-        modifier = modifier.width(panelWidth(openScreen)),
+    val shape = if (edge) RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp) else RoundedCornerShape(24.dp)
+    Box(
+        modifier
+            .width(panelWidth(openScreen))
+            .semantics(mergeDescendants = false) { isTraversalGroup = true }
+            // Like a surface: touches on the panel stay on the panel.
+            .pointerInput(Unit) {},
     ) {
-        Column(Modifier.heightIn(max = 640.dp)) {
+        // The panel's shape: only it squashes and stretches, never the rows on it.
+        Box(
+            Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                    val sx = motion?.scaleX?.invoke() ?: 1f
+                    scaleX = sx
+                    scaleY = motion?.scaleY?.invoke() ?: 1f
+                    transformOrigin = TransformOrigin(1f, 0.5f)
+                    shadowElevation = 6.dp.toPx()
+                    this.shape = shape
+                    clip = true
+                }
+                .background(scheme.surfaceContainerLow),
+        )
+        CompositionLocalProvider(LocalContentColor provides scheme.onSurface) {
+        Column(Modifier.heightIn(max = 640.dp).clip(shape)) {
             Row(Modifier.fillMaxWidth().padding(start = 2.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = if (motion != null) {
+                        Modifier
+                            .onGloballyPositioned { motion.backAt(it.positionInRoot() + Offset(it.size.width / 2f, it.size.height / 2f)) }
+                            .graphicsLayer { alpha = motion.backAlpha() }
+                    } else {
+                        Modifier
+                    },
+                ) {
                     Icon(ToolIcons.BackArrow, contentDescription = if (edge) "Back to style rail" else "Close ${section.title}")
                 }
                 headerIcon(section.title)?.let {
@@ -230,5 +309,25 @@ fun FocusPanel(
                 SectionBody(editor, section, openScreen, numbers, editing, { editing = it }, inline = true)
             }
         }
+        }
     }
 }
+
+/** How the rail's motion moves the rail: lambdas read only while drawing, so frames never rebuild it. */
+class RailLook(
+    val railAt: (Offset) -> Unit,
+    val slotAt: (String, Offset) -> Unit,
+    val shift: (String) -> Offset,
+    val alpha: (String) -> Float,
+    val capsule: () -> Float,
+    /** The highlight's middle (from the rail's top), its height, and its strength; null for none. */
+    val highlight: () -> Triple<Float, Float, Float>?,
+)
+
+/** How the rail's motion moves a small panel's shape and its back arrow. */
+class PanelLook(
+    val scaleX: () -> Float,
+    val scaleY: () -> Float,
+    val backAt: (Offset) -> Unit,
+    val backAlpha: () -> Float,
+)

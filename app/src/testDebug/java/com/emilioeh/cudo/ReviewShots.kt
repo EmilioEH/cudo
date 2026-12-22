@@ -636,6 +636,39 @@ class ReviewShots {
     @Config(qualifiers = REAL_COVER) @Test fun flatFontCover() = flatFont("cover")
     @Config(qualifiers = REAL_INNER) @Test fun flatFontInner() = flatFont("inner")
 
+    // ---- the rail moving with the arc's feel: open, back, and (open screen) switch, frame by frame
+
+    private fun railMotion(screen: String) {
+        board(selected = "s1")
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        fun frames(tag: String) {
+            var at = 0L
+            for (ms in listOf(16L, 60L, 110L, 160L, 220L, 280L, 340L, 420L, 500L, 600L, 720L, 900L, 1200L, 1800L)) {
+                compose.mainClock.advanceTimeBy(ms - at)
+                at = ms
+                captureScreenRoboImage("$OUT/w-$tag-${ms.toString().padStart(4, '0')}-$screen.png")
+            }
+            compose.mainClock.advanceTimeBy(1500)
+        }
+        fun railTap(title: String) =
+            compose.onNode(hasContentDescription(title) and androidx.compose.ui.test.hasParent(hasContentDescription("Style rail"))).performClick()
+        railTap("Fill")
+        frames("open")
+        if (screen == "inner") {
+            railTap("Typography")
+            frames("switch")
+            compose.onNodeWithContentDescription("Close Typography").performClick()
+        } else {
+            compose.onNodeWithContentDescription("Back to style rail").performClick()
+        }
+        frames("back")
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun motionCover() = railMotion("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun motionInner() = railMotion("inner")
+
     @Config(qualifiers = REAL_COVER) @Test fun sr1Cover() = railCover()
     @Config(qualifiers = REAL_INNER) @Test fun sr1Inner() = railShape("inner")
     @Config(qualifiers = REAL_COVER) @Test fun sr5Cover() = railSticky("cover")
