@@ -546,7 +546,7 @@ class ReviewShots {
             for (ms in steps) {
                 compose.mainClock.advanceTimeBy(ms - at)
                 at = ms
-                captureScreenRoboImage("$OUT/m3-$tag-${ms.toString().padStart(4, '0')}-$screen.png")
+                captureScreenRoboImage("$OUT/m4-$tag-${ms.toString().padStart(4, '0')}-$screen.png")
             }
         }
         compose.onNodeWithContentDescription("Open menu").performClick()
