@@ -447,7 +447,9 @@ fun ArcMenu(
                         val nd = list.size - 1
                         for (i in 1..nd) {
                             if (list[i].swatch != null && list[i - 1].swatch != null) continue
-                            val p = cl(e * 1.3f - 0.2f * (i - 1) * 3f / nd) * lines
+                            // Staggered as the edge draws on, and every line reaches full length once the edge is done.
+                            val off = 0.2f * (i - 1) * 3f / nd
+                            val p = cl(e * (1f + 0.2f * 3f) - off) * lines
                             if (p <= 0f) continue
                             val a = screenAngle(starts[i]) * (PI / 180f).toFloat()
                             val r0 = ri + 9.dp.toPx()
