@@ -197,7 +197,7 @@ fun RailStage(
                     val from = shown ?: ""
                     val far = titles.maxOfOrNull { rank(it, from) } ?: 0
                     for (t in titles) if (t != from) mo.sp("tk:$t", 0f, delay = fly - 80f + 30f * (far - rank(t, from)), stiff = 1.1f, zf = 1.6f)
-                    mo.tw("rb", 0f, 260f, delay = fly - 200f)
+                    mo.tw("rb", 0f, 260f, delay = fly - 140f)
                 } else {
                     mo.tw("hl", 0f, 200f, delay = fly + 120f)
                 }
