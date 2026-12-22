@@ -28,6 +28,7 @@ import com.emilioeh.cudo.edit.BoardEditor
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -110,7 +111,7 @@ fun RailStage(
                 flyFrom = slots[shown] ?: flyFrom
                 mo.mtw("mk", 0f, 220f)
                 mo.sp("ic", 0f, delay = 180f, stiff = 0.9f, zf = 1.6f)
-                mo.sp("pn", 0f, delay = 210f, zf = 1.6f)
+                mo.tw("pn", 0f, 280f, delay = 210f, ease = easeIn)
                 if (!openScreen) {
                     val from = shown ?: ""
                     val far = titles.maxOfOrNull { rank(it, from) } ?: 0
@@ -333,5 +334,6 @@ private fun ghostAt(from: Offset, to: Offset, t: Float): Offset {
     val a = from + (c - from) * k
     val b = c + (to - c) * k
     val p = a + (b - a) * k
-    return p + (to - from) * (t - k)
+    // Past the arrow it carries on with the spring; short of the slot it stops there.
+    return p + (to - from) * (max(t, 1f) - 1f)
 }
