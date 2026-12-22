@@ -543,14 +543,14 @@ class ReviewShots {
         shot("s9-long-press-full-$screen")
     }
 
-    @Config(qualifiers = REAL_COVER) @Test fun s1Cover() = railShape("cover")
-    @Config(qualifiers = REAL_INNER) @Test fun s1Inner() = railShape("inner")
-    @Config(qualifiers = REAL_COVER) @Test fun s5Cover() = railSticky("cover")
-    @Config(qualifiers = REAL_INNER) @Test fun s5Inner() = railSticky("inner")
-    @Config(qualifiers = REAL_COVER) @Test fun s7Cover() = railPhoto("cover")
-    @Config(qualifiers = REAL_INNER) @Test fun s7Inner() = railPhoto("inner")
-    @Config(qualifiers = REAL_COVER) @Test fun s9Cover() = railFull("cover")
-    @Config(qualifiers = REAL_INNER) @Test fun s9Inner() = railFull("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun sr1Cover() = railShape("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun sr1Inner() = railShape("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun sr5Cover() = railSticky("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun sr5Inner() = railSticky("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun sr7Cover() = railPhoto("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun sr7Inner() = railPhoto("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun sr9Cover() = railFull("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun sr9Inner() = railFull("inner")
 
     // ---- the palette arc: stacked-disc corner, purple-edged ring, thin band for the ring before
 
