@@ -4,6 +4,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,6 +85,8 @@ fun StyleRail(
             .background(colors.chrome)
             .border(1.dp, colors.chromeBorder, shape)
             .semantics { contentDescription = "Style rail" }
+            // The gaps between icons belong to the rail too: a tap there does nothing, a long press opens the full panel.
+            .pointerInput(onFull) { detectTapGestures(onLongPress = { onFull() }) }
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
