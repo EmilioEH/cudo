@@ -937,27 +937,32 @@ fun BoardScreen(
                 if (railShown) {
                     val sections = propSections(editor, panelHooks, compact = !openScreen)
                     val focused = sections.firstOrNull { it.title == railFocus }
+                    // On the cover screen the small panel takes the rail's place, against the edge, and its
+                    // back arrow brings the rail back. On the open screen the rail stays beside the panel.
+                    val swap = !openScreen && focused != null
                     Row(
                         Modifier
                             .align(Alignment.CenterEnd)
                             .padding(bottom = if (arcLeft) 0.dp else clearArc)
                             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End + WindowInsetsSides.Top + WindowInsetsSides.Bottom))
-                            .padding(end = RAIL_GAP, top = topRoom),
+                            .padding(end = if (swap) 0.dp else RAIL_GAP, top = topRoom),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(RAIL_GAP),
                     ) {
                         if (focused != null) {
-                            FocusPanel(editor, focused, openScreen, onBack = { railFocus = null })
+                            FocusPanel(editor, focused, openScreen, onBack = { railFocus = null }, edge = swap)
                         }
-                        StyleRail(
-                            sections = sections,
-                            open = focused?.title,
-                            onOpen = { railFocus = it },
-                            onFull = {
-                                railFocus = null
-                                rightOpen = true
-                            },
-                        )
+                        if (!swap) {
+                            StyleRail(
+                                sections = sections,
+                                open = focused?.title,
+                                onOpen = { railFocus = it },
+                                onFull = {
+                                    railFocus = null
+                                    rightOpen = true
+                                },
+                            )
+                        }
                     }
                 }
                 // Style, Arrange and Align, from a handle on the right edge.

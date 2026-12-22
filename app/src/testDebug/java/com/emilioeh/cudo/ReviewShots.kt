@@ -543,7 +543,22 @@ class ReviewShots {
         shot("s9-long-press-full-$screen")
     }
 
-    @Config(qualifiers = REAL_COVER) @Test fun sr1Cover() = railShape("cover")
+    /** The cover screen: the small panel takes the rail's place, and its back arrow brings the rail back. */
+    private fun railCover() {
+        board(selected = "p2")
+        shot("t1-shape-rail-cover")
+        rail("Position")
+        shot("t2-shape-position-cover")
+        tap("Back to style rail")
+        shot("t3-back-to-rail-cover")
+        rail("Layout")
+        shot("t4-shape-size-cover")
+        tap("Back to style rail")
+        rail("Fill")
+        shot("t5-shape-fill-cover")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun sr1Cover() = railCover()
     @Config(qualifiers = REAL_INNER) @Test fun sr1Inner() = railShape("inner")
     @Config(qualifiers = REAL_COVER) @Test fun sr5Cover() = railSticky("cover")
     @Config(qualifiers = REAL_INNER) @Test fun sr5Inner() = railSticky("inner")

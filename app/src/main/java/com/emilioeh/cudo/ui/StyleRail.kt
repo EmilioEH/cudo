@@ -57,8 +57,11 @@ val RAIL_WIDTH = 56.dp
 val RAIL_GAP = 8.dp
 
 /** How much of the board's right side the rail and a focused panel take. */
-fun railRoom(openScreen: Boolean, focused: Boolean): Dp =
-    RAIL_WIDTH + RAIL_GAP + if (focused) panelWidth(openScreen) + RAIL_GAP else 0.dp
+fun railRoom(openScreen: Boolean, focused: Boolean): Dp = when {
+    // On the cover screen the small panel replaces the rail, against the edge.
+    !openScreen && focused -> panelWidth(openScreen)
+    else -> RAIL_WIDTH + RAIL_GAP + if (focused) panelWidth(openScreen) + RAIL_GAP else 0.dp
+}
 
 /**
  * The style rail: one icon for each section the picked item has, in the full panel's Figma order.
@@ -181,20 +184,22 @@ fun FocusPanel(
     openScreen: Boolean,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Set against the screen's edge, in the rail's place: rounded on the board's side only. */
+    edge: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val numbers = section.rows.filterIsInstance<NumberRow>().map { it.number.name }
     var editing by remember(section.title) { mutableStateOf<String?>(null) }
     Surface(
         color = scheme.surfaceContainerLow,
-        shape = RoundedCornerShape(24.dp),
+        shape = if (edge) RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp) else RoundedCornerShape(24.dp),
         shadowElevation = 6.dp,
         modifier = modifier.width(panelWidth(openScreen)),
     ) {
         Column(Modifier.heightIn(max = 640.dp)) {
             Row(Modifier.fillMaxWidth().padding(start = 2.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
-                    Icon(ToolIcons.BackArrow, contentDescription = "Close ${section.title}")
+                    Icon(ToolIcons.BackArrow, contentDescription = if (edge) "Back to style rail" else "Close ${section.title}")
                 }
                 headerIcon(section.title)?.let {
                     Icon(it, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.padding(end = 6.dp).size(18.dp))
