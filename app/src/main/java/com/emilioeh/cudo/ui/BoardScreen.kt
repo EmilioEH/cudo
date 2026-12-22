@@ -1,5 +1,7 @@
 package com.emilioeh.cudo.ui
 
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.CubicBezierEasing
 import kotlin.math.max
 import androidx.compose.animation.expandHorizontally
@@ -969,16 +971,23 @@ fun BoardScreen(
                         var shown by remember { mutableStateOf<PropSection?>(null) }
                         if (focused != null) shown = focused
                         Box(place, contentAlignment = Alignment.CenterEnd) {
-                            StyleRail(
-                                sections = sections,
-                                open = focused?.title,
-                                onOpen = { railFocus = it },
-                                onFull = {
-                                    railFocus = null
-                                    rightOpen = true
-                                },
-                                modifier = Modifier.padding(end = RAIL_GAP),
-                            )
+                            // The rail fades away as the small panel slides out, and back as it slides in.
+                            AnimatedVisibility(
+                                visible = focused == null,
+                                enter = fadeIn(tween(DRAWER_MS, easing = DrawerEase)),
+                                exit = fadeOut(tween(DRAWER_MS, easing = DrawerEase)),
+                            ) {
+                                StyleRail(
+                                    sections = sections,
+                                    open = focused?.title,
+                                    onOpen = { railFocus = it },
+                                    onFull = {
+                                        railFocus = null
+                                        rightOpen = true
+                                    },
+                                    modifier = Modifier.padding(end = RAIL_GAP),
+                                )
+                            }
                             AnimatedVisibility(
                                 visible = focused != null,
                                 enter = slideInHorizontally(tween(DRAWER_MS, easing = DrawerEase)) { it },
