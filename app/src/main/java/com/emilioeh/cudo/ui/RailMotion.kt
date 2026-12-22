@@ -93,7 +93,7 @@ fun RailStage(
                 mo.set("ic", 0f)
                 mo.set("mk", 0f)
                 mo.set("pn", 0f)
-                mo.sp("ic", 1f, stiff = 0.9f)
+                mo.sp("ic", 1f, stiff = 0.9f, zf = 1.6f)
                 mo.sp("pn", 1f, delay = 70f, zf = 1.4f)
                 mo.mtw("mk", 1f, 300f, delay = 300f)
                 if (!openScreen) {
@@ -109,7 +109,7 @@ fun RailStage(
                 flyer = shown
                 flyFrom = slots[shown] ?: flyFrom
                 mo.mtw("mk", 0f, 220f)
-                mo.sp("ic", 0f, delay = 180f, stiff = 0.9f)
+                mo.sp("ic", 0f, delay = 180f, stiff = 0.9f, zf = 1.6f)
                 mo.sp("pn", 0f, delay = 210f, zf = 1.6f)
                 if (!openScreen) {
                     val from = shown ?: ""
