@@ -125,8 +125,8 @@ fun RailStage(
                 flyFrom = slots[shown] ?: flyFrom
                 arrowLeft = arrowNow()
                 mo.mtw("mk", 0f, 220f)
-                mo.tw("pn", 0f, 300f, delay = 200f, ease = easeIn)
-                mo.sp("ic", 0f, delay = 280f, stiff = 0.9f, zf = 1.6f)
+                mo.tw("pn", 0f, 240f, delay = 180f)
+                mo.sp("ic", 0f, delay = 320f, stiff = 0.9f, zf = 1.6f)
                 if (!openScreen) {
                     val from = shown ?: ""
                     val far = titles.maxOfOrNull { rank(it, from) } ?: 0
