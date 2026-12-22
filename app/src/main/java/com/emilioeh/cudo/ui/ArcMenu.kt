@@ -183,6 +183,8 @@ fun ArcMenu(
     val shownLevel = if (open) level else keep[2] as Int
     var leaving by remember { mutableStateOf<List<ArcItem>>(emptyList()) }
     var backing by remember { mutableStateOf(false) }
+    // The band of the ring two back, fading out going deeper than ring 2 and in coming back.
+    var fading by remember { mutableStateOf<List<ArcItem>>(emptyList()) }
 
     // The motion, as in the motion lab: open, close, a ring deeper, and back.
     val prev = remember { intArrayOf(if (open) 1 else 0, level) }
@@ -190,7 +192,7 @@ fun ArcMenu(
     remember {
         mo.set("tp", Rope.circle)
         if (open) {
-            for (key in listOf("cd", "sp", "r1", "e1")) mo.set(key, 1f)
+            for (key in listOf("cd", "sp", "hol", "r1", "e1")) mo.set(key, 1f)
             for (k in 0 until 16) mo.set("a$k", 1f)
             if (level >= 2) {
                 for (key in listOf("band", "r2", "e2", "col", "bb")) mo.set(key, 1f)
@@ -222,13 +224,13 @@ fun ArcMenu(
             mo.msp("tp", Rope.circle, 110f, 0.75f, 1f, 1f)
             mo.msp("col", 0f, 560f, 1f, 1.5f)
         }
-        fun ringBIn(count: Int) {
+        fun ringBIn(count: Int, lead: Float = 130f) {
             mo.set("r2", 0f)
             mo.set("e2", 0f)
             for (k in 0 until 16) mo.set("b$k", 0f)
-            mo.sp("r2", 1f, 130f, 0.9f)
-            mo.tw("e2", 1f, 300f, 170f)
-            for (k in 0 until count) mo.sp("b$k", 1f, 240f + k * 55f, 1.1f)
+            mo.sp("r2", 1f, lead, 0.9f)
+            mo.tw("e2", 1f, 300f, lead + 40f)
+            for (k in 0 until count) mo.sp("b$k", 1f, lead + 110f + k * 55f, 1.1f)
         }
         fun ringBOut(count: Int) {
             for (k in 0 until count) mo.tw("b$k", 0f, 140f, (count - 1 - k) * 28f, easeIn)
@@ -238,7 +240,8 @@ fun ArcMenu(
         when {
             open && !wasOpen -> {
                 backing = false
-                for (key in listOf("band", "r2", "e2", "col", "bb", "tl")) mo.set(key, 0f)
+                fading = emptyList()
+                for (key in listOf("band", "r2", "e2", "col", "bb", "tl", "zf")) mo.set(key, 0f)
                 mo.set("tp", Rope.circle)
                 for (k in 0 until 16) {
                     mo.set("a$k", 0f)
@@ -246,6 +249,9 @@ fun ArcMenu(
                 }
                 mo.tw("cd", 1f, 200f)
                 mo.msp("sp", 1f, 0f)
+                // The discs stay solid while they slide, then turn hollow quickly once they're there.
+                mo.set("hol", 0f)
+                mo.tw("hol", 1f, 110f, 150f)
                 mo.sp("r1", 1f, 50f, 0.9f)
                 mo.tw("e1", 1f, 300f, 90f)
                 for (k in 0 until n) mo.sp("a$k", 1f, 150f + k * 55f, 1.1f)
@@ -257,19 +263,28 @@ fun ArcMenu(
             }
             !open && wasOpen -> {
                 backing = false
-                val a = if (wasLevel >= 2) backItems.size else n
-                val extra = if (wasLevel >= 2) 100f else 0f
-                if (wasLevel >= 2) {
+                fading = emptyList()
+                mo.set("zf", 0f)
+                val deep = wasLevel >= 2
+                val a = if (deep) backItems.size else n
+                val extra = if (deep) 100f else 0f
+                if (deep) {
                     ringBOut(n)
-                    cornerToCircles()
+                    // From a deep ring the arrow runs back into the circle and the discs spread out
+                    // before the corner turns purple again, so no white circle sits on the purple.
+                    mo.mtw("bb", 0f, 120f, 0f, easeIn)
+                    mo.msp("tl", 0f, 0f, 0.6f, 1f, 1f)
+                    mo.msp("tp", Rope.circle, 40f, 0.75f, 1f, 1f)
+                    mo.msp("col", 0f, 220f, 1f, 1.5f)
                 }
                 for (k in 0 until a) mo.tw("a$k", 0f, 150f, extra + (a - 1 - k) * 30f, easeIn)
                 mo.tw("e1", 0f, 220f, extra + 80f)
                 mo.tw("r1", 0f, 230f, extra + 130f, easeIn)
-                mo.msp("sp", 0f, if (wasLevel >= 2) 600f else 170f)
-                mo.tw("cd", 0f, 220f, if (wasLevel >= 2) 480f else 200f)
+                mo.msp("sp", 0f, if (deep) 420f else 170f)
+                mo.tw("hol", 0f, 100f, if (deep) 520f else 210f)
+                mo.tw("cd", 0f, 220f, if (deep) 560f else 200f)
                 launch {
-                    delay(((if (wasLevel >= 2) 600f else 320f) / ArcFeel.SPEED).toLong())
+                    delay(((if (deep) 700f else 320f) / ArcFeel.SPEED).toLong())
                     view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
                 }
             }
@@ -277,22 +292,39 @@ fun ArcMenu(
                 backing = false
                 // The ring that was up becomes the band: from full size, it squeezes down.
                 if (wasLevel >= 2) {
+                    // Deeper than ring 2: the band before fades away while ring 2 squeezes into its
+                    // place and the new ring grows out at the same time, in one step.
+                    fading = ringAt[wasLevel - 1] ?: emptyList()
+                    mo.set("zf", 1f)
+                    mo.tw("zf", 0f, 220f)
                     mo.set("band", 0f)
                     mo.set("r1", 1f)
                     mo.set("e1", 1f)
                     for (k in 0 until 16) mo.set("a$k", 1f)
+                    mo.sp("band", 1f, 0f, 0.9f)
+                    ringBIn(n, lead = 0f)
+                } else {
+                    mo.sp("band", 1f, 0f, 0.9f)
+                    ringBIn(n)
+                    cornerToArrow()
                 }
-                mo.sp("band", 1f, 0f, 0.9f)
-                ringBIn(n)
-                if (wasLevel == 1) cornerToArrow()
             }
             open && level < wasLevel -> {
                 // The ring that's left folds away while the one it came from grows out of the band.
                 leaving = ringAt[wasLevel] ?: emptyList()
                 backing = true
                 ringBOut(leaving.size)
-                mo.sp("band", 0f, 140f, 0.9f)
-                if (level == 1) cornerToCircles()
+                if (level >= 2) {
+                    // Back to ring 2 or deeper: the mirror of going deeper, in one step, with the
+                    // band before fading in once the ring has grown out of its place.
+                    mo.sp("band", 0f, 0f, 0.9f)
+                    fading = ringAt[level - 1] ?: emptyList()
+                    mo.set("zf", 0f)
+                    mo.tw("zf", 1f, 240f, 180f)
+                } else {
+                    mo.sp("band", 0f, 140f, 0.9f)
+                    cornerToCircles()
+                }
             }
             open && name != wasName -> {
                 // Another ring at the same level: its choices come in again.
@@ -321,6 +353,8 @@ fun ArcMenu(
             // Back a ring: the ring before now shows as the band again, and this one in full.
             backing = false
             leaving = emptyList()
+            fading = emptyList()
+            mo.set("zf", 0f)
             if (level >= 2) {
                 mo.set("band", 1f)
                 mo.set("r2", 1f)
@@ -467,11 +501,33 @@ fun ArcMenu(
                             style = Stroke(2.5.dp.toPx(), cap = if (e < 0.999f) StrokeCap.Round else StrokeCap.Butt),
                         )
                     }
+                    // The band of the ring two back, fading out or in.
+                    val zf = cl(mo["zf"])
+                    if (zf > 0f && fading.isNotEmpty()) {
+                        val bm = (bandIn + bandOut) / 2f
+                        drawArc(ArcBand, 270f, along(90f), false, Offset(cx - bm, cy - bm), Size(bm * 2, bm * 2), style = Stroke(bandOut - bandIn), alpha = zf)
+                    }
                     val fadeA = 1f - cl(band)
                     body(inA, outA, cl(r1 * 3f), androidx.compose.ui.graphics.lerp(ring, ArcBand, cl(band)), startsA, onA, slotA, e1, fadeA)
                     edgeOn(outA, e1, fadeA)
                     body(inB, outB, cl(r2 * 3f), ring, startsB, onB, slotB, e2, 1f)
                     edgeOn(outB, e2, 1f)
+                }
+                val zfade = cl(mo["zf"])
+                if (zfade > 0f) {
+                    val iconPx = with(d) { 20.dp.toPx() }
+                    fading.forEachIndexed { k, item ->
+                        val glyph = item.icon ?: return@forEachIndexed
+                        val a = screenAngle((k + 0.5f) * 90f / fading.size) * (PI / 180f).toFloat()
+                        val x = cx + bandMid * cos(a) - iconPx / 2f
+                        val y = cy + bandMid * sin(a) - iconPx / 2f
+                        Icon(
+                            glyph,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.45f * zfade),
+                            modifier = Modifier.offset { IntOffset(x.roundToInt(), y.roundToInt()) }.size(20.dp).clearAndSetSemantics { },
+                        )
+                    }
                 }
                 // The choices: each grows in, its icon drawing on; the ring before rides down into the
                 // band, its icons shrinking and fading to the band's faint white.
@@ -671,6 +727,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMark(
     }
     val sp = mo["sp"]
     val col = mo["col"]
+    val hol = mo["hol"]
     val pop = 1f + 0.12f * mo["pop"]
     val spv = sp + peek
     val open = cl(sp)
@@ -696,7 +753,6 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMark(
     val spread = 6.5.dp.toPx()
     val fan = listOf(Offset(-sign * 0.87f, 0.5f), Offset(sign * 0.87f, 0.5f), Offset(0f, -1f))
     val button = androidx.compose.ui.graphics.lerp(ArcPurple, ArcDark, cd)
-    val ink = androidx.compose.ui.graphics.lerp(ArcDark, Color.White, open)
     withTransform({ rotate(rot * -sign, mid) }) {
         for (k in 2 downTo 0) {
             val front = k == 0
@@ -721,17 +777,21 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMark(
                 }
                 if (pop != 1f) scale(pop, pop, gather)
             }) {
-                // A ring of the button's color around each disc keeps the one behind a crescent.
-                if (open < 0.5f && col < 0.01f) drawCircle(button, rad + gap * (1f - 2 * open), c)
-                var color = if (front && open > 0.5f) ArcPurple else ink
-                if (col > 0f) color = androidx.compose.ui.graphics.lerp(color, Color.White, cl(col / 0.35f))
-                val width0 = (rad * 2) * (1f - open) + 2.2.dp.toPx() * open
-                if (col <= 0f && width0 >= rad * 2 - 0.5f) {
-                    drawCircle(color, rad, c)
-                } else {
+                // Closed, solid discs with a ring of the button's color around each, so the one behind
+                // shows as a crescent; open, hollow rings. The two cross-fade quickly once the discs
+                // have slid into place, so they never go grey on the way.
+                val h = cl(hol)
+                if (h < 1f && col < 0.01f) {
+                    drawCircle(button.copy(alpha = 1f - h), rad + gap, c)
+                    drawCircle(ArcDark.copy(alpha = 1f - h), rad, c)
+                }
+                if (h > 0f || col > 0f) {
+                    var color = if (front) ArcPurple else Color.White
+                    if (col > 0f) color = androidx.compose.ui.graphics.lerp(color, Color.White, cl(col / 0.35f))
+                    val width0 = 2.2.dp.toPx()
                     val ringR = lerpF(rad - width0 / 2f, gatherR, cl(col))
                     val w = lerpF(width0, arrowW, cl(col))
-                    drawCircle(color, ringR, c, style = Stroke(w))
+                    drawCircle(color.copy(alpha = max(h, cl(col * 4f))), ringR, c, style = Stroke(w))
                 }
             }
         }

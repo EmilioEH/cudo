@@ -546,7 +546,7 @@ class ReviewShots {
             for (ms in steps) {
                 compose.mainClock.advanceTimeBy(ms - at)
                 at = ms
-                captureScreenRoboImage("$OUT/m4-$tag-${ms.toString().padStart(4, '0')}-$screen.png")
+                captureScreenRoboImage("$OUT/m5-$tag-${ms.toString().padStart(4, '0')}-$screen.png")
             }
         }
         compose.onNodeWithContentDescription("Open menu").performClick()
@@ -560,6 +560,37 @@ class ReviewShots {
         compose.mainClock.autoAdvance = true
     }
 
+    /** Deeper rings: ring 2 to ring 3 and back, then picking a shape, which closes the menu. */
+    private fun paletteMotionDeep(screen: String) {
+        snapBoard(snapItems)
+        tap("Open menu")
+        tap("Add items")
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        fun frames(tag: String, steps: List<Long>) {
+            var at = 0L
+            for (ms in steps) {
+                compose.mainClock.advanceTimeBy(ms - at)
+                at = ms
+                captureScreenRoboImage("$OUT/m5-$tag-${ms.toString().padStart(4, '0')}-$screen.png")
+            }
+        }
+        val steps = listOf(16L, 80L, 160L, 240L, 320L, 400L, 500L, 650L, 800L, 1000L, 1400L)
+        compose.onNodeWithContentDescription("Shapes").performClick()
+        frames("5deeper23", steps)
+        compose.mainClock.advanceTimeBy(1500L)
+        compose.onNodeWithContentDescription("Back").performClick()
+        frames("6back32", steps)
+        compose.mainClock.advanceTimeBy(1500L)
+        compose.onNodeWithContentDescription("Shapes").performClick()
+        compose.mainClock.advanceTimeBy(1500L)
+        compose.onNodeWithContentDescription("Circle").performClick()
+        frames("7pickclose", listOf(16L, 80L, 160L, 240L, 320L, 400L, 480L, 560L, 650L, 750L, 900L, 1200L))
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun mdCover() = paletteMotionDeep("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun mdInner() = paletteMotionDeep("inner")
     @Config(qualifiers = REAL_COVER) @Test fun moCover() = paletteMotion("cover")
     @Config(qualifiers = REAL_INNER) @Test fun moInner() = paletteMotion("inner")
     @Config(qualifiers = REAL_COVER) @Test fun a1Cover() = paletteArc("cover")
