@@ -582,8 +582,10 @@ class ReviewShots {
         compose.onNodeWithContentDescription("Back").performClick()
         frames("6back32", steps)
         compose.mainClock.advanceTimeBy(1500L)
-        compose.onNodeWithContentDescription("Shapes").performClick()
-        compose.mainClock.advanceTimeBy(1500L)
+        compose.mainClock.autoAdvance = true
+        tap("Shapes")
+        captureScreenRoboImage("$OUT/m5-7pickclose-0000-$screen.png")
+        compose.mainClock.autoAdvance = false
         compose.onNodeWithContentDescription("Circle").performClick()
         frames("7pickclose", listOf(16L, 80L, 160L, 240L, 320L, 400L, 480L, 560L, 650L, 750L, 900L, 1200L))
         compose.mainClock.autoAdvance = true
