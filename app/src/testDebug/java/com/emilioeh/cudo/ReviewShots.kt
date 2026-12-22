@@ -546,17 +546,17 @@ class ReviewShots {
             for (ms in steps) {
                 compose.mainClock.advanceTimeBy(ms - at)
                 at = ms
-                captureScreenRoboImage("$OUT/mo-$tag-${ms.toString().padStart(3, '0')}-$screen.png")
+                captureScreenRoboImage("$OUT/mv-$tag-${ms.toString().padStart(4, '0')}-$screen.png")
             }
         }
         compose.onNodeWithContentDescription("Open menu").performClick()
-        frames("1open", listOf(16L, 60L, 100L, 140L, 180L, 220L, 260L, 320L, 450L))
+        frames("1open", listOf(16L, 120L, 220L, 320L, 420L, 520L, 620L, 720L, 850L, 1050L))
         compose.onNodeWithContentDescription("Add items").performClick()
-        frames("2deeper", listOf(16L, 60L, 100L, 140L, 180L, 220L, 300L))
+        frames("2deeper", listOf(16L, 120L, 240L, 360L, 480L, 600L, 720L, 850L, 1050L))
         compose.onNodeWithContentDescription("Back").performClick()
-        frames("3back", listOf(16L, 60L, 100L, 140L, 180L, 220L, 300L))
+        frames("3back", listOf(16L, 120L, 240L, 360L, 480L, 600L, 720L, 850L, 1050L))
         compose.onNodeWithContentDescription("Close menu").performClick()
-        frames("4close", listOf(16L, 50L, 90L, 130L, 170L, 220L))
+        frames("4close", listOf(16L, 150L, 300L, 450L, 600L, 750L, 900L, 1300L))
         compose.mainClock.autoAdvance = true
     }
 

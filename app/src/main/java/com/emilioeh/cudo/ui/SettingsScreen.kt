@@ -1,6 +1,5 @@
 package com.emilioeh.cudo.ui
 
-import androidx.compose.foundation.selection.toggleable
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -93,11 +92,6 @@ fun SettingsScreen(settings: AppSettings, onClose: () -> Unit) {
                     GridSpacing.entries.map { it.label },
                     settings.gridSpacing.ordinal,
                 ) { settings.gridSpacing = GridSpacing.entries[it] }
-                Toggle(
-                    "Wiggle the menu corner",
-                    "Now and then the closed menu corner gives a small wiggle, as a reminder it's there.",
-                    settings.menuWiggle,
-                ) { settings.menuWiggle = it }
 
                 HorizontalDivider(Modifier.padding(vertical = 6.dp), color = scheme.outlineVariant)
                 Heading("Photos")
@@ -163,22 +157,5 @@ private fun Choice(name: String, help: String, options: List<String>, picked: In
             }
         }
         Text(help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/** A setting that's on or off, with a line on what it does; the whole row flips it. */
-@Composable
-private fun Toggle(name: String, help: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .toggleable(value = on, role = Role.Switch, onValueChange = onChange),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(name, style = MaterialTheme.typography.labelLarge)
-            Text(help, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        androidx.compose.material3.Switch(checked = on, onCheckedChange = null)
     }
 }
