@@ -246,7 +246,7 @@ fun ArcMenu(
                     if (hasBack) {
                         // The ring before, shrunk to a thin dark band.
                         val bm = (bandIn + bandOut) / 2f
-                        drawArc(ArcDark, start, 90f, false, Offset(cx - bm, cy - bm), Size(bm * 2, bm * 2), style = Stroke(bandOut - bandIn))
+                        drawArc(ArcBand, start, 90f, false, Offset(cx - bm, cy - bm), Size(bm * 2, bm * 2), style = Stroke(bandOut - bandIn))
                     }
                 }
                 if (hasBack) {
@@ -299,8 +299,11 @@ fun ArcMenu(
 /** The brand purple the corner button wears when closed, and the border of the open ring. */
 private val ArcPurple = Color(0xFF9D8CF5)
 
-/** The dark the corner button turns when the menu is open, and the thin band of the ring before. */
+/** The dark the corner button turns when the menu is open. */
 private val ArcDark = Color(0xFF24213A)
+
+/** The thin band of the ring before: one shade lighter than the corner, so the two read apart. */
+private val ArcBand = Color(0xFF353150)
 
 /**
  * The corner button. Closed, it's purple with three discs stacked at 45 degrees, like layers. Open,
@@ -331,7 +334,13 @@ private fun Hub(open: Boolean, name: String, canGoBack: Boolean, closedBack: Str
         modifier
             .size(size.hub)
             .clip(quarter)
-            .clickable(role = Role.Button, onClick = onClick)
+            // No ripple: the corner's own change of color and icon shows the press.
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .semantics {
                 contentDescription = when {
                     !open && closedBack != null -> closedBack
