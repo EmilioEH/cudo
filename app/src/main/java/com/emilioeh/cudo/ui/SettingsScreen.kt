@@ -43,6 +43,7 @@ import com.emilioeh.cudo.data.AppSettings
 import com.emilioeh.cudo.data.JpgQuality
 import com.emilioeh.cudo.data.NewColors
 import com.emilioeh.cudo.data.PhotoSharpness
+import com.emilioeh.cudo.data.GridSpacing
 import com.emilioeh.cudo.model.Palette
 
 /** The settings the whole app shares. The app provides one; screens shown alone make their own. */
@@ -82,6 +83,15 @@ fun SettingsScreen(settings: AppSettings, onClose: () -> Unit) {
                 ColorChoice("Text", c.text) { settings.newColors = c.copy(text = it) }
                 ColorChoice("Lines and arrows", c.line) { settings.newColors = c.copy(line = it) }
                 ColorChoice("Pencil", c.pen) { settings.newColors = c.copy(pen = it) }
+
+                HorizontalDivider(Modifier.padding(vertical = 6.dp), color = scheme.outlineVariant)
+                Heading("Board")
+                Choice(
+                    "Grid spacing",
+                    "How far apart the dots are, in points at 100%. Moved items snap to them while the magnet is on.",
+                    GridSpacing.entries.map { it.label },
+                    settings.gridSpacing.ordinal,
+                ) { settings.gridSpacing = GridSpacing.entries[it] }
 
                 HorizontalDivider(Modifier.padding(vertical = 6.dp), color = scheme.outlineVariant)
                 Heading("Photos")

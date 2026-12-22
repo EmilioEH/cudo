@@ -335,9 +335,11 @@ class ReviewShots {
         tap("Open menu")
         shot("n2-top-ring-$screen")
         tap("Close menu")
-        tap("Pan")
+        tap("Mode: Cudo, tap to change")
+        tap("Pan: Move the board only")
         shot("n3-pan-$screen")
-        tap("Select")
+        tap("Mode: Pan, tap to change")
+        tap("Cudo: Move and tap to pick")
         tap("Hide map")
         shot("n4-map-folded-$screen")
         // Two items picked: the menu offers Group.
@@ -368,6 +370,256 @@ class ReviewShots {
         tap("Change kind, now Frame")
         shot("n8-frame-sizes-$screen")
     }
+
+    // ---- snapping and red-line gaps, for review before building
+
+    private var snapEditor: com.emilioeh.cudo.edit.BoardEditor? = null
+
+    /** A settings screen laid out in a frame: a header, two notes in a row, and a button. */
+    private val snapItems = listOf(
+        Item("f", ItemKind.Frame, 60f, 70f, 300f, 420f, title = "Settings"),
+        Item("hd", ItemKind.Box, 60f, -80f, 260f, 60f, filled = true, color = Palette.BLUE),
+        Item("s1", ItemKind.Sticky, -20f, 40f, 100f, 100f, color = Palette.YELLOW, text = "Account"),
+        Item("s2", ItemKind.Sticky, 130f, 40f, 100f, 100f, color = Palette.PURPLE, text = "Privacy"),
+        Item("bt", ItemKind.Box, 60f, 190f, 260f, 48f, filled = true, color = Palette.RED, corner = 12f),
+    )
+
+    /** Three notes in a row with matching gaps. */
+    private val equalItems = listOf(
+        Item("f", ItemKind.Frame, 60f, 70f, 300f, 420f, title = "Settings"),
+        Item("hd", ItemKind.Box, 60f, -80f, 260f, 60f, filled = true, color = Palette.BLUE),
+        Item("e1", ItemKind.Sticky, -35f, 40f, 70f, 70f, color = Palette.YELLOW, text = "A"),
+        Item("e2", ItemKind.Sticky, 60f, 40f, 70f, 70f, color = Palette.PURPLE, text = "B"),
+        Item("e3", ItemKind.Sticky, 155f, 40f, 70f, 70f, color = Palette.YELLOW, text = "C"),
+    )
+
+    private fun snapBoard(list: List<Item>, selected: String? = null, arcLeft: Boolean = false) {
+        if (arcLeft) {
+            val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<Context>()
+            app.getSharedPreferences("cudo_prefs", Context.MODE_PRIVATE).edit().putBoolean("arc_left", true).commit()
+        }
+        compose.activity.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
+        compose.setContent {
+            CudoTheme(dark = true) {
+                BoardScreen(
+                    Board("g", "Settings screen", now, now, colorIndex = 0, camera = Camera(60f, 70f, 1f), items = list),
+                    onSaveCamera = {},
+                    onSaveItems = {},
+                    onRename = {},
+                    onBack = {},
+                    startSelected = selected,
+                    photoSource = photos,
+                    onEditor = { snapEditor = it },
+                )
+            }
+        }
+        bars(keyboard = 0)
+    }
+
+    private fun g1(screen: String) {
+        snapBoard(snapItems)
+        shot("g1-dots-$screen")
+    }
+
+    /** Dragging the purple note: its top and middle line up with the other note's, with gaps all round. */
+    private fun g2(screen: String) {
+        snapBoard(snapItems, selected = "s2")
+        compose.runOnUiThread { snapEditor!!.showSnap("s2") }
+        shot("g2-drag-gaps-$screen")
+    }
+
+    /** Three notes evenly spaced: the matching gaps show pink. */
+    private fun g3(screen: String) {
+        snapBoard(equalItems, selected = "e2")
+        compose.runOnUiThread { snapEditor!!.showSnap("e2") }
+        shot("g3-equal-gaps-$screen")
+    }
+
+    /** Resizing the button narrower: its right edge snaps to the header's right edge. */
+    private fun g4(screen: String) {
+        val narrower = snapItems.map { if (it.id == "bt") it.copy(x = 25f, w = 190f) else it }
+        snapBoard(narrower, selected = "bt")
+        compose.runOnUiThread {
+            val e = snapEditor!!
+            e.showSnap("bt")
+            e.snapView = e.snapView?.copy(guides = listOf(com.emilioeh.cudo.model.Guide(190f, -110f, 190f, 214f)))
+        }
+        shot("g4-resize-snap-$screen")
+    }
+
+    /** Header picked, long press on the purple note: the distances between the two. */
+    private fun g5(screen: String) {
+        snapBoard(snapItems, selected = "hd")
+        compose.runOnUiThread { snapEditor!!.measureBetween("hd", "s2") }
+        shot("g5-measure-$screen")
+    }
+
+    /** The magnet off: nothing snaps, the dots and red lines stay. */
+    private fun g6(screen: String) {
+        snapBoard(snapItems)
+        tap("Snapping on, tap to turn off")
+        compose.mainClock.advanceTimeBy(200)
+        shot("g6-magnet-off-$screen")
+        // Turned back on for the next pictures, since the setting is kept.
+        tap("Snapping off, tap to turn on")
+    }
+
+    private fun g7(screen: String) {
+        snapBoard(snapItems)
+        tap("Board menu")
+        compose.onNodeWithText("Settings").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("JPG exports").performScrollTo()
+        compose.waitForIdle()
+        shot("g7-settings-grid-$screen")
+    }
+
+    // ---- three modes in one button: Cudo, Select and Pan
+
+    private fun modes(screen: String) {
+        snapBoard(snapItems)
+        shot("m1-bar-cudo-$screen")
+        tap("Mode: Cudo, tap to change")
+        shot("m2-stack-open-$screen")
+        tap("Pan: Move the board only")
+        shot("m4-pan-$screen")
+    }
+
+    /** Select: a box drawn inside the frame, starting on the frame itself, picks the two notes. */
+    private fun selectBox(screen: String) {
+        snapBoard(snapItems)
+        tap("Mode: Cudo, tap to change")
+        tap("Select: Drag a box to pick")
+        val e = snapEditor!!
+        compose.onNodeWithContentDescription("Board").performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(e.screenX(-80f), e.screenY(-25f)))
+            moveTo(androidx.compose.ui.geometry.Offset(e.screenX(0f), e.screenY(30f)))
+            moveTo(androidx.compose.ui.geometry.Offset(e.screenX(195f), e.screenY(100f)))
+        }
+        shot("m3-select-box-$screen")
+        compose.onNodeWithContentDescription("Board").performTouchInput { up() }
+        compose.waitForIdle()
+        shot("m3b-select-done-$screen")
+    }
+
+    // ---- the palette arc: stacked-disc corner, purple-edged ring, thin band for the ring before
+
+    private fun paletteArc(screen: String) {
+        snapBoard(snapItems)
+        shot("a1-closed-$screen")
+        tap("Open menu")
+        shot("a2-layer1-$screen")
+        tap("Add items")
+        shot("a3-layer2-add-$screen")
+        tap("Shapes")
+        shot("a4-layer3-shapes-$screen")
+    }
+
+    private fun paletteArcLeft(screen: String) {
+        snapBoard(snapItems, arcLeft = true)
+        tap("Open menu")
+        shot("a5-left-layer1-$screen")
+        tap("Add items")
+        shot("a6-left-layer2-$screen")
+    }
+
+    /** The corner opening, a few frames apart. */
+    private fun paletteMorph(screen: String) {
+        snapBoard(snapItems)
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Open menu").performClick()
+        for ((k, ms) in listOf(0L, 50L, 50L, 50L, 120L).withIndex()) {
+            compose.mainClock.advanceTimeBy(ms)
+            captureScreenRoboImage("$OUT/a7-morph$k-$screen.png")
+        }
+        compose.mainClock.autoAdvance = true
+    }
+
+    /** The motion, frame by frame: opening, then going a ring deeper, then back. */
+    private fun paletteMotion(screen: String) {
+        snapBoard(snapItems)
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        fun frames(tag: String, steps: List<Long>) {
+            var at = 0L
+            for (ms in steps) {
+                compose.mainClock.advanceTimeBy(ms - at)
+                at = ms
+                captureScreenRoboImage("$OUT/m5-$tag-${ms.toString().padStart(4, '0')}-$screen.png")
+            }
+        }
+        compose.onNodeWithContentDescription("Open menu").performClick()
+        frames("1open", listOf(16L, 80L, 160L, 240L, 320L, 400L, 500L, 600L, 750L, 1000L))
+        compose.onNodeWithContentDescription("Add items").performClick()
+        frames("2deeper", listOf(16L, 100L, 200L, 300L, 400L, 500L, 600L, 700L, 850L, 1000L, 1150L, 1400L))
+        compose.onNodeWithContentDescription("Back").performClick()
+        frames("3back", listOf(16L, 100L, 200L, 300L, 400L, 550L, 700L, 850L, 1000L, 1200L, 1500L))
+        compose.onNodeWithContentDescription("Close menu").performClick()
+        frames("4close", listOf(16L, 80L, 160L, 240L, 320L, 400L, 500L, 650L, 900L))
+        compose.mainClock.autoAdvance = true
+    }
+
+    /** Deeper rings: ring 2 to ring 3 and back, then picking a shape, which closes the menu. */
+    private fun paletteMotionDeep(screen: String) {
+        snapBoard(snapItems)
+        tap("Open menu")
+        tap("Add items")
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        fun frames(tag: String, steps: List<Long>) {
+            var at = 0L
+            for (ms in steps) {
+                compose.mainClock.advanceTimeBy(ms - at)
+                at = ms
+                captureScreenRoboImage("$OUT/m5-$tag-${ms.toString().padStart(4, '0')}-$screen.png")
+            }
+        }
+        val steps = listOf(16L, 80L, 160L, 240L, 320L, 400L, 500L, 650L, 800L, 1000L, 1400L)
+        compose.onNodeWithContentDescription("Shapes").performClick()
+        frames("5deeper23", steps)
+        compose.mainClock.advanceTimeBy(1500L)
+        compose.onNodeWithContentDescription("Back").performClick()
+        frames("6back32", steps)
+        compose.mainClock.advanceTimeBy(1500L)
+        compose.mainClock.autoAdvance = true
+        tap("Shapes")
+        captureScreenRoboImage("$OUT/m5-7pickclose-0000-$screen.png")
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Circle").performClick()
+        frames("7pickclose", listOf(16L, 80L, 160L, 240L, 320L, 400L, 480L, 560L, 650L, 750L, 900L, 1200L))
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun mdCover() = paletteMotionDeep("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun mdInner() = paletteMotionDeep("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun moCover() = paletteMotion("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun moInner() = paletteMotion("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun a1Cover() = paletteArc("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun a1Inner() = paletteArc("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun a5Cover() = paletteArcLeft("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun a5Inner() = paletteArcLeft("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun a7Cover() = paletteMorph("cover")
+
+    @Config(qualifiers = REAL_COVER) @Test fun m1Cover() = modes("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun m1Inner() = modes("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun m3Cover() = selectBox("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun m3Inner() = selectBox("inner")
+
+    @Config(qualifiers = REAL_COVER) @Test fun g1Cover() = g1("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun g1Inner() = g1("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun g2Cover() = g2("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun g2Inner() = g2("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun g3Cover() = g3("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun g3Inner() = g3("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun g4Cover() = g4("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun g4Inner() = g4("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun g5Cover() = g5("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun g5Inner() = g5("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun g6Cover() = g6("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun g6Inner() = g6("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun g7Cover() = g7("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun g7Inner() = g7("inner")
 
     @Config(qualifiers = REAL_COVER) @Test fun n1Cover() = round6("cover", 475f, 751f)
     @Config(qualifiers = REAL_INNER) @Test fun n1Inner() = round6("inner", 933f, 704f)

@@ -11,6 +11,8 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -27,6 +29,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
@@ -34,6 +38,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.dp
 import com.emilioeh.cudo.edit.BoardEditor
 import com.emilioeh.cudo.model.Camera
@@ -65,8 +70,24 @@ fun BoardCanvas(
 ) {
     val colors = LocalCanvasColors.current
     val density = LocalDensity.current.density
-    val labels = rememberTextMeasurer(cacheSize = 8)
+    val labels = rememberTextMeasurer(cacheSize = 16)
     val tapFirst by androidx.compose.runtime.rememberUpdatedState(onTap)
+    // A small tick each time a dragged item lines up with another one.
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    androidx.compose.runtime.LaunchedEffect(editor.snapTicks) {
+        if (editor.snapTicks > 0) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+    }
+    // A two-finger tap undoes a moment later, unless a second one follows to fit the board.
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val pendingUndo = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
+    fun undoNow() {
+        val job = pendingUndo[0] ?: return
+        pendingUndo[0] = null
+        if (job.isActive) {
+            job.cancel()
+            editor.fingerUndo()
+        }
+    }
     Canvas(
         modifier
             .clipToBounds()
@@ -74,6 +95,7 @@ fun BoardCanvas(
             .pointerInput(editor) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    if (editor.colorPick != null) undoNow()
                     if (editor.colorPick != null) {
                         // The eyedropper: what's under the finger, from a still picture of the board.
                         val w = size.width.coerceAtLeast(1)
@@ -103,10 +125,12 @@ fun BoardCanvas(
                     val slop = viewConfiguration.touchSlop
                     val start = down.position
                     var last = start
+                    var fingers = 1
                     val how = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                         while (true) {
                             val ev = awaitPointerEvent()
-                            if (ev.changes.count { it.pressed } >= 2) return@withTimeoutOrNull Start.Multi
+                            fingers = ev.changes.count { it.pressed }
+                            if (fingers >= 2) return@withTimeoutOrNull Start.Multi
                             val c = ev.changes.firstOrNull { it.id == down.id }
                             if (c == null || !c.pressed) {
                                 c?.consume()
@@ -118,13 +142,36 @@ fun BoardCanvas(
                         Start.Tap
                     } ?: Start.LongPress
 
+                    // Anything but more fingers settles a waiting undo first, so the steps stay in order.
+                    if (how != Start.Multi) undoNow()
                     when (how) {
                         Start.Tap -> if (!tapFirst()) editor.tap(start.x, start.y)
                         Start.LongPress -> {
                             editor.longPress(start.x, start.y)
                             waitForAllUp()
+                            editor.longPressEnded()
                         }
-                        Start.Multi -> transformLoop(editor)
+                        Start.Multi -> when (transformLoop(editor, tapFrom = down, fingers = fingers)) {
+                            2 -> {
+                                val waiting = pendingUndo[0]
+                                if (waiting != null && waiting.isActive) {
+                                    waiting.cancel()
+                                    pendingUndo[0] = null
+                                    editor.fitBoard()
+                                } else {
+                                    pendingUndo[0] = scope.launch {
+                                        delay(TWO_FINGER_DOUBLE_TAP_MS)
+                                        pendingUndo[0] = null
+                                        editor.fingerUndo()
+                                    }
+                                }
+                            }
+                            3 -> {
+                                undoNow()
+                                editor.fingerRedo()
+                            }
+                            else -> undoNow()
+                        }
                         Start.Drag -> {
                             editor.dragStart(start.x, start.y)
                             // Near the edge of the view, a dragged item takes the board along with it.
@@ -172,6 +219,7 @@ fun BoardCanvas(
             .semantics { contentDescription = "Board" },
     ) {
         drawScene(editor, painter, colors.background, colors.dot)
+        editor.snapView?.let { drawSnap(editor, it, labels) }
         val top = Loupe.TOP_ROOM_DP * density
         editor.loupe?.let { (fx, fy) ->
             val target = editor.loupeTarget?.let { (tx, ty) -> Offset(tx, ty) } ?: Offset(fx, fy)
@@ -195,7 +243,7 @@ fun BoardCanvas(
 private fun DrawScope.drawScene(editor: BoardEditor, painter: ItemPainter, background: Color, dot: Color, picks: Boolean = true) {
     val cam = editor.camera.value
     drawRect(background)
-    drawDots(cam, dot, density)
+    drawDots(cam, dot, density, editor.gridStep)
     painter.photos?.version // draws again when a picture finishes loading
     Fonts.generation // draws again when a downloaded font arrives
     val crop = editor.cropView()
@@ -249,15 +297,48 @@ private suspend fun AwaitPointerEventScope.waitForAllUp() {
     }
 }
 
-private suspend fun AwaitPointerEventScope.transformLoop(editor: BoardEditor) {
+/** How long after a two-finger tap a second one counts as a double tap that fits the board. */
+private const val TWO_FINGER_DOUBLE_TAP_MS = 250L
+
+/** Longest a two- or three-finger tap can take, from the first finger down to the last one up. */
+private const val FINGER_TAP_MS = 400L
+
+/**
+ * Two or more fingers move and zoom the board. When the fingers started together ([tapFrom] is the
+ * first one down) and all lift again quickly without moving, it was a tap instead: two fingers
+ * undo, three redo. Anything that moves or zooms stays a pinch. Returns how many fingers tapped, or 0.
+ */
+private suspend fun AwaitPointerEventScope.transformLoop(editor: BoardEditor, tapFrom: PointerInputChange? = null, fingers: Int = 2): Int {
+    val slop = viewConfiguration.touchSlop
+    val starts = HashMap<PointerId, Offset>()
+    tapFrom?.let { starts[it.id] = it.position }
+    var moving = tapFrom == null
+    var most = fingers
     while (true) {
         val ev: PointerEvent = awaitPointerEvent()
-        if (ev.changes.none { it.pressed }) return
-        val zoom = ev.calculateZoom()
-        val pan = ev.calculatePan()
-        val centroid = ev.calculateCentroid(useCurrent = true)
-        if (centroid != Offset.Unspecified && (zoom != 1f || pan != Offset.Zero)) {
-            editor.transform(centroid.x, centroid.y, pan.x, pan.y, zoom)
+        for (c in ev.changes) if (c.pressed && c.id !in starts) starts[c.id] = c.position
+        most = maxOf(most, ev.changes.count { it.pressed })
+        if (!moving) {
+            moving = ev.changes.any { c -> c.pressed && starts[c.id]?.let { (c.position - it).getDistance() > slop } == true }
+        }
+        if (ev.changes.none { it.pressed }) {
+            if (!moving && tapFrom != null) {
+                val took = ev.changes.maxOf { it.uptimeMillis } - tapFrom.uptimeMillis
+                if (took <= FINGER_TAP_MS && most in 2..3) {
+                    ev.changes.forEach { it.consume() }
+                    return most
+                }
+            }
+            ev.changes.forEach { it.consume() }
+            return 0
+        }
+        if (moving) {
+            val zoom = ev.calculateZoom()
+            val pan = ev.calculatePan()
+            val centroid = ev.calculateCentroid(useCurrent = true)
+            if (centroid != Offset.Unspecified && (zoom != 1f || pan != Offset.Zero)) {
+                editor.transform(centroid.x, centroid.y, pan.x, pan.y, zoom)
+            }
         }
         ev.changes.forEach { if (it.positionChange() != Offset.Zero) it.consume() }
     }
@@ -281,14 +362,26 @@ fun rememberItemPainter(): ItemPainter {
     return painter.also { it.dark = dark }
 }
 
-private fun DrawScope.drawDots(cam: Camera, color: Color, density: Float) {
+private fun DrawScope.drawDots(cam: Camera, dotColor: Color, density: Float, grid: Float = GRID_STEP) {
     val w = size.width
     val h = size.height
     if (w <= 0f || h <= 0f) return
-    // Skip every other dot when zoomed out, so the paper never turns into a gray haze.
-    val minGap = 16.dp.toPx()
-    var step = GRID_STEP
-    while (step * cam.zoom * density < minGap) step *= 2f
+    // Skip every other dot when zoomed out, so the paper never turns into a gray haze, and let
+    // the dots fade away as they thin out; far out there are none.
+    val minGap = 12.dp.toPx()
+    var step = grid
+    var thinned = 1
+    while (step * cam.zoom * density < minGap) {
+        step *= 2f
+        thinned *= 2
+    }
+    val fade = when {
+        thinned <= 1 -> 1f
+        thinned == 2 -> 0.7f
+        thinned == 4 -> 0.4f
+        else -> return
+    }
+    val color = dotColor.copy(alpha = dotColor.alpha * fade)
 
     val left = cam.toWorldX(0f, w, density)
     val right = cam.toWorldX(w, w, density)
@@ -309,4 +402,45 @@ private fun DrawScope.drawDots(cam: Camera, color: Color, density: Float) {
         wx += step
     }
     drawPoints(points, PointMode.Points, color, strokeWidth = 2.4.dp.toPx(), cap = StrokeCap.Round)
+}
+
+/** Figma's red for lines that show alignment and distance. */
+private val SnapRed = Color(0xFFF24822)
+
+/** The pink for gaps that match each other. */
+private val SnapPink = Color(0xFFE8318A)
+
+/** The red guide lines and measured gaps over the board, each gap with its length on a small tag. */
+private fun DrawScope.drawSnap(editor: BoardEditor, view: com.emilioeh.cudo.model.SnapView, labels: androidx.compose.ui.text.TextMeasurer) {
+    val thin = 1.dp.toPx()
+    view.target?.let { t ->
+        val tl = Offset(editor.screenX(t[0]), editor.screenY(t[1]))
+        val br = Offset(editor.screenX(t[2]), editor.screenY(t[3]))
+        drawRect(SnapRed, tl, androidx.compose.ui.geometry.Size(br.x - tl.x, br.y - tl.y), style = Stroke(thin * 1.5f))
+    }
+    for (g in view.guides) {
+        drawLine(SnapRed, Offset(editor.screenX(g.x1), editor.screenY(g.y1)), Offset(editor.screenX(g.x2), editor.screenY(g.y2)), thin)
+    }
+    val tick = 4.dp.toPx()
+    for (g in view.gaps) {
+        val color = if (g.equal) SnapPink else SnapRed
+        val a = Offset(editor.screenX(g.x1), editor.screenY(g.y1))
+        val b = Offset(editor.screenX(g.x2), editor.screenY(g.y2))
+        drawLine(color, a, b, thin)
+        val across = if (g.y1 == g.y2) Offset(0f, tick) else Offset(tick, 0f)
+        drawLine(color, a - across, a + across, thin)
+        drawLine(color, b - across, b + across, thin)
+        val text = labels.measure(
+            g.label,
+            androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp), fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+        )
+        val pad = Offset(5.dp.toPx(), 2.dp.toPx())
+        val mid = (a + b) / 2f
+        val tw = text.size.width + pad.x * 2
+        val th = text.size.height + pad.y * 2
+        // The tag sits on the middle of its line, however short the line is.
+        val at = Offset(mid.x - tw / 2, mid.y - th / 2)
+        drawRoundRect(color, at, androidx.compose.ui.geometry.Size(tw, th), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+        drawText(text, topLeft = at + pad)
+    }
 }

@@ -380,10 +380,11 @@ class ScreenshotTest {
     @Config(qualifiers = COVER) @Test fun pointerMenuCover() {
         board(items = notes)
         compose.waitForIdle()
-        // A board opens in Select; the switch by the map goes to Pan, where nothing can be picked.
-        compose.onNodeWithContentDescription("Select").assertIsSelected()
-        tap("Pan")
-        compose.onNodeWithContentDescription("Pan").assertIsSelected()
+        // A board opens in Cudo; the mode button by the map goes to Pan, where nothing can be picked.
+        compose.onNodeWithContentDescription("Mode: Cudo, tap to change").assertExists()
+        tap("Mode: Cudo, tap to change")
+        tap("Pan: Move the board only")
+        compose.onNodeWithContentDescription("Mode: Pan, tap to change").assertExists()
         shot("28-pan-mode-cover")
     }
     @Config(qualifiers = COVER) @Test fun flowCover() { board(items = flow); shot("29-flow-cover") }

@@ -40,6 +40,35 @@ object ToolIcons {
         solid { moveTo(6f, 3.5f); lineTo(18.5f, 12f); lineTo(12.6f, 13.4f); lineTo(9.6f, 19f); close() }
     }
 
+    /** A dashed pick box with a pointer: the Select mode. */
+    val Marquee = icon("Marquee") {
+        line(width = 1.8f) {
+            // The dashed box.
+            moveTo(3.5f, 3.5f); lineTo(6.5f, 3.5f)
+            moveTo(9.5f, 3.5f); lineTo(12.5f, 3.5f)
+            moveTo(15.5f, 3.5f); lineTo(17f, 3.5f); lineTo(17f, 5f)
+            moveTo(17f, 8f); lineTo(17f, 9.5f)
+            moveTo(3.5f, 6.5f); lineTo(3.5f, 9.5f)
+            moveTo(3.5f, 12.5f); lineTo(3.5f, 15.5f); lineTo(5f, 15.5f)
+            moveTo(8f, 15.5f); lineTo(9.5f, 15.5f)
+        }
+        solid { moveTo(11.5f, 11f); lineTo(21f, 15f); lineTo(16.8f, 16.4f); lineTo(15f, 20.5f); close() }
+    }
+
+    /** An open hand: the Pan mode, which only moves the board. */
+    val Hand = icon("Hand") {
+        line(width = 1.8f) {
+            moveTo(8f, 13.5f); lineTo(8f, 5.5f)
+            moveTo(11f, 11f); lineTo(11f, 4f)
+            moveTo(14f, 11f); lineTo(14f, 4.5f)
+            moveTo(17f, 11.5f); lineTo(17f, 7f)
+            moveTo(17f, 11.5f); lineTo(17f, 15f)
+            quadTo(17f, 21f, 11.5f, 21f); lineTo(10.5f, 21f)
+            quadTo(8.2f, 21f, 6.8f, 18.8f); lineTo(4.6f, 15.3f)
+            quadTo(4f, 14.2f, 5.1f, 13.6f); quadTo(6.2f, 13.1f, 7f, 14.1f); lineTo(8f, 15.5f)
+        }
+    }
+
     val Frame = icon("Frame") {
         solid { moveTo(3f, 3f); lineTo(11f, 3f); lineTo(11f, 6.5f); lineTo(3f, 6.5f); close() }
         line { moveTo(3.5f, 8.5f); lineTo(20.5f, 8.5f); lineTo(20.5f, 20.5f); lineTo(3.5f, 20.5f); close() }
@@ -228,6 +257,33 @@ object ToolIcons {
             moveTo(19.5f, 9f); lineTo(9.5f, 9f)
             arcTo(5f, 5f, 0f, isMoreThanHalf = false, isPositiveArc = false, x1 = 9.5f, y1 = 19f)
             lineTo(13f, 19f)
+        }
+    }
+
+    /** A horseshoe magnet: snapping on. */
+    val Magnet = icon("Magnet") {
+        line {
+            moveTo(5f, 4f); lineTo(5f, 12f)
+            arcTo(7f, 7f, 0f, isMoreThanHalf = false, isPositiveArc = false, x1 = 19f, y1 = 12f)
+            lineTo(19f, 4f); lineTo(15f, 4f); lineTo(15f, 12f)
+            arcTo(3f, 3f, 0f, isMoreThanHalf = false, isPositiveArc = true, x1 = 9f, y1 = 12f)
+            lineTo(9f, 4f); close()
+            moveTo(5f, 8f); lineTo(9f, 8f)
+            moveTo(15f, 8f); lineTo(19f, 8f)
+        }
+    }
+
+    /** The magnet struck through: snapping off. */
+    val MagnetOff = icon("MagnetOff") {
+        line {
+            moveTo(5f, 4f); lineTo(5f, 12f)
+            arcTo(7f, 7f, 0f, isMoreThanHalf = false, isPositiveArc = false, x1 = 19f, y1 = 12f)
+            lineTo(19f, 4f); lineTo(15f, 4f); lineTo(15f, 12f)
+            arcTo(3f, 3f, 0f, isMoreThanHalf = false, isPositiveArc = true, x1 = 9f, y1 = 12f)
+            lineTo(9f, 4f); close()
+            moveTo(5f, 8f); lineTo(9f, 8f)
+            moveTo(15f, 8f); lineTo(19f, 8f)
+            moveTo(3f, 3f); lineTo(21f, 21f)
         }
     }
 
@@ -661,6 +717,8 @@ object ToolIcons {
             moveTo(5f, 19f); lineTo(3.5f, 20.5f)
         }
     }
+    val ChevronUp = icon("ChevronUp") { line { moveTo(6f, 15f); lineTo(12f, 9f); lineTo(18f, 15f) } }
+
     val ChevronDown = icon("ChevronDown") {
         line { moveTo(6f, 9f); lineTo(12f, 15f); lineTo(18f, 9f) }
     }

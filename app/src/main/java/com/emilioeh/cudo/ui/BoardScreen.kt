@@ -180,6 +180,8 @@ fun BoardScreen(
     startPicked: List<String> = emptyList(),
     photosDir: File? = null,
     photoSource: PhotoSource? = null,
+    /** Hands over the board's editor once it's made, for the review pictures. */
+    onEditor: (BoardEditor) -> Unit = {},
 ) {
     val camera = remember(board.id) { mutableStateOf(board.camera) }
     val painter = rememberItemPainter()
@@ -189,6 +191,7 @@ fun BoardScreen(
     val editor = remember(board.id) { BoardEditor(board.items, camera, painter).apply {
             select(startSelected)
             if (startPicked.isNotEmpty()) pickAll(startPicked)
+            onEditor(this)
         } }
     val cameraSaver = remember(board.id) { Saver(board.camera) }
     val itemsSaver = remember(board.id) { Saver(board.items) }
@@ -233,6 +236,17 @@ fun BoardScreen(
         }
     }
 
+    LaunchedEffect(editor.blip) {
+        editor.blip?.let { word ->
+            editor.blip = null
+            scope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                // Gone again after a moment: it only confirms what the fingers did.
+                kotlinx.coroutines.withTimeoutOrNull(1_200L) { snackbar.showSnackbar(word) }
+            }
+        }
+    }
+
     LaunchedEffect(editor.note) {
         editor.note?.let {
             tell(it)
@@ -247,6 +261,8 @@ fun BoardScreen(
     // The settings reach the board: new items' colors, photo sharpness, JPG quality.
     androidx.compose.runtime.SideEffect {
         editor.newColors = settings.newColors
+        editor.gridStep = settings.gridSpacing.step
+        editor.snapping = settings.snapping
         importer.maxEdge = settings.photoSharpness.edge
         Exporter.jpgQuality = settings.jpgQuality.value
     }
@@ -561,6 +577,23 @@ fun BoardScreen(
     BackHandler(enabled = layersOpen) { layersOpen = false }
     BackHandler(enabled = rightOpen) { if (wide != null) closeWide() else rightOpen = false }
     BackHandler(enabled = arc.open) { arc.back() }
+    // The add ring that a long press on empty board opens under the finger.
+    val quickArc = remember(board.id) { ArcState() }
+    fun closeQuick(forget: Boolean) {
+        quickArc.close()
+        editor.quickAdd = null
+        if (forget) editor.addAt = null
+    }
+    LaunchedEffect(editor.quickAdd) {
+        if (editor.quickAdd != null) {
+            arc.close()
+            quickArc.openAt(Ring.Add)
+        }
+    }
+    BackHandler(enabled = editor.quickAdd != null) {
+        quickArc.back()
+        if (!quickArc.open) closeQuick(forget = true)
+    }
 
     TypingRoom(editor)
     BoxWithConstraints(Modifier.fillMaxSize().background(LocalCanvasColors.current.background)) {
@@ -710,6 +743,7 @@ fun BoardScreen(
             val closeOnTap: () -> Boolean = {
                 when {
                     editor.drawing || typing || cropping -> false
+                    editor.quickAdd != null -> { closeQuick(forget = true); true }
                     layersOpen -> { layersOpen = false; true }
                     rightOpen -> { closeWide(); rightOpen = false; true }
                     arc.open && (arc.ring != Ring.Item || arc.depth > 1) -> { arc.close(); true }
@@ -800,10 +834,31 @@ fun BoardScreen(
                             prefs.edit().putBoolean(PREF_MAP_FOLDED, it).apply()
                         },
                     )
-                    ToolDock(editor)
+                    ToolDock(editor, onMagnet = {
+                        settings.snapping = !settings.snapping
+                        editor.switchSnapping(settings.snapping)
+                    })
                     }
                 }
                 if (cropping) CropBar(editor, Modifier.align(Alignment.BottomCenter).padding(12.dp))
+            }
+            editor.quickAdd?.let { spot ->
+                if (quickArc.open) {
+                    val choices = arcItems(quickArc, editor, hooks).map { item ->
+                        ArcItem(item.label, item.icon, item.description, item.on, item.enabled, item.danger, item.swatch, item.rainbow, item.glyph, item.weight, item.labeled) {
+                            item.onClick()
+                            // A shape, arrow or line goes straight under the finger instead of waiting for a drag.
+                            val kind = editor.placing
+                            val where = editor.addAt
+                            if (kind != null && where != null) editor.place(kind, where.first, where.second)
+                            if (!quickArc.open) closeQuick(forget = false)
+                        }
+                    }
+                    QuickRing(spot, choices, canGoBack = quickArc.depth > 1, onHub = {
+                        quickArc.back()
+                        if (!quickArc.open) closeQuick(forget = true)
+                    })
+                }
             }
             // The menu pivots on the very corner of the screen. It hides behind the keyboard.
             if (chromeShown && !keyboardUp) {
@@ -816,6 +871,17 @@ fun BoardScreen(
                     size = arcSize,
                     canGoBack = arc.depth > 1,
                     closedBack = if (editor.drawing) "Put the pencil away" else null,
+                    level = arc.depth,
+                    // A ring deeper in shows the one it came from as a thin band; a tap there
+                    // steps back and opens that choice at once.
+                    backItems = arc.parent?.takeIf { arc.open }?.let { p ->
+                        arcItems(arc, editor, hooks, p).map { item ->
+                            ArcItem(item.label, item.icon, item.description, item.on, item.enabled, item.danger, item.swatch, item.rainbow, item.glyph, item.weight, item.labeled) {
+                                arc.back()
+                                item.onClick()
+                            }
+                        }
+                    } ?: emptyList(),
                     modifier = Modifier.align(if (arcLeft) Alignment.BottomStart else Alignment.BottomEnd),
                 )
             }
