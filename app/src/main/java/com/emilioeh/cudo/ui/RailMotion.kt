@@ -128,6 +128,13 @@ fun RailStage(
 
     // When the rail comes on (an item picked), its icons come in one after another, like the ring's.
     LaunchedEffect(Unit) {
+        for (k in 0 until 16) mo.set("rw$k", 1f)
+        if (android.os.Build.FINGERPRINT == "robolectric" && !RailTesting.enter) {
+            // Tests that aren't about this start with the rail already in.
+            mo.set("re", 1f)
+            titles.forEach { mo.set("en:$it", 1f) }
+            return@LaunchedEffect
+        }
         mo.set("re", 0f)
         titles.forEachIndexed { k, t ->
             mo.set("en:$t", 0f)
@@ -445,6 +452,11 @@ fun RailStage(
             }
         }
     }
+}
+
+/** For review renders: play the rail's entrance under tests too. */
+internal object RailTesting {
+    var enter = false
 }
 
 /** An icon's middle, measured from the rail's top. */

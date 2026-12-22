@@ -668,6 +668,7 @@ class ReviewShots {
 
     /** The rail coming on as an item is picked: its icons come in one after another. */
     private fun railEnter(screen: String) {
+        com.emilioeh.cudo.ui.RailTesting.enter = true
         compose.mainClock.autoAdvance = false
         board(selected = "s1")
         var at = 0L
@@ -677,6 +678,7 @@ class ReviewShots {
             captureScreenRoboImage("$OUT/w-enter-${ms.toString().padStart(4, '0')}-$screen.png")
         }
         compose.mainClock.autoAdvance = true
+        com.emilioeh.cudo.ui.RailTesting.enter = false
     }
 
     @Config(qualifiers = REAL_COVER) @Test fun enterCover() = railEnter("cover")
