@@ -178,7 +178,11 @@ fun ArcMenu(
     }
     val levelMs = change.value * LEVEL_MS
     // How far along the drawing of the ring is, in ms: the pen starts once the corner has darkened.
-    val drawMs = minOf(openMs - RING_LEAD_MS, if (change.value < 1f) levelMs - RING_LEAD_MS else Float.MAX_VALUE)
+    // Going back, the ring isn't drawn again: it grows out of the band whole, and its choices are
+    // sketched in as it does.
+    val changing = change.value < 1f
+    val drawMs = minOf(openMs - RING_LEAD_MS, if (changing && deeper) levelMs - RING_LEAD_MS else Float.MAX_VALUE)
+    val iconMs = minOf(openMs - RING_LEAD_MS, if (changing) levelMs - (if (deeper) RING_LEAD_MS else BACK_LEAD_MS) else Float.MAX_VALUE)
     val penDeg = 90f * ease((drawMs - EDGE_DELAY_MS) / PEN_MS)
     val bodyDeg = 90f * ease((drawMs - BODY_DELAY_MS) / PEN_MS)
     val squeeze = if (deeper && change.value < 1f) ease(levelMs / SQUEEZE_MS) else 1f
@@ -333,7 +337,7 @@ fun ArcMenu(
                         val y = cy + mid * sin(a) - hPx / 2f
                         // Each choice is sketched in once the pen has passed it: a light line first,
                         // then the choice itself fills in.
-                        val f = ((drawMs - ICON_DELAY_MS - centre / 90f * ICON_SPREAD_MS) / ICON_MS).coerceIn(0f, 1f)
+                        val f = ((iconMs - ICON_DELAY_MS - centre / 90f * ICON_SPREAD_MS) / ICON_MS).coerceIn(0f, 1f)
                         if (f > 0f) {
                             Box(Modifier.offset { IntOffset(x.roundToInt(), y.roundToInt()) }) {
                                 Sketched(f) {
@@ -344,9 +348,12 @@ fun ArcMenu(
                     }
                 }
                 if (hasBack) {
-                    val bm = (bandIn + bandOut) / 2f
-                    val icon = with(d) { 20.dp.toPx() }
-                    val fade = squeeze * ease((openMs - RING_LEAD_MS) / PEN_MS)
+                    // The ring before's icons ride down with it into the band, shrinking and fading.
+                    val fullMid = (innerPx + outerPx) / 2f
+                    val bm = fullMid + ((bandIn + bandOut) / 2f - fullMid) * squeeze
+                    val iconDp = 26.dp + (20.dp - 26.dp) * squeeze
+                    val icon = with(d) { iconDp.toPx() }
+                    val fade = (1f - 0.55f * squeeze) * ease((openMs - RING_LEAD_MS) / PEN_MS)
                     backItems.forEachIndexed { i, item ->
                         val a = screenAngle((i + 0.5f) * 90f / backItems.size) * (PI / 180f).toFloat()
                         val x = cx + bm * cos(a) - icon / 2f
@@ -356,10 +363,10 @@ fun ArcMenu(
                             Icon(
                                 glyph,
                                 contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.45f * fade),
+                                tint = Color.White.copy(alpha = fade),
                                 modifier = Modifier
                                     .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
-                                    .size(20.dp)
+                                    .size(iconDp)
                                     .semantics {
                                         contentDescription = item.description
                                         role = Role.Button
@@ -425,6 +432,8 @@ private const val ICON_MS = 280f
 /** A change of ring: the squeeze into the band, with the new ring drawn after the same lead. */
 private const val LEVEL_MS = 1000
 private const val SQUEEZE_MS = 480f
+/** Going back, how soon the choices start to be sketched in as the ring grows. */
+private const val BACK_LEAD_MS = 60f
 /** The corner: darkening and lightening, and the circles unrolling into the back arrow. */
 private const val HUB_MS = 420
 private const val HUB_CLOSE_DELAY_MS = 420
