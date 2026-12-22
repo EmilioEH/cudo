@@ -64,13 +64,15 @@ fun RailStage(
     var stageAt by remember { mutableStateOf(Offset.Zero) }
     var railTop by remember { mutableStateOf(Offset.Zero) }
     val slots = remember { mutableStateMapOf<String, Offset>() }
-    var backAt by remember { mutableStateOf<Offset?>(null) }
 
     // The section the panel shows (kept while it slides away), and the one the icon flies for.
     var shown by remember { mutableStateOf<String?>(null) }
     var flyer by remember { mutableStateOf<String?>(null) }
     var flyFrom by remember { mutableStateOf(Offset.Zero) }
     var prev by remember { mutableStateOf<String?>(null) }
+    var switchTo by remember { mutableStateOf<String?>(null) }
+    // The panel's place before the motion slides it, in the root's space.
+    var panelAt by remember { mutableStateOf<Offset?>(null) }
 
     val titles = sections.map { it.title }
     fun rank(of: String, from: String): Int {
@@ -88,12 +90,11 @@ fun RailStage(
                 shown = focusedTitle
                 flyer = focusedTitle
                 flyFrom = slots[focusedTitle] ?: Offset.Zero
-                backAt = null
                 mo.set("ic", 0f)
                 mo.set("mk", 0f)
                 mo.set("pn", 0f)
                 mo.sp("ic", 1f, stiff = 0.9f)
-                mo.sp("pn", 1f, delay = 70f)
+                mo.sp("pn", 1f, delay = 70f, zf = 1.4f)
                 mo.mtw("mk", 1f, 300f, delay = 300f)
                 if (!openScreen) {
                     for (t in titles) if (t != focusedTitle) mo.sp("tk:$t", 1f, delay = 30f * rank(t, focusedTitle), stiff = 1.1f)
@@ -122,8 +123,8 @@ fun RailStage(
             // Another section on the open screen: the highlight slides, the rows swap as it lands.
             was != null && focusedTitle != null -> {
                 flyer = null
+                switchTo = focusedTitle
                 mo.sp("hy", slotY(slots[focusedTitle], railTop))
-                if (reduce) shown = focusedTitle
             }
         }
     }
@@ -146,18 +147,30 @@ fun RailStage(
     LaunchedEffect(mo.running, focusedTitle) {
         if (mo.running) return@LaunchedEffect
         flyer = null
+        switchTo?.let { shown = it }
+        switchTo = null
         if (focusedTitle == null) shown = null else if (shown == null || !openScreen) shown = focusedTitle
     }
 
     // Switching on the open screen: swap the rows once the highlight is nearly there.
-    if (openScreen && focusedTitle != null && shown != null && shown != focusedTitle && flyer == null) {
-        val target = slotY(slots[focusedTitle], railTop)
+    val pending = switchTo
+    if (openScreen && pending != null && shown != null && shown != pending) {
+        val target = slotY(slots[pending], railTop)
         val from = slotY(slots[shown], railTop)
         val span = abs(target - from).coerceAtLeast(1f)
-        if (abs(mo["hy"] - target) < span * 0.3f || !mo.running) shown = focusedTitle
+        if (abs(mo["hy"] - target) < span * 0.3f) {
+            shown = pending
+            switchTo = null
+        }
     }
 
     val panelW = with(d) { panelWidth(openScreen).toPx() }
+    val railRoomPx = if (openScreen) with(d) { (RAIL_WIDTH + RAIL_GAP).toPx() } else 0f
+    val edgePx = with(d) { 24.dp.toPx() }
+    fun panelTx(p: Float) = if (openScreen) (1f - p) * (panelW * 0.55f + railRoomPx * 0.3f) else (1f - min(p, 1f)) * (panelW + edgePx)
+    // The back arrow's middle on the panel, wherever the motion has slid it.
+    val arrowIn = with(d) { Offset((2.dp + 24.dp).toPx(), (4.dp + 24.dp).toPx()) }
+    fun arrowNow(): Offset? = panelAt?.let { it + arrowIn + Offset(panelTx(mo["pn"]), 0f) }
     val section = sections.firstOrNull { it.title == shown } ?: sections.firstOrNull { it.title == focusedTitle }
     val flying = flyer != null && (mo.running)
 
@@ -208,7 +221,7 @@ fun RailStage(
                 val v = abs(mo.velocityOf("pn"))
                 1f / cl(1f + 0.012f * ArcFeel.SQUASH * v, 1f, 1.12f)
             },
-            backAt = { backAt = it },
+            backAt = { },
             backAlpha = { if (flyer != null && mo.running) 0f else 1f },
         )
     }
@@ -219,7 +232,6 @@ fun RailStage(
     ) {
         // The panel, under the rail on the open screen so it grows out from behind it.
         if (section != null) {
-            val railRoomPx = if (openScreen) with(d) { (RAIL_WIDTH + RAIL_GAP).toPx() } else 0f
             FocusPanel(
                 editor,
                 section,
@@ -229,14 +241,11 @@ fun RailStage(
                 motion = panelLook,
                 modifier = Modifier
                     .padding(end = if (openScreen) RAIL_WIDTH + RAIL_GAP else 0.dp)
+                    .onGloballyPositioned { panelAt = it.positionInRoot() }
                     .graphicsLayer {
                         val p = mo["pn"]
-                        if (openScreen) {
-                            translationX = (1f - p) * (panelW * 0.55f + railRoomPx * 0.3f)
-                            alpha = cl(p * 2.5f)
-                        } else {
-                            translationX = (1f - min(p, 1f)) * (panelW + 24.dp.toPx())
-                        }
+                        translationX = panelTx(p)
+                        if (openScreen) alpha = cl(p * 2.5f)
                     },
             )
         }
@@ -263,7 +272,7 @@ fun RailStage(
                 Modifier
                     .align(Alignment.TopStart)
                     .offset {
-                        val p = ghostAt(flyFrom - stageAt, (backAt ?: flyFrom) - stageAt, mo["ic"])
+                        val p = ghostAt(flyFrom - stageAt, (arrowNow() ?: flyFrom) - stageAt, mo["ic"])
                         val half = 24.dp.toPx()
                         IntOffset((p.x - half).roundToInt(), (p.y - half).roundToInt())
                     }
@@ -271,7 +280,7 @@ fun RailStage(
                     .graphicsLayer {
                         // Squash and stretch along the way it flies.
                         val v = mo.velocityOf("ic")
-                        val dv = ((backAt ?: flyFrom) - flyFrom) * v
+                        val dv = ((arrowNow() ?: flyFrom) - flyFrom) * v
                         val m = hypot(dv.x, dv.y) / density
                         val a = cl(1f + 0.0006f * ArcFeel.SQUASH * m, 1f, 1.18f)
                         if (m > 1f) {
