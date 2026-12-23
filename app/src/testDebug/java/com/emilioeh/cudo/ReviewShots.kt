@@ -1487,8 +1487,8 @@ class ReviewShots {
         compose.activity.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
         compose.setContent {
             CudoTheme(dark = true) {
-                var c by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(com.emilioeh.cudo.model.Collage.of(listOf("land.jpg", "kid.jpg", "beach.jpg", "city.jpg"))) }
-                com.emilioeh.cudo.ui.CollageScreen(c, collagePhotos, { c = it }, {}, {}, onAdd = {}, onReplace = {}, working = false)
+                val c = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(com.emilioeh.cudo.model.Collage.of(listOf("land.jpg", "kid.jpg", "beach.jpg", "city.jpg"))) }
+                com.emilioeh.cudo.ui.CollageScreen(c.value, collagePhotos, { c.value = it }, {}, {}, onAdd = {}, onReplace = {}, working = false)
             }
         }
         bars(keyboard = 0)
