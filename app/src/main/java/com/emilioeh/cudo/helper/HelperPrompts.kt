@@ -93,11 +93,42 @@ ${numbered(texts)}
     /** Words that make a name say nothing about what the frame holds. */
     val vagueNames = setOf("collection", "space", "memories", "memory", "moments", "visual", "creative", "ideas", "stuff", "things", "board", "gallery", "showcase", "journey", "vibes", "inspiration")
 
-    fun names(texts: List<String>, current: String, picture: Boolean, holds: String = ""): String = """
-Name a frame on a whiteboard. The name should tell its owner at a glance what this frame is about, like a folder name.
-${if (picture) "The picture shows the frame as it looks on the board. Look closely: read any words in it, notice what the pictures inside show (for example app screens, a chart, a room, people) and what any hand-drawn circles or arrows point at.\n" else ""}${if (texts.isNotEmpty()) "Text in the frame:\n${numbered(texts)}\n" else ""}${if (holds.isNotBlank()) "The frame holds $holds.\n" else ""}${if (current.isNotBlank() && !Regex("Frame( \\d+)?").matches(current)) "Its name now is \"$current\".\n" else ""}First say in one short sentence what the frame is about. Then give 3 names, each 2 to 4 words, in sentence case, specific to this frame, like "Undo button feedback" or "Login screen bugs". Don't use vague words like collection, space, memories, visual, creative or ideas.
-Answer with JSON only: {"about":"...","names":["...","...","..."]}
-""".trim()
+    /**
+     * First question about a frame's pictures: what they show and, when there are hand-drawn marks, what the marks point at.
+     * [closeUps] counts the close-ups sent after the whole frame.
+     */
+    fun namesLook(closeUps: Int, holds: String, marks: Boolean): String {
+        val intro = if (closeUps > 0) "These pictures come from one frame on a whiteboard app: first the whole frame, then each picture in it up close."
+        else "This is one frame from a whiteboard app."
+        val holding = if (holds.isNotBlank()) " The frame holds $holds." else ""
+        val ask = if (marks) "Hand-drawn circles and arrows usually point at the thing the owner cares about. First answer in one sentence: what do the pictures show, and what exactly is inside the hand-drawn circles (a button, a word, an icon, a part of a screen)?"
+        else "First answer in one sentence: what does the frame show? Read any words and say what the pictures in it show."
+        return "$intro$holding\n$ask"
+    }
+
+    /** The ask for names, after [namesLook] or on its own ([alone]) for a frame of words. */
+    fun namesAsk(texts: List<String>, holds: String, current: String, avoid: List<String>, alone: Boolean): String {
+        val sb = StringBuilder()
+        if (alone) sb.append("You name frames on a whiteboard.\n")
+        if (texts.isNotEmpty()) sb.append("Text in the frame:\n").append(numbered(texts)).append("\n")
+        if (alone && holds.isNotBlank()) sb.append("The frame holds $holds.\n")
+        if (current.isNotBlank() && !Regex("Frame( \\d+)?").matches(current)) sb.append("Its name now is \"$current\".\n")
+        sb.append("Write 3 different names for this frame, each 2 to 4 words, in sentence case, saying what the frame is about, the way someone would name a folder. ")
+        sb.append("Never use vague words like collection, space, memories, visual, creative, ideas or board.\n")
+        if (avoid.isNotEmpty()) sb.append("Don't repeat these names: ").append(avoid.joinToString(", ")).append(".\n")
+        sb.append("Reply with exactly 3 lines, one name per line, and nothing else.")
+        return sb.toString()
+    }
+
+    /** A last, plain try when the answer held no usable names. */
+    fun namesRetry(about: String, texts: List<String>, avoid: List<String>): String {
+        val sb = StringBuilder("Name a frame on a whiteboard in 2 to 4 words.\n")
+        if (about.isNotBlank()) sb.append("The frame shows: ").append(about.replace('\n', ' ').take(300)).append("\n")
+        if (texts.isNotEmpty()) sb.append("Text in the frame:\n").append(numbered(texts)).append("\n")
+        if (avoid.isNotEmpty()) sb.append("Don't repeat these names: ").append(avoid.joinToString(", ")).append(".\n")
+        sb.append("Write 3 names, one per line. Write only the names: no numbers, no quotes, no code, no other words.")
+        return sb.toString()
+    }
 
     /** Reads names from what the model wrote: a JSON list, a JSON object with "names", or plain lines. Junk is thrown out. */
     fun parseNames(answer: String): List<String> {
@@ -106,7 +137,11 @@ Answer with JSON only: {"about":"...","names":["...","...","..."]}
         val found = extract(text)
         val list = (found as? JsonArray) ?: ((found as? JsonObject)?.get("names") as? JsonArray)
         val fromJson = list?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
-        val raw = fromJson.ifEmpty {
+        // Broken JSON: take the quoted strings after "names", or in a list that starts the answer.
+        val afterKey = text.indexOf("\"names\"").takeIf { it >= 0 }?.let { text.substring(it + 7) }
+            ?: text.trimStart().takeIf { it.startsWith("[") }
+        val quoted = afterKey?.let { part -> Regex("\"([^\"\\n]{2,60})\"").findAll(part).map { it.groupValues[1] }.toList() }.orEmpty()
+        val raw = fromJson.ifEmpty { quoted }.ifEmpty {
             text.lineSequence().filterNot { line ->
                 val t = line.trim()
                 // JSON pieces and labelled lines ("about": ..., Names:) are not names.
