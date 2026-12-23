@@ -309,10 +309,12 @@ fun BoardScreen(
     var helperOpen by remember { mutableStateOf(false) }
     LaunchedEffect(editor.selectedIds) { helperOpen = false }
     // Keeps up with the helper's download, and carries on with what was asked once it lands.
-    LaunchedEffect(Unit) {
-        while (true) {
+    LaunchedEffect(com.emilioeh.cudo.helper.Helper.state is com.emilioeh.cudo.helper.HelperState.Downloading) {
+        com.emilioeh.cudo.helper.Helper.refresh(context)
+        // Only a download under way needs watching.
+        while (com.emilioeh.cudo.helper.Helper.state is com.emilioeh.cudo.helper.HelperState.Downloading) {
+            kotlinx.coroutines.delay(700L)
             com.emilioeh.cudo.helper.Helper.refresh(context)
-            kotlinx.coroutines.delay(if (com.emilioeh.cudo.helper.Helper.state is com.emilioeh.cudo.helper.HelperState.Downloading) 700L else 4000L)
         }
     }
     LaunchedEffect(com.emilioeh.cudo.helper.Helper.state) {

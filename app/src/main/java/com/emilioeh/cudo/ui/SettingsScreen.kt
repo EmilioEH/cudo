@@ -196,10 +196,12 @@ private fun HelperSection(settings: AppSettings) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val scheme = MaterialTheme.colorScheme
     val state = com.emilioeh.cudo.helper.Helper.state
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        while (true) {
+    androidx.compose.runtime.LaunchedEffect(com.emilioeh.cudo.helper.Helper.state is com.emilioeh.cudo.helper.HelperState.Downloading) {
+        com.emilioeh.cudo.helper.Helper.refresh(context)
+        // Only a download under way needs watching.
+        while (com.emilioeh.cudo.helper.Helper.state is com.emilioeh.cudo.helper.HelperState.Downloading) {
+            kotlinx.coroutines.delay(700L)
             com.emilioeh.cudo.helper.Helper.refresh(context)
-            kotlinx.coroutines.delay(if (com.emilioeh.cudo.helper.Helper.state is com.emilioeh.cudo.helper.HelperState.Downloading) 700L else 3000L)
         }
     }
     Heading("Helper")

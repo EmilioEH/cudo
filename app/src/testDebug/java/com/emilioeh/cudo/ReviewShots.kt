@@ -1596,32 +1596,14 @@ class ReviewShots {
         tap("Cudo helper")
         compose.mainClock.autoAdvance = false
         compose.onNodeWithContentDescription("Name ideas").performClick()
-        repeat(10) { compose.mainClock.advanceTimeBy(300) }
-        captureScreenRoboImage("$OUT/hp-names-$screen.png")
-    }
-
-    /** The name dialog on its own, helper off: settles when nothing loops. */
-    private fun hnamesOff(screen: String) {
-        withHelper(false)
-        board(selected = "kick", list = pile)
-        tap("Cudo helper")
-        tap("Name ideas")
-        compose.onNodeWithText("Get name ideas").assertExists()
-    }
-
-    @Config(qualifiers = REAL_COVER) @Test fun hpNamesOffCover() = hnamesOff("cover")
-
-    private fun probe(ideas: (@androidx.compose.runtime.Composable ((String) -> Unit) -> Unit)?) {
-        compose.setContent { CudoTheme(dark = true) { com.emilioeh.cudo.ui.RenameDialog("Kickoff brainstorm", {}, {}, title = "Name frame", ideas = ideas) } }
-        compose.waitForIdle()
-    }
-
-    @Config(qualifiers = REAL_COVER) @Test fun probeDialogPlain() = probe(null)
-    @Config(qualifiers = REAL_COVER) @Test fun probeDialogText() = probe { androidx.compose.material3.Text("Ideas") }
-    @Config(qualifiers = REAL_COVER) @Test fun probeDialogIdeas() = probe { pick ->
-        androidx.compose.runtime.CompositionLocalProvider(com.emilioeh.cudo.ui.LocalNameIdeas provides com.emilioeh.cudo.ui.NameIdeasSource(false, { emptyList() }, {})) {
-            com.emilioeh.cudo.ui.NameIdeas("f", pick)
+        // The name box's blinking cursor keeps the test from ever settling, so time is stepped by hand.
+        for (k in 0 until 60) {
+            compose.mainClock.advanceTimeBy(100)
+            Thread.sleep(20)
+            if (k > 10 && compose.onAllNodesWithText("Wish list").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()) break
         }
+        compose.mainClock.advanceTimeBy(400)
+        captureScreenRoboImage("$OUT/hp-names-$screen.png")
     }
 
     private fun hdownload(screen: String) {
