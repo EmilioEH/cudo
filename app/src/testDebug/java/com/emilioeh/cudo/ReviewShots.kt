@@ -80,7 +80,7 @@ class ReviewShots {
         override fun bitmap(src: String, need: Int) = made
     }
 
-    private fun board(selected: String? = null, arcLeft: Boolean = false) {
+    private fun board(selected: String? = null, arcLeft: Boolean = false, list: List<Item> = items) {
         if (arcLeft) {
             val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<Context>()
             app.getSharedPreferences("cudo_prefs", Context.MODE_PRIVATE).edit().putBoolean("arc_left", true).commit()
@@ -89,7 +89,7 @@ class ReviewShots {
         compose.setContent {
             CudoTheme(dark = true) {
                 BoardScreen(
-                    Board("a", "Vox Motif player", now, now, colorIndex = 0, camera = Camera(60f, 70f, 1f), items = items),
+                    Board("a", "Vox Motif player", now, now, colorIndex = 0, camera = Camera(60f, 70f, 1f), items = list),
                     onSaveCamera = {},
                     onSaveItems = {},
                     onRename = {},
@@ -861,4 +861,98 @@ class ReviewShots {
     @Config(qualifiers = REAL_INNER) @Test fun v9Inner() = keyboard("inner", 300)
     @Config(qualifiers = REAL_COVER) @Test fun v10Cover() = scrolled("cover")
     @Config(qualifiers = REAL_INNER) @Test fun v10Inner() = scrolled("inner")
+
+    // ---- frames and layers: the tree, the frame strip, clip, and their motion
+
+    /** The review board with the two screens clipped, inside a "Play flow" area, and a photo spilling off Player. */
+    private val framed: List<Item> by lazy {
+        val area = Item("ar", ItemKind.Frame, -5f, 60f, 480f, 400f, title = "Play flow")
+        val out = ArrayList<Item>()
+        out += area
+        for (it in items) {
+            out += if (it.id == "f1" || it.id == "f2") it.copy(clip = true) else it
+            if (it.id == "p2") out += Item("ph2", ItemKind.Photo, 175f, 120f, 110f, 80f, src = "land.jpg")
+        }
+        out
+    }
+
+    private fun frames(tag: String, screen: String, times: List<Long>) {
+        var at = 0L
+        for (ms in times) {
+            compose.mainClock.advanceTimeBy(ms - at)
+            at = ms
+            captureScreenRoboImage("$OUT/fl-$tag-${ms.toString().padStart(4, '0')}-$screen.png")
+        }
+        compose.mainClock.advanceTimeBy(1200)
+    }
+
+    private fun layersFlow(screen: String) {
+        board(list = framed)
+        shot("fl-board-$screen")
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Frames and layers").performClick()
+        frames("open", screen, listOf(16L, 60L, 120L, 180L, 250L, 350L, 600L))
+        compose.mainClock.autoAdvance = true
+        shot("fl-tree-$screen")
+        // Fold and unfold a frame.
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Open Home").performClick()
+        frames("unfold", screen, listOf(16L, 60L, 120L, 200L, 320L, 600L))
+        compose.mainClock.autoAdvance = true
+        // Find.
+        compose.onNodeWithContentDescription("Find on board").performTextReplacement("tap")
+        compose.mainClock.autoAdvance = false
+        frames("find", screen, listOf(16L, 80L, 160L, 300L, 600L))
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithContentDescription("Clear find").performClick()
+        compose.waitForIdle()
+        // Pick a row: the board glides there (and on the cover screen the panel shrinks away).
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Note: Tap plays the song").performClick()
+        frames("go", screen, listOf(16L, 80L, 160L, 240L, 360L, 500L, 800L))
+        compose.mainClock.autoAdvance = true
+        shot("fl-picked-$screen")
+        if (screen == "inner") {
+            // Hide from the picked row: the eye swaps and the row dims.
+            compose.mainClock.autoAdvance = false
+            compose.onNodeWithContentDescription("Hide").performClick()
+            frames("hide", screen, listOf(16L, 40L, 80L, 150L, 300L))
+            compose.mainClock.autoAdvance = true
+            shot("fl-hidden-$screen")
+            compose.onNodeWithContentDescription("Show").performClick()
+            compose.waitForIdle()
+            compose.mainClock.autoAdvance = false
+            compose.onNodeWithContentDescription("Close frames and layers").performClick()
+            frames("close", screen, listOf(16L, 50L, 100L, 150L, 200L, 250L, 400L))
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    private fun stripFlow(screen: String) {
+        board(list = framed)
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Frame strip").performClick()
+        frames("strip", screen, listOf(16L, 60L, 120L, 200L, 350L, 600L))
+        compose.mainClock.autoAdvance = true
+        shot("fl-strip-$screen")
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Step into Play flow").performClick()
+        frames("step", screen, listOf(16L, 45L, 90L, 150L, 240L, 350L, 600L))
+        compose.mainClock.autoAdvance = true
+        shot("fl-stepped-$screen")
+    }
+
+    private fun clipFlow(screen: String) {
+        board(selected = "f2", list = framed)
+        compose.onNode(hasContentDescription("Frame") and androidx.compose.ui.test.hasParent(hasContentDescription("Style rail"))).performClick()
+        compose.waitForIdle()
+        shot("fl-clip-$screen")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun layersCover() = layersFlow("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun layersInner() = layersFlow("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun stripCover() = stripFlow("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun stripInner() = stripFlow("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun clipCover() = clipFlow("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun clipInner() = clipFlow("inner")
 }

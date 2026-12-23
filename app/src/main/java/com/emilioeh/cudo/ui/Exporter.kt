@@ -133,7 +133,11 @@ object Exporter {
                     scale(scale, scale, pivot = Offset.Zero)
                     translate(-job.area.left, -job.area.top)
                 }) {
-                    with(painter) { for (item in job.items) drawItem(item) }
+                    with(painter) {
+                        val hid = com.emilioeh.cudo.model.hiddenIds(job.items)
+                        val clips = com.emilioeh.cudo.model.clipAreas(job.items)
+                        for (item in job.items) if (item.id !in hid) drawClipped(item, clips)
+                    }
                 }
             }
         }

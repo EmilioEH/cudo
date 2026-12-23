@@ -177,6 +177,10 @@ data class Item(
      * item's width or height measured from its middle (-0.5 to 0.5), so the stroke sizes with it.
      */
     val points: List<Float> = emptyList(),
+    /** Frames: a screen that hides whatever spills past its edge, rather than a labeled area. */
+    val clip: Boolean = false,
+    /** Kept but not shown or picked on the board; the layers list still has it. */
+    val hidden: Boolean = false,
 ) {
     val isLine get() = kind == ItemKind.Line
     val isDraw get() = kind == ItemKind.Draw
@@ -831,4 +835,47 @@ fun strokeItem(id: String, pts: List<Pair<Float, Float>>, argb: Long, width: Flo
         id = id, kind = ItemKind.Draw, x = cx, y = cy, w = w, h = h,
         color = Palette.BLACK, strokeArgb = argb, strokeWidth = width, points = norm,
     )
+}
+
+
+/**
+ * What sits inside [frame]: the items in front of it with their middle on it. Lines attached to
+ * items follow their items instead.
+ */
+fun insideFrame(frame: Item, list: List<Item>): List<Item> {
+    if (frame.kind != ItemKind.Frame) return emptyList()
+    val at = list.indexOfFirst { it.id == frame.id }
+    if (at < 0) return emptyList()
+    return list.drop(at + 1).filter {
+        frame.covers(it.x, it.y) && !(it.isLine && (it.fromId.isNotEmpty() || it.toId.isNotEmpty()))
+    }
+}
+
+/**
+ * For each item inside a clipped frame, the board area it shows in (left, top, right, bottom):
+ * the frame's edges, or where nested clipped frames overlap. Empty when nothing clips.
+ */
+fun clipAreas(list: List<Item>): Map<String, FloatArray> {
+    if (list.none { it.kind == ItemKind.Frame && it.clip }) return emptyMap()
+    val out = HashMap<String, FloatArray>()
+    for (f in list) {
+        if (f.kind != ItemKind.Frame || !f.clip) continue
+        val r = floatArrayOf(f.x - f.w / 2, f.y - f.h / 2, f.x + f.w / 2, f.y + f.h / 2)
+        for (c in insideFrame(f, list)) {
+            val was = out[c.id]
+            out[c.id] = if (was == null) r.copyOf() else floatArrayOf(maxOf(was[0], r[0]), maxOf(was[1], r[1]), minOf(was[2], r[2]), minOf(was[3], r[3]))
+        }
+    }
+    return out
+}
+
+/** Items not shown: hidden ones, and whatever sits inside a hidden frame. */
+fun hiddenIds(list: List<Item>): Set<String> {
+    if (list.none { it.hidden }) return emptySet()
+    val out = HashSet<String>()
+    for (it in list) if (it.hidden) {
+        out += it.id
+        if (it.kind == ItemKind.Frame) insideFrame(it, list).forEach { c -> out += c.id }
+    }
+    return out
 }

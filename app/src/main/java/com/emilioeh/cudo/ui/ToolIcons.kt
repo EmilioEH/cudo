@@ -474,6 +474,16 @@ object ToolIcons {
         solid { dot(12f, 12f, 3f) }
     }
 
+    /** The eye with a line through it: hidden. */
+    val EyeOff = icon("EyeOff") {
+        line {
+            moveTo(2.5f, 12f); curveTo(5.5f, 6.5f, 18.5f, 6.5f, 21.5f, 12f)
+            curveTo(18.5f, 17.5f, 5.5f, 17.5f, 2.5f, 12f); close()
+        }
+        solid { dot(12f, 12f, 3f) }
+        line { moveTo(4f, 20f); lineTo(20f, 4f) }
+    }
+
     /** Four squares, for the board itself. */
     val Grid = icon("Grid") {
         line {
