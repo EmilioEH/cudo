@@ -1200,7 +1200,8 @@ class ReviewShots {
 
     /** The board with a triangle where the blue note was, so it shows on both screens. */
     private val r8list: List<Item> by lazy {
-        items.filterNot { it.id == "s2" } + Item("tr", ItemKind.Box, -10f, 330f, 130f, 120f, color = Palette.RED, shape = com.emilioeh.cudo.model.Shape.Triangle)
+        items.map { if (it.id == "p2") Item("tr", ItemKind.Box, 110f, 20f, 130f, 120f, color = Palette.RED, strokeWidth = 4f, shape = com.emilioeh.cudo.model.Shape.Triangle) else it }
+            .map { if (it.isLine && it.toId == "p2") it.copy(toId = "tr") else it }
     }
 
     /** Drags on the board from one board point to another, slowly, as a finger would. */
@@ -1243,11 +1244,11 @@ class ReviewShots {
         tap("Points")
         shot("r8-5-points-on-$screen")
         // The top corner dragged over the bottom-left one: it catches at a right angle.
-        boardDrag(-10f, 270f, -72f, 262f)
+        boardDrag(110f, -40f, 50f, -48f)
         shot("r8-5-points-moved-$screen")
         val d = compose.activity.resources.displayMetrics.density
         compose.onNodeWithContentDescription("Board").performTouchInput {
-            click(androidx.compose.ui.geometry.Offset((55f - 60f) * d + width / 2f, (390f - 70f) * d + height / 2f))
+            click(androidx.compose.ui.geometry.Offset((175f - 60f) * d + width / 2f, (80f - 70f) * d + height / 2f))
         }
         compose.waitForIdle()
         tap("Set this corner to 16")
@@ -1257,7 +1258,7 @@ class ReviewShots {
     private fun r8Connect(screen: String) {
         board(selected = "s1", list = r8list)
         shot("r8-6-connect-dots-$screen")
-        boardDrag(110f, 241f, -10f, 330f)
+        boardDrag(29f, 170f, -120f, 150f)
         shot("r8-6-connect-joined-$screen")
     }
 
