@@ -715,6 +715,7 @@ fun BoardScreen(
         // The full panel slides the board over by its width; the rail only moves it when it would cover what's picked.
         val narrowRight = if (rightOpen && rightWidth > 0.dp) panelWidth(openScreen) else 0.dp
         val leftPanelWidth = if (openScreen) 300.dp else minOf(248.dp, maxWidth * 0.62f)
+        val stripWidth = if (openScreen) minOf(560.dp, maxWidth - 24.dp) else maxWidth - 24.dp
         val leftWidth = if (layersOpen && !typing && !cropping) leftPanelWidth else 0.dp
         val pushPx = with(density) { (leftWidth - narrowRight).toPx() }
         editor.insetLeft = with(density) { leftWidth.toPx() }
@@ -865,7 +866,7 @@ fun BoardScreen(
                         editor,
                         painter,
                         open = stripOpen,
-                        width = if (openScreen) minOf(560.dp, maxWidth - 24.dp) else maxWidth - 24.dp,
+                        width = stripWidth,
                         mapWidth = if (mapFolded) 150.dp else if (openScreen) 168.dp else 132.dp,
                     )
                     MiniMap(
