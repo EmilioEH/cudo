@@ -779,7 +779,10 @@ private fun ColorRowView(editor: BoardEditor, prop: ColorProp, openScreen: Boole
             } else {
                 Dot(prop.current, false, false, 28.dp, square = true)
             }
-            val named = prop.choices.firstOrNull { it.swatch != null && it.swatch == prop.current }?.label?.let { if (it == "Yours") "Your color" else it }
+            // A partly clear color still goes by its swatch's name, with its opacity beside the hex.
+    val solidCur = prop.current?.let { if (it == Look.NONE || it == Look.AUTO) it else ColorParts.solid(it) }
+    val clear = prop.current?.let { it != Look.NONE && it != Look.AUTO && ColorParts.alpha(it) < 1f } == true
+    val named = prop.choices.firstOrNull { it.swatch != null && it.swatch == solidCur }?.label?.let { if (it == "Yours") "Your color" else it }
             Text(
                 when {
                     prop.current == null -> "Mixed"
@@ -899,7 +902,7 @@ private fun ColorInline(editor: BoardEditor, prop: ColorProp, openScreen: Boolea
             )
             val cur = prop.current
             if (cur != null && cur != Look.AUTO && cur != Look.NONE) {
-                Text(Look.hex(cur), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, maxLines = 1)
+                Text(Look.hex(cur) + (ColorParts.percent(cur)?.let { " · $it" } ?: ""), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, maxLines = 1)
             }
         }
         @Composable
@@ -925,11 +928,20 @@ private fun ColorInline(editor: BoardEditor, prop: ColorProp, openScreen: Boolea
         val cols = if (rows <= 1) most else (count + rows - 1) / rows
         FlowRow(maxItemsInEachRow = cols, modifier = Modifier.width(PANEL_TAP * cols)) {
             for (choice in prop.choices.filter { !it.rainbow && !(it.label == "Yours" && it.swatch in recent) }) {
-                Cell(choice.description, choice.on, {
+                val sw = choice.swatch
+                val real = sw != null && sw != Look.NONE && sw != Look.AUTO
+                val on = choice.on || (clear && real && sw == solidCur)
+                Cell(choice.description, on, {
                     more = false
-                    choice.onClick()
+                    val cur = prop.current
+                    if (clear && real && apply != null && cur != null) {
+                        // Another swatch keeps the opacity you set.
+                        editor.restyle { apply(it, (cur and 0xFF000000L) or (sw!! and 0xFFFFFFL)) }
+                    } else {
+                        choice.onClick()
+                    }
                 }) {
-                    if (choice.swatch != null) Dot(choice.swatch, false, choice.on, 38.dp) else if (choice.icon != null) Icon(choice.icon, contentDescription = null)
+                    if (sw != null) Dot(sw, false, on, 38.dp) else if (choice.icon != null) Icon(choice.icon, contentDescription = null)
                 }
             }
             if (apply != null) {
@@ -952,6 +964,10 @@ private fun ColorInline(editor: BoardEditor, prop: ColorProp, openScreen: Boolea
                     Icon(ToolIcons.Eyedropper, contentDescription = null, modifier = Modifier.size(22.dp), tint = if (picking) scheme.onSecondaryContainer else scheme.onSurface)
                 }
             }
+        }
+        val now = prop.current
+        if (apply != null && now != null && now != Look.NONE && now != Look.AUTO) {
+            ColorSliders(editor, prop.name, now, apply)
         }
         if (more && apply != null) {
             val cur = prop.current

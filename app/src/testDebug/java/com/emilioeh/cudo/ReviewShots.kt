@@ -28,6 +28,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performImeAction
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -1394,10 +1396,19 @@ class ReviewShots {
         board(selected = "p2")
         tap("Fill")
         shot("cs-fill-$screen")
-        if (compose.onAllNodes(hasContentDescription("More colors")).fetchSemanticsNodes().isNotEmpty()) {
-            tap("More colors")
-            shot("cs-more-$screen")
-        }
+        compose.onNodeWithContentDescription("Opacity slider")
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(0.6f) }
+        shot("cs-opacity-60-$screen")
+        compose.onNodeWithContentDescription("Opacity slider")
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(1f) }
+        val sat = compose.onNodeWithContentDescription("Saturation number")
+        sat.performClick()
+        sat.performTextReplacement("40")
+        sat.performImeAction()
+        shot("cs-saturation-40-$screen")
+        compose.onNodeWithContentDescription("Value slider")
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(0.7f) }
+        shot("cs-value-70-$screen")
     }
 
     @Config(qualifiers = REAL_COVER) @Test fun csCover() = colorBase("cover")
