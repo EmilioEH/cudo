@@ -1162,21 +1162,13 @@ class ReviewShots {
         items + Item("tr", ItemKind.Box, 380f, 120f, 150f, 130f, color = Palette.RED, shape = com.emilioeh.cudo.model.Shape.Triangle)
     }
 
-    private fun bases(screen: String) {
-        board(list = withTriangle)
-        shot("dz-board-$screen")
-        board(selected = "tr", list = withTriangle)
-        shot("dz-tri-$screen")
-        board(selected = "s1", list = withTriangle)
-        shot("dz-sticky-$screen")
-        board(selected = "f2", list = framed)
-        shot("dz-frame-$screen")
-        board(selected = "ph", list = withTriangle)
-        shot("dz-photo-$screen")
-        board(list = withTriangle)
-        tap("Open menu")
-        tap("Draw with the pencil")
-        shot("dz-pencil-$screen")
+    private fun base(screen: String, name: String, selected: String? = null, list: List<Item> = withTriangle, pencil: Boolean = false) {
+        board(selected = selected, list = list)
+        if (pencil) {
+            tap("Open menu")
+            tap("Draw with the pencil")
+        }
+        shot("dz-$name-$screen")
     }
 
     private fun settingsBase(screen: String) {
@@ -1189,8 +1181,18 @@ class ReviewShots {
         captureScreenRoboImage("$OUT/dz-settings-$screen.png")
     }
 
-    @Config(qualifiers = REAL_COVER) @Test fun dzBasesCover() = bases("cover")
-    @Config(qualifiers = REAL_INNER) @Test fun dzBasesInner() = bases("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun dzBoardCover() = base("cover", "board")
+    @Config(qualifiers = REAL_INNER) @Test fun dzBoardInner() = base("inner", "board")
+    @Config(qualifiers = REAL_COVER) @Test fun dzTriCover() = base("cover", "tri", "tr")
+    @Config(qualifiers = REAL_INNER) @Test fun dzTriInner() = base("inner", "tri", "tr")
+    @Config(qualifiers = REAL_COVER) @Test fun dzStickyCover() = base("cover", "sticky", "s1")
+    @Config(qualifiers = REAL_INNER) @Test fun dzStickyInner() = base("inner", "sticky", "s1")
+    @Config(qualifiers = REAL_COVER) @Test fun dzFrameCover() = base("cover", "frame", "f2", framed)
+    @Config(qualifiers = REAL_INNER) @Test fun dzFrameInner() = base("inner", "frame", "f2", framed)
+    @Config(qualifiers = REAL_COVER) @Test fun dzPhotoCover() = base("cover", "photo", "ph")
+    @Config(qualifiers = REAL_INNER) @Test fun dzPhotoInner() = base("inner", "photo", "ph")
+    @Config(qualifiers = REAL_COVER) @Test fun dzPencilCover() = base("cover", "pencil", pencil = true)
+    @Config(qualifiers = REAL_INNER) @Test fun dzPencilInner() = base("inner", "pencil", pencil = true)
     @Config(qualifiers = REAL_COVER) @Test fun dzSettingsCover() = settingsBase("cover")
     @Config(qualifiers = REAL_INNER) @Test fun dzSettingsInner() = settingsBase("inner")
 }
