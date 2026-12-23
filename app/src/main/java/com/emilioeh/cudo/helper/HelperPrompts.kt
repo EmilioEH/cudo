@@ -90,14 +90,20 @@ ${numbered(texts)}
         return s.takeIf { it.themes.isNotEmpty() || it.decided.isNotEmpty() || it.next.isNotEmpty() }
     }
 
-    fun names(texts: List<String>, current: String, photos: Int, others: String = ""): String = """
-Suggest 3 short names for a frame on a whiteboard, each 1 to 4 words, in sentence case, each different in style.
-${if (current.isNotBlank() && !Regex("Frame( \\d+)?").matches(current)) "Its name now is \"$current\".\n" else ""}${if (texts.isNotEmpty()) "What is in it:\n${numbered(texts)}\n" else ""}${if (photos > 0) "It holds the photos shown.\n" else ""}${if (others.isNotBlank()) "It also holds $others.\n" else ""}Answer with JSON only, like ["Name one","Name two","Name three"].
+    /** Words that make a name say nothing about what the frame holds. */
+    val vagueNames = setOf("collection", "space", "memories", "memory", "moments", "visual", "creative", "ideas", "stuff", "things", "board", "gallery", "showcase", "journey", "vibes", "inspiration")
+
+    fun names(texts: List<String>, current: String, picture: Boolean, holds: String = ""): String = """
+Name a frame on a whiteboard. The name should tell its owner at a glance what this frame is about, like a folder name.
+${if (picture) "The picture shows the frame as it looks on the board. Look closely: read any words in it, notice what the pictures inside show (for example app screens, a chart, a room, people) and what any hand-drawn circles or arrows point at.\n" else ""}${if (texts.isNotEmpty()) "Text in the frame:\n${numbered(texts)}\n" else ""}${if (holds.isNotBlank()) "The frame holds $holds.\n" else ""}${if (current.isNotBlank() && !Regex("Frame( \\d+)?").matches(current)) "Its name now is \"$current\".\n" else ""}First say in one short sentence what the frame is about. Then give 3 names, each 2 to 4 words, in sentence case, specific to this frame, like "Undo button feedback" or "Login screen bugs". Don't use vague words like collection, space, memories, visual, creative or ideas.
+Answer with JSON only: {"about":"...","names":["...","...","..."]}
 """.trim()
 
     fun parseNames(answer: String): List<String> {
-        val json = (extract(answer) as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.trim('"')?.take(40)?.takeIf { s -> s.isNotEmpty() } }
-            ?.distinct()?.take(3)
+        val found = extract(answer)
+        val list = (found as? JsonArray) ?: ((found as? JsonObject)?.get("names") as? JsonArray)
+        val json = list?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.trim('"')?.take(40)?.takeIf { s -> s.isNotEmpty() } }
+            ?.distinct()?.sortedBy { n -> n.lowercase().split(' ').count { it in vagueNames } }?.take(3)
         if (!json.isNullOrEmpty()) return json
         // Without JSON, take short lines that read like names: "1. Bug report", "- Fixes", "\"Undo bug\"".
         return answer.lineSequence()

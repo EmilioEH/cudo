@@ -40,6 +40,8 @@ class BoardHelper(
     private val photosDir: () -> File?,
     /** Shows a message; with an action label, the callback runs if the action is tapped. */
     private val tell: (String, String?, (() -> Unit)?) -> Unit,
+    /** A picture of a frame as it shows on the board, its longest side [Int] pixels. */
+    private val framePicture: suspend (Item, Int) -> ByteArray? = { _, _ -> null },
 ) {
     /** What the helper is busy with, like "Sorting 9 notes…", or null. */
     var busy by mutableStateOf<String?>(null)
@@ -217,20 +219,20 @@ class BoardHelper(
     suspend fun nameIdeas(frameId: String): NameResult {
         val f = editor.items.firstOrNull { it.id == frameId } ?: return NameResult.Problem("This frame is gone")
         val inside = insideFrame(f, editor.items)
-        val words = inside.mapNotNull { it.text.takeIf { t -> it.kind.hasText && t.isNotBlank() } ?: it.title.takeIf { t -> it.kind == ItemKind.Frame && t.isNotBlank() } }.take(30)
-        val photoItems = inside.filter { it.kind == ItemKind.Photo }
-        val others = HelperPrompts.counted(inside.filter { it.kind != ItemKind.Photo && !(it.kind.hasText && it.text.isNotBlank()) }.map { kindWord(it.kind) })
-        val photos = if (words.size < 2) withContext(Dispatchers.IO) { photoItems.take(2).mapNotNull { runCatching { jpeg(it.src, 384) }.getOrNull() } } else emptyList()
         if (inside.isEmpty()) return NameResult.Problem("Put something in the frame first, like notes or photos")
-        val photoWords = if (photoItems.isNotEmpty() && photos.isEmpty()) HelperPrompts.counted(photoItems.map { "photo" }) else ""
-        val extra = listOf(others, photoWords).filter { it.isNotBlank() }.joinToString(" and ")
+        val words = inside.mapNotNull { it.text.takeIf { t -> it.kind.hasText && t.isNotBlank() } ?: it.title.takeIf { t -> it.kind == ItemKind.Frame && t.isNotBlank() } }.take(30)
+        val looks = HelperPrompts.counted(inside.filter { !(it.kind.hasText && it.text.isNotBlank()) }.map { kindWord(it.kind) })
+        // The helper looks at the whole frame as one picture, unless it is only words.
+        val needsLook = inside.any { it.kind == ItemKind.Photo || it.kind == ItemKind.Draw || it.kind == ItemKind.Icon } || words.size < 2
+        val picture = if (needsLook) framePicture(f, 896) else null
         var problem: Throwable? = null
-        var answer = runCatching { Helper.ask(context, HelperPrompts.names(words, f.title, photos.size, extra), photos) }
+        var answer = runCatching { Helper.ask(context, HelperPrompts.names(words, f.title, picture != null, looks), listOfNotNull(picture)) }
             .onFailure { if (it is CancellationException) throw it; problem = it }.getOrNull()
-        // If the photos tripped it up, ask again from words alone.
-        if (answer == null && photos.isNotEmpty()) {
-            answer = runCatching { Helper.ask(context, HelperPrompts.names(words, f.title, 0, HelperPrompts.counted(photoItems.map { "photo" }) + if (others.isNotBlank()) " and $others" else ""), emptyList()) }
+        // If the picture tripped it up, ask again from words alone, and keep a note for Settings.
+        if (answer == null && picture != null) {
+            answer = runCatching { Helper.ask(context, HelperPrompts.names(words, f.title, false, looks), emptyList()) }
                 .onFailure { if (it is CancellationException) throw it; problem = it }.getOrNull()
+            if (answer != null) Helper.noteProblem(context, problem, "Name ideas couldn't look at the frame")
         }
         if (answer == null) {
             Helper.noteProblem(context, problem, "Name ideas")
@@ -245,7 +247,8 @@ class BoardHelper(
     }
 
     private fun kindWord(k: ItemKind) = when (k) {
-        ItemKind.Draw -> "drawing"
+        ItemKind.Draw -> "hand-drawn mark"
+        ItemKind.Photo -> "picture"
         ItemKind.Sticky -> "sticky note"
         ItemKind.Icon -> "icon"
         ItemKind.Frame -> "frame"

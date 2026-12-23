@@ -1530,7 +1530,7 @@ class ReviewShots {
                     "{\"groups\":[" + g.entries.joinToString(",") { "{\"name\":\"${it.key}\",\"notes\":${it.value}}" } + "]}"
                 }
                 prompt.startsWith("Sum up") -> "{\"themes\":[\"People want dark mode, offline maps, widgets and sharing\",\"Sign-in and checkout feel slow\",\"The price feels high\"],\"decided\":[],\"next\":[\"Fix the login failures\",\"Shorten onboarding\",\"Try a cheaper plan\"]}"
-                prompt.startsWith("Suggest 3 short names") -> "[\"App feedback\",\"Wish list\",\"User pains\"]"
+                prompt.startsWith("Name a frame") -> "{\"about\":\"Notes from an app review\",\"names\":[\"App feedback\",\"Wish list\",\"User pains\"]}"
                 prompt.startsWith("Fill text boxes") -> "[" + lines.joinToString(",") { l ->
                     when {
                         "Name" in l -> "\"Maya Torres\""

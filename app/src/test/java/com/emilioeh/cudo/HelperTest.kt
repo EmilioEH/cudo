@@ -77,4 +77,9 @@ class HelperTest {
     @org.junit.Test fun countedKinds() {
         org.junit.Assert.assertEquals("2 photos and a drawing", com.emilioeh.cudo.helper.HelperPrompts.counted(listOf("photo", "drawing", "photo")))
     }
+
+    @org.junit.Test fun namesFromObjectSkipVague() {
+        val got = com.emilioeh.cudo.helper.HelperPrompts.parseNames("{\"about\":\"Undo button notes\",\"names\":[\"Visual collection\",\"Undo button feedback\",\"Toolbar fixes\",\"Creative space\"]}")
+        org.junit.Assert.assertEquals(listOf("Undo button feedback", "Toolbar fixes", "Visual collection"), got)
+    }
 }

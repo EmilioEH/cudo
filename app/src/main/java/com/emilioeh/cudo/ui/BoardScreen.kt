@@ -150,6 +150,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.graphics.asAndroidBitmap
 import com.emilioeh.cudo.model.Item
 import com.emilioeh.cudo.model.ItemKind
 import com.emilioeh.cudo.model.Palette
@@ -305,7 +306,27 @@ fun BoardScreen(
             if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) onAction?.invoke()
         }
     }
-    val helper = remember(editor) { BoardHelper(context, editor, scope, { photosDir }, ::tellAction) }
+    // A picture of a whole frame, drawn like an export, so the helper sees notes, photos and marks together.
+    val helperMeasurer = rememberTextMeasurer(cacheSize = 8)
+    val helperPainter = remember(helperMeasurer) { ItemPainter(helperMeasurer) }
+    val helperPhotos = androidx.compose.runtime.rememberUpdatedState(photoSource ?: library)
+    val framePicture: suspend (com.emilioeh.cudo.model.Item, Int) -> ByteArray? = { frame, edge ->
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val job = Exporter.frameJob(editor.items, frame)
+                val scale = edge / maxOf(job.area.width, job.area.height).coerceAtLeast(1f)
+                val source = ExportPhotos(photosDir, helperPhotos.value)
+                source.load(job, scale)
+                helperPainter.photos = source
+                val image = Exporter.render(helperPainter, job, scale).asAndroidBitmap()
+                java.io.ByteArrayOutputStream().use { out ->
+                    image.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
+                    out.toByteArray()
+                }
+            }.getOrNull()
+        }
+    }
+    val helper = remember(editor) { BoardHelper(context, editor, scope, { photosDir }, ::tellAction, framePicture) }
     var helperOpen by remember { mutableStateOf(false) }
     LaunchedEffect(editor.selectedIds) { helperOpen = false }
     // Keeps up with the helper's download, and carries on with what was asked once it lands.
