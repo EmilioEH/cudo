@@ -157,7 +157,8 @@ class BoardHelper(
             val (after, areas) = HelperLayout.sort(editor.items, named, editor::helperId)
             editor.applyHelper(after, areas.toSet())
             // The view glides to show the sorted notes, keeping the new areas picked.
-            editor.glideTo(f?.id ?: areas.first(), pickIt = false)
+            val shown = after.filter { it.id in areas }
+            editor.glideToShow(floatArrayOf(shown.minOf { it.bounds()[0] }, shown.minOf { it.bounds()[1] } - 30f, shown.maxOf { it.bounds()[2] }, shown.maxOf { it.bounds()[3] }))
             tell("Sorted ${ordered.size} notes into ${areas.size} groups", "Undo") { editor.undo() }
         }
     }

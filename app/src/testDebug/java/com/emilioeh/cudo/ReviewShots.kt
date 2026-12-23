@@ -1611,6 +1611,19 @@ class ReviewShots {
 
     @Config(qualifiers = REAL_COVER) @Test fun hpNamesOffCover() = hnamesOff("cover")
 
+    private fun probe(ideas: (@androidx.compose.runtime.Composable ((String) -> Unit) -> Unit)?) {
+        compose.setContent { CudoTheme(dark = true) { com.emilioeh.cudo.ui.RenameDialog("Kickoff brainstorm", {}, {}, title = "Name frame", ideas = ideas) } }
+        compose.waitForIdle()
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun probeDialogPlain() = probe(null)
+    @Config(qualifiers = REAL_COVER) @Test fun probeDialogText() = probe { androidx.compose.material3.Text("Ideas") }
+    @Config(qualifiers = REAL_COVER) @Test fun probeDialogIdeas() = probe { pick ->
+        androidx.compose.runtime.CompositionLocalProvider(com.emilioeh.cudo.ui.LocalNameIdeas provides com.emilioeh.cudo.ui.NameIdeasSource(false, { emptyList() }, {})) {
+            com.emilioeh.cudo.ui.NameIdeas("f", pick)
+        }
+    }
+
     private fun hdownload(screen: String) {
         withHelper(false)
         board(selected = "n0", list = pile)

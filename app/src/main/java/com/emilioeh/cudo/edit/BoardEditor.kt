@@ -2360,6 +2360,15 @@ class BoardEditor(
         glide = target
     }
 
+    /** Glides the view to show the board area [b] (left, top, right, bottom), zooming out if needed but never in. */
+    fun glideToShow(b: FloatArray) {
+        val room = (width - insetLeft - insetRight).coerceAtLeast(width * 0.3f)
+        val fit = cam.fitting(b, room, height * 0.8f, density, margin = FIT_MARGIN)
+        val z = minOf(cam.zoom, fit.zoom)
+        val shift = (insetLeft - insetRight) / 2f / (z * density)
+        glide = Camera((b[0] + b[2]) / 2f - shift, (b[1] + b[3]) / 2f, cam.zoom).withZoom(z)
+    }
+
     /** Sets the view during a glide, keeping what's picked. */
     fun moveView(to: Camera) {
         camera.value = to
