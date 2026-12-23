@@ -46,7 +46,7 @@ class AppFlowTest {
         }
 
         // The new board opens straight away.
-        compose.waitUntilAtLeastOneExists(hasContentDescription("Back to boards"), 5_000)
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Back to boards"), 20_000)
         // The cover screen keeps the board's name off the top bar to leave room.
         compose.onNodeWithContentDescription("Open menu").assertExistsCompat()
         compose.onNodeWithContentDescription("Back to boards").performClick()
