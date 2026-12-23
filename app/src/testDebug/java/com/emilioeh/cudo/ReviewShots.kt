@@ -1333,28 +1333,31 @@ class ReviewShots {
         bars(keyboard = 0)
         shot("r8-8-cut-start-$screen")
         val photo = compose.onNodeWithContentDescription("Photo to cut out")
-        photo.performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.15f, height * 0.15f)) }
+        // A spot on the photo, as shares of its width and height, in the area around it.
+        fun androidx.compose.ui.test.TouchInjectionScope.on(u: Float, v: Float): androidx.compose.ui.geometry.Offset {
+            val k = kotlin.math.min(width / 800f, height / 560f)
+            return androidx.compose.ui.geometry.Offset((width - 800f * k) / 2f + u * 800f * k, (height - 560f * k) / 2f + v * 560f * k)
+        }
+        photo.performTouchInput { click(on(0.15f, 0.15f)) }
         shot("r8-8-cut-sky-gone-$screen")
         tap("Circle")
         photo.performTouchInput {
-            val cx = width * 0.775f
-            val cy = height * 0.268f
-            val r = width * 0.13f
-            down(androidx.compose.ui.geometry.Offset(cx + r, cy))
+            val r = 0.12f
+            down(on(0.775f + r, 0.268f))
             for (k in 1..36) {
                 advanceEventTime(16L)
                 val a = k * 10.0 * kotlin.math.PI / 180.0
-                moveTo(androidx.compose.ui.geometry.Offset(cx + r * kotlin.math.cos(a).toFloat(), cy + r * kotlin.math.sin(a).toFloat()))
+                moveTo(on(0.775f + r * kotlin.math.cos(a).toFloat(), 0.268f + r * 1.43f * kotlin.math.sin(a).toFloat()))
             }
             up()
         }
         shot("r8-8-cut-sun-gone-$screen")
         tap("Brush")
         photo.performTouchInput {
-            down(androidx.compose.ui.geometry.Offset(width * 0.05f, height * 0.85f))
+            down(on(0.05f, 0.85f))
             for (k in 1..20) {
                 advanceEventTime(16L)
-                moveTo(androidx.compose.ui.geometry.Offset(width * (0.05f + 0.015f * k), height * (0.85f + 0.04f * kotlin.math.sin(k / 3f))))
+                moveTo(on(0.05f + 0.015f * k, 0.85f + 0.04f * kotlin.math.sin(k / 3f)))
             }
             up()
         }
