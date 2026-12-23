@@ -1,0 +1,24 @@
+name: Helper probe
+on:
+  push:
+    branches: [helper-probe]
+    paths: ['tools/helper-probe/**', '.github/workflows/helper-probe.yml']
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q litert-lm-api huggingface_hub
+      - name: Download Gemma 4 E2B
+        run: |
+          python - <<'PY'
+          from huggingface_hub import hf_hub_download
+          for f in ["gemma-4-E2B-it.litertlm"]:
+              print(hf_hub_download("litert-community/gemma-4-E2B-it-litert-lm", f, local_dir="model"))
+          PY
+      - name: Run prompts
+        run: python tools/helper-probe/probe.py model/gemma-4-E2B-it.litertlm
