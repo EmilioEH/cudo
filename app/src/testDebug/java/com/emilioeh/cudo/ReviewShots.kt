@@ -955,4 +955,80 @@ class ReviewShots {
     @Config(qualifiers = REAL_INNER) @Test fun stripInner() = stripFlow("inner")
     @Config(qualifiers = REAL_COVER) @Test fun clipCover() = clipFlow("cover")
     @Config(qualifiers = REAL_INNER) @Test fun clipInner() = clipFlow("inner")
+
+    // ---- motion pass: the parts that still open the old way, open and shut, on the cover screen
+
+    private fun menuLine(line: String) {
+        tap("Board menu")
+        compose.onNodeWithText(line).performClick()
+        compose.waitForIdle()
+    }
+
+    private fun back() {
+        compose.activity.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(600)
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun motionPassCover() {
+        board()
+        shot("mp-board-cover")
+        tap("Board menu")
+        shot("mp-burger-cover")
+        back()
+        tap("Mode: Cudo, tap to change")
+        shot("mp-mode-cover")
+        back()
+        tap("Hide map")
+        shot("mp-pill-cover")
+        compose.onNodeWithContentDescription("Show map", substring = true).performClick()
+        compose.waitForIdle()
+        menuLine("Rename")
+        shot("mp-rename-cover")
+        back()
+        menuLine("Export")
+        shot("mp-export-cover")
+        back()
+        menuLine("Settings")
+        shot("mp-settings-cover")
+        back()
+        shot("mp-after-settings-cover")
+        compose.onNodeWithContentDescription("Board").performTouchInput {
+            longClick(androidx.compose.ui.geometry.Offset(400f * compose.activity.resources.displayMetrics.density, 200f * compose.activity.resources.displayMetrics.density))
+        }
+        compose.waitForIdle()
+        shot("mp-ring-cover")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun motionPassMessageCover() {
+        board()
+        menuLine("Duplicate board")
+        compose.mainClock.advanceTimeBy(300)
+        shot("mp-message-cover")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun motionPassFullPanelCover() {
+        board(selected = "s1")
+        shot("mp-picked-cover")
+        compose.onNodeWithContentDescription("Style rail").performTouchInput { longClick() }
+        compose.waitForIdle()
+        shot("mp-full-panel-cover")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun motionPassBoardsCover() {
+        compose.setContent {
+            CudoTheme(dark = true) {
+                com.emilioeh.cudo.ui.BoardsScreen(
+                    listOf(
+                        Board("a", "Vox Motif player", now, now, colorIndex = 0, camera = Camera(60f, 70f, 1f), items = items),
+                        Board("b", "Kitchen ideas", now - 86_400_000L, now - 86_400_000L, colorIndex = 2),
+                        Board("c", "Trip photos", now - 3 * 86_400_000L, now - 3 * 86_400_000L, colorIndex = 4),
+                    ),
+                    now, androidx.compose.material3.SnackbarHostState(), {}, {}, { _, _ -> }, {}, {},
+                )
+            }
+        }
+        bars(keyboard = 0)
+        shot("mp-boards-cover")
+    }
 }
