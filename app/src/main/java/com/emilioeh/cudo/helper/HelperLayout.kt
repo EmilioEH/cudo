@@ -39,7 +39,14 @@ object HelperLayout {
             .minByOrNull { it.w * it.h }
         val left = parent?.let { it.x - it.w / 2 + FRAME_PAD } ?: bl
         val top = (parent?.let { it.y - it.h / 2 + TITLE_ROOM + 10f } ?: bt) + 4f
-        val rowWidth = max(max(parent?.w?.minus(2 * FRAME_PAD) ?: 0f, br - bl), 3 * (cellW + GAP) + 2 * PAD)
+        // Up to three areas side by side, so the frame grows wider rather than very tall.
+        val widths = groups.map { (_, ids) ->
+            val n = ids.count { it in byId }
+            val cols = min(3, max(1, ceil(sqrt(n.toDouble())).toInt()))
+            PAD * 2 + cols * cellW + (cols - 1) * GAP
+        }
+        val three = widths.take(3).sum() + AREA_GAP * (minOf(3, widths.size) - 1)
+        val rowWidth = max(max(parent?.w?.minus(2 * FRAME_PAD) ?: 0f, br - bl), three)
 
         val areas = ArrayList<Item>()
         val moved = HashMap<String, Item>()

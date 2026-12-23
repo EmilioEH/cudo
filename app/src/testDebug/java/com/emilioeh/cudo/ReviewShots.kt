@@ -1594,10 +1594,22 @@ class ReviewShots {
         withHelper()
         board(selected = "kick", list = pile)
         tap("Cudo helper")
-        tap("Name ideas")
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Wish list").fetchSemanticsNodes().isNotEmpty() }
-        shot("hp-names-$screen")
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Name ideas").performClick()
+        repeat(10) { compose.mainClock.advanceTimeBy(300) }
+        captureScreenRoboImage("$OUT/hp-names-$screen.png")
     }
+
+    /** The name dialog on its own, helper off: settles when nothing loops. */
+    private fun hnamesOff(screen: String) {
+        withHelper(false)
+        board(selected = "kick", list = pile)
+        tap("Cudo helper")
+        tap("Name ideas")
+        compose.onNodeWithText("Get name ideas").assertExists()
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun hpNamesOffCover() = hnamesOff("cover")
 
     private fun hdownload(screen: String) {
         withHelper(false)
@@ -1627,7 +1639,6 @@ class ReviewShots {
                             com.emilioeh.cudo.helper.CollageSuggest.apply(col, com.emilioeh.cudo.model.CollageLayout.FourBigTop, listOf(0, 1, 2, 3), infos, listOf(0xFFFFFFFF, 0xFFF3EEE6, 0xFFE6E8EB, 0xFF2B2F36, 0xFF000000, 0xFFF6D6DE, 0xFFD7E7F7)) to "Kept the face whole and matched the background"
                         },
                     )
-                    com.emilioeh.cudo.ui.CudoMessageHost(snack, androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.TopCenter).padding(top = 60.dp))
                 }
             }
         }

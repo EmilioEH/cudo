@@ -156,6 +156,8 @@ class BoardHelper(
             val named = groups.map { (name, idx) -> name to idx.map { ordered[it].id } }
             val (after, areas) = HelperLayout.sort(editor.items, named, editor::helperId)
             editor.applyHelper(after, areas.toSet())
+            // The view glides to show the sorted notes, keeping the new areas picked.
+            editor.glideTo(f?.id ?: areas.first(), pickIt = false)
             tell("Sorted ${ordered.size} notes into ${areas.size} groups", "Undo") { editor.undo() }
         }
     }
