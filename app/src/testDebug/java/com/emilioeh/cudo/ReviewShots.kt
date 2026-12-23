@@ -1498,6 +1498,8 @@ class ReviewShots {
         shot("ai-collage-$screen")
     }
 
+    @Config(qualifiers = REAL_COVER) @Test fun aiEmptyCover() { board(selected = null, list = pile); shot("ai-empty-cover") }
+    @Config(qualifiers = REAL_INNER) @Test fun aiEmptyInner() { board(selected = null, list = pile); shot("ai-empty-inner") }
     @Config(qualifiers = REAL_COVER) @Test fun aiPileCover() = aiBase("cover")
     @Config(qualifiers = REAL_INNER) @Test fun aiPileInner() = aiBase("inner")
     @Config(qualifiers = REAL_COVER) @Test fun aiFrameCover() = aiFrame("cover")
