@@ -57,7 +57,9 @@ fun ColorChooser(initial: Long, onChange: (Long) -> Unit, modifier: Modifier = M
     var editingHex by remember { mutableStateOf(false) }
     val shownHex = if (editingHex) hexText else Look.hex(current)
 
-    fun send() = onChange(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value)).toLong() and 0xFFFFFFFFL)
+    // The opacity stays as it was; the sliders under the swatches change it.
+    val alphaBits = if (initial == Look.NONE || initial == Look.AUTO) 0xFF000000L else (initial and 0xFF000000L).let { if (it == 0L) 0xFF000000L else it }
+    fun send() = onChange((android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value)).toLong() and 0xFFFFFFL) or alphaBits)
 
     fun setFromHex(argb: Long) {
         val hsv = FloatArray(3)

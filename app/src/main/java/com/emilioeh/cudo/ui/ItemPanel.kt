@@ -417,7 +417,7 @@ private fun HeaderRow(header: PanelHeader, openScreen: Boolean) {
                     Icon(ToolIcons.ChevronDown, contentDescription = null, modifier = Modifier.padding(start = 4.dp).size(16.dp), tint = scheme.onSurfaceVariant)
                 }
             }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = RoundedCornerShape(16.dp)) {
+            GrowMenu(expanded = open, onDismissRequest = { open = false }, shape = RoundedCornerShape(16.dp)) {
                 for (k in header.kinds) {
                     DropdownMenuItem(
                         text = { Text(k.label) },
@@ -779,7 +779,9 @@ private fun ColorRowView(editor: BoardEditor, prop: ColorProp, openScreen: Boole
             } else {
                 Dot(prop.current, false, false, 28.dp, square = true)
             }
-            val named = prop.choices.firstOrNull { it.swatch != null && it.swatch == prop.current }?.label?.let { if (it == "Yours") "Your color" else it }
+            // A partly clear color still goes by its swatch's name.
+            val solidCur = prop.current?.let { if (it == Look.NONE || it == Look.AUTO) it else ColorParts.solid(it) }
+            val named = prop.choices.firstOrNull { it.swatch != null && it.swatch == solidCur }?.label?.let { if (it == "Yours") "Your color" else it }
             Text(
                 when {
                     prop.current == null -> "Mixed"
@@ -870,7 +872,10 @@ private fun ColorInline(editor: BoardEditor, prop: ColorProp, openScreen: Boolea
     if (more) DisposableEffect(prop.name) { onDispose { editor.restyleDone() } }
     val picking = apply != null && editor.colorPick != null
     val recent = if (apply != null) editor.recentColors else emptyList()
-    val named = prop.choices.firstOrNull { it.swatch != null && it.swatch == prop.current }?.label?.let { if (it == "Yours") "Your color" else it }
+    // A partly clear color still goes by its swatch's name, with its opacity beside the hex.
+    val solidCur = prop.current?.let { if (it == Look.NONE || it == Look.AUTO) it else ColorParts.solid(it) }
+    val clear = prop.current?.let { it != Look.NONE && it != Look.AUTO && ColorParts.alpha(it) < 1f } == true
+    val named = prop.choices.firstOrNull { it.swatch != null && it.swatch == solidCur }?.label?.let { if (it == "Yours") "Your color" else it }
     val nowName = when {
         prop.current == null -> "Mixed"
         prop.current == Look.AUTO -> "Automatic"
@@ -899,7 +904,7 @@ private fun ColorInline(editor: BoardEditor, prop: ColorProp, openScreen: Boolea
             )
             val cur = prop.current
             if (cur != null && cur != Look.AUTO && cur != Look.NONE) {
-                Text(Look.hex(cur), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, maxLines = 1)
+                Text(Look.hex(cur) + (ColorParts.percent(cur)?.let { " · $it" } ?: ""), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, maxLines = 1)
             }
         }
         @Composable
@@ -925,11 +930,20 @@ private fun ColorInline(editor: BoardEditor, prop: ColorProp, openScreen: Boolea
         val cols = if (rows <= 1) most else (count + rows - 1) / rows
         FlowRow(maxItemsInEachRow = cols, modifier = Modifier.width(PANEL_TAP * cols)) {
             for (choice in prop.choices.filter { !it.rainbow && !(it.label == "Yours" && it.swatch in recent) }) {
-                Cell(choice.description, choice.on, {
+                val sw = choice.swatch
+                val real = sw != null && sw != Look.NONE && sw != Look.AUTO
+                val on = choice.on || (clear && real && sw == solidCur)
+                Cell(choice.description, on, {
                     more = false
-                    choice.onClick()
+                    val cur = prop.current
+                    if (clear && real && apply != null && cur != null) {
+                        // Another swatch keeps the opacity you set.
+                        editor.restyle { apply(it, (cur and 0xFF000000L) or (sw!! and 0xFFFFFFL)) }
+                    } else {
+                        choice.onClick()
+                    }
                 }) {
-                    if (choice.swatch != null) Dot(choice.swatch, false, choice.on, 38.dp) else if (choice.icon != null) Icon(choice.icon, contentDescription = null)
+                    if (sw != null) Dot(sw, false, on, 38.dp) else if (choice.icon != null) Icon(choice.icon, contentDescription = null)
                 }
             }
             if (apply != null) {
@@ -952,6 +966,10 @@ private fun ColorInline(editor: BoardEditor, prop: ColorProp, openScreen: Boolea
                     Icon(ToolIcons.Eyedropper, contentDescription = null, modifier = Modifier.size(22.dp), tint = if (picking) scheme.onSecondaryContainer else scheme.onSurface)
                 }
             }
+        }
+        val now = prop.current
+        if (apply != null && now != null && now != Look.NONE && now != Look.AUTO) {
+            ColorSliders(editor, prop.name, now, apply)
         }
         if (more && apply != null) {
             val cur = prop.current
@@ -1364,9 +1382,35 @@ private fun buildSections(editor: BoardEditor, hooks: PanelHooks): List<PropSect
         )
     }
 
+    // Points: a dot on each corner, to move it or round it on its own.
+    if (item != null && item.hasPoints && !item.locked) {
+        val i = editor.pickedVertex
+        val most = min(Defaults.MAX_CORNER, min(item.w, item.h) / 2f)
+        sections += PropSection(
+            "Points",
+            buildList {
+                if (i >= 0) {
+                    val r = item.roundAt(i).roundToInt().toFloat()
+                    add(NumberRow(NumberProp(null, ToolIcons.Corners, "This corner", r, low = 0f, high = most, step = 1f) { it, v -> if (it.id == item.id) it.withRoundAt(i, v) else it }))
+                    add(PresetRow(presets("This corner", r, listOf("0" to 0f, "4" to 4f, "8" to 8f, "16" to 16f)) { v -> editor.setVertexRound(i, min(v, most)) }))
+                } else {
+                    val corner = item.cornerRadius().roundToInt().toFloat()
+                    add(NumberRow(NumberProp(null, ToolIcons.Corners, "All corners", corner, low = 0f, high = most, step = 1f) { it, v -> if (it.id == item.id) it.copy(corner = v, vertexRound = emptyList()) else it }))
+                }
+                if (item.customPoly) add(ButtonRow(ArcItem("Reset corners", ToolIcons.Undo, "Put the corners back") { editor.resetPoints() }))
+            },
+            summary = if (i >= 0) "Corner ${i + 1} of ${item.polygon().size}" else "Drag a dot to move a corner, tap one to round it",
+        )
+    }
+
     // Fill: the item's own color.
     when (kind) {
-        ItemKind.Photo, ItemKind.Frame -> Unit
+        ItemKind.Photo -> Unit
+        // A frame's fill: white until changed, or none to see the board through it.
+        ItemKind.Frame -> sections += PropSection(
+            "Fill",
+            listOf(ColorRow(ColorProp("Fill", all.same { it.fillColor }, frameFills(editor, sh, ref.fillColor), apply = { it, c -> if (it.kind == ItemKind.Frame) it.copy(fillArgb = c) else it }))),
+        )
         ItemKind.Box -> {
             val filled = all.same { it.hasFill }
             val fill = if (filled == true) all.same { it.fillColor } else if (filled == false) Look.NONE else null
@@ -1530,7 +1574,7 @@ private fun buildSections(editor: BoardEditor, hooks: PanelHooks): List<PropSect
                         listOf(
                             buildList {
                                 add(ArcItem("Crop", ToolIcons.Crop, "Crop photo") { editor.startCrop() })
-                                add(ArcItem("Cut out", ToolIcons.CutOut, "Remove background") { hooks.cutOut(item) })
+                                add(ArcItem("Cut out", ToolIcons.CutOut, "Cut parts out of this photo") { hooks.cutOut(item) })
                                 if (item.isStitch) add(ArcItem("Stitch", ToolIcons.Stitch, "Edit stitch") { editor.editStitch() })
                                 if (item.isCollage) add(ArcItem("Collage", ToolIcons.Collage, "Edit collage") { editor.editCollage() })
                             },
@@ -1605,4 +1649,23 @@ private fun penSections(editor: BoardEditor, sh: StyleHooks): List<PropSection> 
             listOf(PresetRow(presets("Thickness", width, PEN_SIZES) { v -> editor.restyle { it.copy(strokeWidth = v) } })),
         ),
     )
+}
+
+/** Light tints a frame's fill can take, besides the usual colors: white, gray, cream, blue and lavender. */
+private val FRAME_TINTS = listOf(
+    "White" to 0xFFFFFFFFL,
+    "Light gray" to 0xFFE9E8EEL,
+    "Cream" to 0xFFFFF4D6L,
+    "Light blue" to 0xFFE3ECFFL,
+    "Lavender" to 0xFFEDE7FFL,
+)
+
+/** A frame's fill choices: None first (new frames start there), the light tints, then the usual colors. */
+private fun frameFills(editor: BoardEditor, hooks: StyleHooks, current: Long): List<ArcItem> {
+    val set = { c: Long -> editor.restyle { if (it.kind == ItemKind.Frame) it.copy(fillArgb = c) else it } }
+    val usual = colorItems(editor, hooks, "Fill", current, none = false) { it, c -> if (it.kind == ItemKind.Frame) it.copy(fillArgb = c) else it }
+        .filterNot { it.swatch == 0xFFFFFFFFL }
+    return listOf(ArcItem("None", null, "No color", swatch = Look.NONE, on = current == Look.NONE, weight = 0.8f) { set(Look.NONE) }) +
+        FRAME_TINTS.map { (name, c) -> ArcItem(name, null, name, swatch = c, on = current == c, weight = 0.8f) { set(c) } } +
+        usual.filterNot { u -> FRAME_TINTS.any { it.second == u.swatch } }
 }

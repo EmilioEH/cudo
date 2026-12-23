@@ -181,6 +181,13 @@ data class Item(
     val clip: Boolean = false,
     /** Kept but not shown or picked on the board; the layers list still has it. */
     val hidden: Boolean = false,
+    /**
+     * Shapes: their corners as x, y pairs, each a share of the width or height from the middle
+     * (-0.5 to 0.5), once one has been moved. Empty for the shape's usual corners.
+     */
+    val vertices: List<Float> = emptyList(),
+    /** Shapes: each corner's own roundness, in the order of [polygon]; below 0 follows [corner]. */
+    val vertexRound: List<Float> = emptyList(),
 ) {
     val isLine get() = kind == ItemKind.Line
     val isDraw get() = kind == ItemKind.Draw
@@ -309,7 +316,7 @@ data class Item(
             val inside = abs(lx) < w / 2 - edge && abs(ly) < h / 2 - edge
             return near && !inside
         }
-        if (kind == ItemKind.Box && shape.curvy) {
+        if (kind == ItemKind.Box && (shape.curvy || customPoly)) {
             val inShape = shapeHas(lx, ly, w / 2 + slop, h / 2 + slop)
             if (!inShape) return false
             if (hasFill) return true
@@ -468,6 +475,7 @@ data class Item(
         val t = when {
             kind == ItemKind.Box && shape == Shape.Circle -> 1f / sqrt((lx / hw) * (lx / hw) + (ly / hh) * (ly / hh))
             kind == ItemKind.Box && shape == Shape.Diamond -> 1f / (abs(lx) / hw + abs(ly) / hh)
+            kind == ItemKind.Box && customPoly -> polygonReach(lx, ly, hw, hh)
             kind == ItemKind.Box && shape == Shape.Triangle -> triangleReach(lx, ly, hw, hh)
             else -> min(tx, ty)
         }
@@ -486,6 +494,92 @@ data class Item(
         return t
     }
 
+    /** Whether its corners can be moved and rounded one by one: boxes, diamonds and triangles. */
+    val hasPoints get() = kind == ItemKind.Box && shape != Shape.Circle
+
+    /** Drawn from [polygon] with each corner's own roundness, rather than as a plain box. */
+    val customPoly get() = hasPoints && (vertices.size >= 6 || vertexRound.any { it >= 0f })
+
+    /** The shape's corners, as shares of its size from the middle, clockwise from the top. */
+    fun polygon(): List<Pair<Float, Float>> {
+        if (vertices.size >= 6) return vertices.chunked(2) { it[0] to it[1] }
+        return when (shape) {
+            Shape.Triangle -> listOf(0f to -0.5f, 0.5f to 0.5f, -0.5f to 0.5f)
+            Shape.Diamond -> listOf(0f to -0.5f, 0.5f to 0f, 0f to 0.5f, -0.5f to 0f)
+            else -> listOf(-0.5f to -0.5f, 0.5f to -0.5f, 0.5f to 0.5f, -0.5f to 0.5f)
+        }
+    }
+
+    /** How round corner [i] of [polygon] is, on the board's scale. */
+    fun roundAt(i: Int): Float = vertexRound.getOrNull(i)?.takeIf { it >= 0f } ?: cornerRadius()
+
+    /** Each corner's roundness, in the order of [polygon]. */
+    fun polygonRounds(): List<Float> = polygon().indices.map { roundAt(it) }
+
+    /** Corner [i] of [polygon] on the board. */
+    fun vertexWorld(i: Int): Pair<Float, Float> {
+        val (u, v) = polygon()[i]
+        return toWorld(u * w, v * h)
+    }
+
+    /**
+     * Moves corner [i] to the board point ([px], [py]). The item's box grows or shrinks to hold
+     * all the corners again, so the others stay where they are on the board.
+     */
+    fun withVertexAt(i: Int, px: Float, py: Float): Item {
+        val local = polygon().map { (u, v) -> u * w to v * h }.toMutableList()
+        local[i] = toLocal(px, py)
+        val minX = local.minOf { it.first }
+        val maxX = local.maxOf { it.first }
+        val minY = local.minOf { it.second }
+        val maxY = local.maxOf { it.second }
+        val nw = max(maxX - minX, 1f)
+        val nh = max(maxY - minY, 1f)
+        val (cx, cy) = toWorld((minX + maxX) / 2, (minY + maxY) / 2)
+        val norm = local.flatMap { (x, y) -> listOf((x - (minX + maxX) / 2) / nw, (y - (minY + maxY) / 2) / nh) }
+        val rounds = if (vertexRound.isEmpty()) emptyList() else vertexRound
+        return copy(x = cx, y = cy, w = nw, h = nh, vertices = norm, vertexRound = rounds)
+    }
+
+    /** Sets corner [i]'s own roundness; below 0 has it follow [corner] again. */
+    fun withRoundAt(i: Int, r: Float): Item {
+        val n = polygon().size
+        val list = MutableList(n) { vertexRound.getOrNull(it) ?: -1f }
+        list[i] = r
+        return copy(vertexRound = if (list.all { it < 0f }) emptyList() else list)
+    }
+
+    /** Whether the normalized point (u, v) is inside the polygon of normalized corners [pts]. */
+    private fun inPolygon(u: Float, v: Float, pts: List<Pair<Float, Float>>): Boolean {
+        var inside = false
+        var j = pts.size - 1
+        for (k in pts.indices) {
+            val (xi, yi) = pts[k]
+            val (xj, yj) = pts[j]
+            if ((yi > v) != (yj > v) && u < (xj - xi) * (v - yi) / (yj - yi) + xi) inside = !inside
+            j = k
+        }
+        return inside
+    }
+
+    /** How far along (lx, ly) from the middle the moved-corner shape's edge is, as a multiple of (lx, ly). */
+    private fun polygonReach(lx: Float, ly: Float, hw: Float, hh: Float): Float {
+        val pts = polygon().map { (u, v) -> u * 2 * hw to v * 2 * hh }
+        var best = Float.MAX_VALUE
+        for (k in pts.indices) {
+            val (ax, ay) = pts[k]
+            val (bx, by) = pts[(k + 1) % pts.size]
+            val ex = bx - ax
+            val ey = by - ay
+            val den = lx * ey - ly * ex
+            if (abs(den) < 1e-6f) continue
+            val t = (ax * ey - ay * ex) / den
+            val s = (ax * ly - ay * lx) / den
+            if (t > 0f && s >= 0f && s <= 1f) best = min(best, t)
+        }
+        return best
+    }
+
     /** Whether it has corners to round. Lines and circles don't. */
     val hasCorners get() = !isLine && kind != ItemKind.Icon && kind != ItemKind.Draw && !(kind == ItemKind.Box && shape == Shape.Circle)
 
@@ -500,7 +594,9 @@ data class Item(
     fun cornerRadius(): Float = (if (corner < 0f) usualCorner() else corner).coerceIn(0f, min(w, h) / 2)
 
     /** Whether a point (in the item's own frame) is inside a circle or diamond of half sizes [hw], [hh]. */
-    private fun shapeHas(lx: Float, ly: Float, hw: Float, hh: Float): Boolean = when (shape) {
+    private fun shapeHas(lx: Float, ly: Float, hw: Float, hh: Float): Boolean = if (customPoly) {
+        hw > 0f && hh > 0f && inPolygon(lx / (2 * hw), ly / (2 * hh), polygon())
+    } else when (shape) {
         Shape.Circle -> (lx / hw) * (lx / hw) + (ly / hh) * (ly / hh) <= 1f
         Shape.Diamond -> abs(lx) / hw + abs(ly) / hh <= 1f
         // Point at the top middle, base along the bottom.

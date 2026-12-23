@@ -61,6 +61,7 @@ fun RenameDialog(
     val clean = BoardStore.cleanName(value.text)
     val save = { if (clean != null) onRename(clean) }
     AlertDialog(
+        modifier = Modifier.windowEnter(),
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {

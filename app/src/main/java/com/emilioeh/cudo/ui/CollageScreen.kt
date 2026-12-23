@@ -175,7 +175,7 @@ fun CollageScreen(
                     CircularProgressIndicator()
                 }
             }
-            if (snackbar != null) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp, start = 16.dp, end = 16.dp)) { CudoMessage(it) }
+            if (snackbar != null) CudoMessageHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp, start = 16.dp, end = 16.dp), fromTop = false)
         }
     }
 }

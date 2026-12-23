@@ -31,6 +31,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -86,12 +87,14 @@ fun SettingsScreen(settings: AppSettings, onClose: () -> Unit) {
 
                 HorizontalDivider(Modifier.padding(vertical = 6.dp), color = scheme.outlineVariant)
                 Heading("Board")
+                Toggle("Snap to grid and items", "Lines up what you move with the grid and with other items.", settings.snapping) { settings.snapping = it }
                 Choice(
                     "Grid spacing",
-                    "How far apart the dots are, in points at 100%. Moved items snap to them while the magnet is on.",
+                    "How far apart the dots are, in points at 100%. Moved items snap to them while snapping is on.",
                     GridSpacing.entries.map { it.label },
                     settings.gridSpacing.ordinal,
                 ) { settings.gridSpacing = GridSpacing.entries[it] }
+                Toggle("Menu on the left side", "Puts the corner menu at the bottom left, for your left hand.", settings.arcLeft) { settings.arcLeft = it }
 
                 HorizontalDivider(Modifier.padding(vertical = 6.dp), color = scheme.outlineVariant)
                 Heading("Photos")
@@ -109,6 +112,28 @@ fun SettingsScreen(settings: AppSettings, onClose: () -> Unit) {
                 ) { settings.jpgQuality = JpgQuality.entries[it] }
             }
         }
+    }
+}
+
+/** An on/off setting: its name and what it does, with a switch at the end. */
+@Composable
+private fun Toggle(name: String, help: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Switch) { onChange(!on) }
+            .semantics(mergeDescendants = true) {
+                contentDescription = name
+                stateDescription = if (on) "On" else "Off"
+            }
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(name, style = MaterialTheme.typography.labelLarge)
+            Text(help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        androidx.compose.material3.Switch(checked = on, onCheckedChange = null)
     }
 }
 

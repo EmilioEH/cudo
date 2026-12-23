@@ -37,6 +37,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.dp
@@ -71,6 +73,8 @@ fun BoardCanvas(
     val colors = LocalCanvasColors.current
     val density = LocalDensity.current.density
     val labels = rememberTextMeasurer(cacheSize = 16)
+    // Read out to screen readers (and tests): changes only when the whole percent does.
+    val zoomPct by remember(editor) { derivedStateOf { kotlin.math.round(editor.camera.value.zoom * 100f).toInt() } }
     val tapFirst by androidx.compose.runtime.rememberUpdatedState(onTap)
     // A small tick each time a dragged item lines up with another one.
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -216,7 +220,10 @@ fun BoardCanvas(
                     }
                 }
             }
-            .semantics { contentDescription = "Board" },
+            .semantics {
+                contentDescription = "Board"
+                stateDescription = "Zoom ${zoomPct}%"
+            },
     ) {
         drawScene(editor, painter, colors.background, colors.dot)
         editor.snapView?.let { drawSnap(editor, it, labels) }
@@ -256,10 +263,11 @@ private fun DrawScope.drawScene(editor: BoardEditor, painter: ItemPainter, backg
     } else if (picks) {
         val picked = editor.picked
         val handles = editor.handles()
+        val vertexDots = editor.vertexDots()
         // A group shows one box around it, not an outline per item.
         val grouped = editor.pickedGroup != null
         for (item in picked) {
-            if (grouped) break
+            if (grouped || vertexDots.isNotEmpty()) break
             val shape = if (item.isLine) item.lineSamples() else item.corners()
             val corners = shape.map { (x, y) -> editor.screenX(x) to editor.screenY(y) }
             drawSelection(
@@ -269,6 +277,8 @@ private fun DrawScope.drawScene(editor: BoardEditor, painter: ItemPainter, backg
                 fitCorner = picked.size == 1 && item.kind == com.emilioeh.cudo.model.ItemKind.Frame,
             )
         }
+        if (vertexDots.isNotEmpty()) drawVertexDots(vertexDots, editor.pickedVertex)
+        drawConnectDots(editor.connectDots())
         if (picked.size > 1) {
             com.emilioeh.cudo.model.itemsBounds(picked)?.let { b ->
                 drawGroupBox(
@@ -330,6 +340,7 @@ private suspend fun AwaitPointerEventScope.transformLoop(editor: BoardEditor, ta
                 }
             }
             ev.changes.forEach { it.consume() }
+            editor.pinchEnded()
             return 0
         }
         if (moving) {

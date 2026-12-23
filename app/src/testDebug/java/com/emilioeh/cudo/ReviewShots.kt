@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.core.graphics.Insets
@@ -24,8 +25,11 @@ import com.github.takahirom.roborazzi.captureScreenRoboImage
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performImeAction
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -173,8 +177,8 @@ class ReviewShots {
         board()
         tap("Hide map")
         shot("r1b-map-folded-$screen")
-        compose.onNodeWithContentDescription("Show map, zoom 100%").assertExists()
-        tap("Show map, zoom 100%")
+        compose.onNodeWithContentDescription("Show map").assertExists()
+        tap("Show map")
         compose.onNodeWithContentDescription("Hide map").assertExists()
     }
 
@@ -317,6 +321,7 @@ class ReviewShots {
         }
         compose.waitForIdle()
         shot("p2-pencil-drew-$screen")
+        tap("Tool")
         tap("Eraser")
         shot("p3-eraser-$screen")
         tap("Put the pencil away")
@@ -459,11 +464,10 @@ class ReviewShots {
     /** The magnet off: nothing snaps, the dots and red lines stay. */
     private fun g6(screen: String) {
         snapBoard(snapItems)
-        tap("Snapping on, tap to turn off")
+        compose.runOnUiThread { snapEditor!!.switchSnapping(false) }
         compose.mainClock.advanceTimeBy(200)
         shot("g6-magnet-off-$screen")
-        // Turned back on for the next pictures, since the setting is kept.
-        tap("Snapping off, tap to turn on")
+        compose.runOnUiThread { snapEditor!!.switchSnapping(true) }
     }
 
     private fun g7(screen: String) {
@@ -955,4 +959,458 @@ class ReviewShots {
     @Config(qualifiers = REAL_INNER) @Test fun stripInner() = stripFlow("inner")
     @Config(qualifiers = REAL_COVER) @Test fun clipCover() = clipFlow("cover")
     @Config(qualifiers = REAL_INNER) @Test fun clipInner() = clipFlow("inner")
+
+    // ---- motion pass: the parts that still open the old way, open and shut, on the cover screen
+
+    private fun menuLine(line: String) {
+        tap("Board menu")
+        compose.onNodeWithText(line).performClick()
+        compose.waitForIdle()
+    }
+
+    private fun back() {
+        compose.activity.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(600)
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun motionPassCover() {
+        board()
+        shot("mp-board-cover")
+        tap("Board menu")
+        shot("mp-burger-cover")
+    }
+
+    private fun still(name: String) { compose.mainClock.advanceTimeBy(700); captureScreenRoboImage("$OUT/$name.png") }
+
+    private fun dialogShot(l: String, name: String) {
+        board()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Board menu").performClick()
+        compose.mainClock.advanceTimeBy(400)
+        compose.onNodeWithText(l).performClick()
+        still(name)
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun motionPassRenameCover() = dialogShot("Rename", "mp-rename-cover")
+    @Config(qualifiers = REAL_COVER) @Test fun motionPassExportCover() = dialogShot("Export", "mp-export-cover")
+    @Config(qualifiers = REAL_COVER) @Test fun motionPassSettingsCover() = dialogShot("Settings", "mp-settings-cover")
+
+    @Config(qualifiers = REAL_COVER) @Test fun motionPassRingCover() {
+        board()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Board").performTouchInput {
+            longClick(androidx.compose.ui.geometry.Offset(400f * compose.activity.resources.displayMetrics.density, 200f * compose.activity.resources.displayMetrics.density))
+        }
+        still("mp-ring-cover")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun motionPassMessageCover() {
+        board()
+        menuLine("Duplicate board")
+        compose.mainClock.advanceTimeBy(300)
+        shot("mp-message-cover")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun motionPassFullPanelCover() {
+        board(selected = "s1")
+        shot("mp-picked-cover")
+        compose.onNodeWithContentDescription("Style rail").performTouchInput { longClick() }
+        compose.waitForIdle()
+        shot("mp-full-panel-cover")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun motionPassBoardsCover() {
+        compose.setContent {
+            CudoTheme(dark = true) {
+                com.emilioeh.cudo.ui.BoardsScreen(
+                    listOf(
+                        Board("a", "Vox Motif player", now, now, colorIndex = 0, camera = Camera(60f, 70f, 1f), items = items),
+                        Board("b", "Kitchen ideas", now - 86_400_000L, now - 86_400_000L, colorIndex = 2),
+                        Board("c", "Trip photos", now - 3 * 86_400_000L, now - 3 * 86_400_000L, colorIndex = 4),
+                    ),
+                    now, androidx.compose.material3.SnackbarHostState(), {}, {}, { _, _ -> }, {}, {},
+                )
+            }
+        }
+        bars(keyboard = 0)
+        shot("mp-boards-cover")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun motionPassModeCover() {
+        board()
+        tap("Mode: Cudo, tap to change")
+        shot("mp-mode-cover")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun motionPassPillCover() {
+        board()
+        tap("Hide map")
+        shot("mp-pill-cover")
+    }
+
+    // ---- motion pass, built: picture sequences from the real app on both screens
+
+    private fun mframes(tag: String, screen: String, times: List<Long>) {
+        var at = 0L
+        for (ms in times) {
+            compose.mainClock.advanceTimeBy(ms - at)
+            at = ms
+            captureScreenRoboImage("$OUT/mo-$tag-${ms.toString().padStart(4, '0')}-$screen.png")
+        }
+        compose.mainClock.advanceTimeBy(1200)
+    }
+
+    private val openTimes = listOf(16L, 50L, 100L, 150L, 200L, 300L, 450L)
+
+    private fun moMenu(screen: String) {
+        board()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Board menu").performClick()
+        mframes("menu", screen, openTimes)
+        compose.onNodeWithText("Settings").performClick()
+        mframes("settings", screen, listOf(16L, 50L, 100L, 150L, 220L, 300L, 450L))
+    }
+
+    private fun moMode(screen: String) {
+        board()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Mode: Cudo, tap to change").performClick()
+        mframes("mode", screen, openTimes)
+        compose.onNodeWithContentDescription("Pan: Move the board only").performClick()
+        mframes("mode-pick", screen, listOf(16L, 50L, 100L, 150L, 200L, 300L))
+    }
+
+    private fun moMap(screen: String) {
+        board()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Hide map").performClick()
+        mframes("fold", screen, openTimes)
+        compose.onNodeWithContentDescription("Show map").performClick()
+        mframes("unfold", screen, openTimes)
+    }
+
+    private fun moRing(screen: String) {
+        board()
+        compose.mainClock.autoAdvance = false
+        val d = compose.activity.resources.displayMetrics.density
+        compose.onNodeWithContentDescription("Board").performTouchInput {
+            longClick(androidx.compose.ui.geometry.Offset(width * 0.88f, 160f * d))
+        }
+        mframes("ring", screen, listOf(0L, 30L, 60L, 100L, 150L, 220L, 350L))
+    }
+
+    private fun moWindow(screen: String) {
+        board()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Board menu").performClick()
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithText("Rename").performClick()
+        mframes("window", screen, listOf(16L, 50L, 100L, 150L, 250L, 400L))
+    }
+
+    private fun moMessage(screen: String) {
+        board()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Board menu").performClick()
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithText("Duplicate board").performClick()
+        mframes("message", screen, listOf(16L, 50L, 100L, 150L, 300L))
+    }
+
+    private fun moPanel(screen: String) {
+        board(selected = "s1")
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Style rail").performTouchInput { longClick() }
+        mframes("panel", screen, openTimes)
+    }
+
+    private fun moOpenBoard(screen: String) {
+        val dir = java.io.File(compose.activity.cacheDir, "mo-boards").apply { deleteRecursively() }
+        val store = com.emilioeh.cudo.data.BoardStore(dir)
+        val b = store.create()
+        store.save(b.copy(name = "Vox Motif player", camera = Camera(60f, 70f, 1f), items = items))
+        store.create()
+        compose.activity.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
+        compose.setContent { CudoTheme(dark = true) { com.emilioeh.cudo.ui.CudoApp(store) } }
+        bars(keyboard = 0)
+        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Vox Motif player")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Vox Motif player").performClick()
+        mframes("open-board", screen, listOf(16L, 50L, 100L, 150L, 220L, 300L, 450L))
+        compose.onNodeWithContentDescription("Back to boards").performClick()
+        mframes("close-board", screen, listOf(16L, 60L, 120L, 180L, 260L))
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun moMenuCover() = moMenu("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun moMenuInner() = moMenu("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun moModeCover() = moMode("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun moModeInner() = moMode("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun moMapCover() = moMap("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun moMapInner() = moMap("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun moRingCover() = moRing("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun moRingInner() = moRing("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun moWindowCover() = moWindow("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun moWindowInner() = moWindow("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun moMessageCover() = moMessage("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun moMessageInner() = moMessage("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun moPanelCover() = moPanel("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun moPanelInner() = moPanel("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun moOpenBoardCover() = moOpenBoard("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun moOpenBoardInner() = moOpenBoard("inner")
+
+    // ---- bases for the drawings of round 8 (his eight changes on 0.1.77)
+
+    private val withTriangle: List<Item> by lazy {
+        items + Item("tr", ItemKind.Box, 380f, 120f, 150f, 130f, color = Palette.RED, shape = com.emilioeh.cudo.model.Shape.Triangle)
+    }
+
+    private fun base(screen: String, name: String, selected: String? = null, list: List<Item> = withTriangle, pencil: Boolean = false) {
+        board(selected = selected, list = list)
+        if (pencil) {
+            tap("Open menu")
+            tap("Draw with the pencil")
+        }
+        shot("dz-$name-$screen")
+    }
+
+    private fun settingsBase(screen: String) {
+        board()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Board menu").performClick()
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText("Settings").performClick()
+        compose.mainClock.advanceTimeBy(800)
+        captureScreenRoboImage("$OUT/dz-settings-$screen.png")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun dzBoardCover() = base("cover", "board")
+    @Config(qualifiers = REAL_INNER) @Test fun dzBoardInner() = base("inner", "board")
+    @Config(qualifiers = REAL_COVER) @Test fun dzTriCover() = base("cover", "tri", "tr")
+    @Config(qualifiers = REAL_INNER) @Test fun dzTriInner() = base("inner", "tri", "tr")
+    @Config(qualifiers = REAL_COVER) @Test fun dzStickyCover() = base("cover", "sticky", "s1")
+    @Config(qualifiers = REAL_INNER) @Test fun dzStickyInner() = base("inner", "sticky", "s1")
+    @Config(qualifiers = REAL_COVER) @Test fun dzFrameCover() = base("cover", "frame", "f2", framed)
+    @Config(qualifiers = REAL_INNER) @Test fun dzFrameInner() = base("inner", "frame", "f2", framed)
+    @Config(qualifiers = REAL_COVER) @Test fun dzPhotoCover() = base("cover", "photo", "ph")
+    @Config(qualifiers = REAL_INNER) @Test fun dzPhotoInner() = base("inner", "photo", "ph")
+    @Config(qualifiers = REAL_COVER) @Test fun dzPencilCover() = base("cover", "pencil", pencil = true)
+    @Config(qualifiers = REAL_INNER) @Test fun dzPencilInner() = base("inner", "pencil", pencil = true)
+    @Config(qualifiers = REAL_COVER) @Test fun dzSettingsCover() = settingsBase("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun dzSettingsInner() = settingsBase("inner")
+
+    // ---- round 8 as built: renders to check against the drawings
+
+    /** The board with a triangle where the blue note was, so it shows on both screens. */
+    private val r8list: List<Item> by lazy {
+        items.map { if (it.id == "p2") Item("tr", ItemKind.Box, 110f, 20f, 130f, 120f, color = Palette.RED, strokeWidth = 4f, shape = com.emilioeh.cudo.model.Shape.Triangle) else it }
+            .map { if (it.isLine && it.toId == "p2") it.copy(toId = "tr") else it }
+    }
+
+    /** Drags on the board from one board point to another, slowly, as a finger would. */
+    private fun boardDrag(ax: Float, ay: Float, bx: Float, by: Float, steps: Int = 20) {
+        val d = compose.activity.resources.displayMetrics.density
+        compose.onNodeWithContentDescription("Board").performTouchInput {
+            fun at(x: Float, y: Float) = androidx.compose.ui.geometry.Offset((x - 60f) * d + width / 2f, (y - 70f) * d + height / 2f)
+            down(at(ax, ay))
+            for (k in 1..steps) {
+                advanceEventTime(16L)
+                moveTo(at(ax + (bx - ax) * k / steps, ay + (by - ay) * k / steps))
+            }
+            advanceEventTime(16L)
+            up()
+        }
+        compose.waitForIdle()
+    }
+
+    private fun r8Draw(screen: String) {
+        board()
+        tap("Open menu")
+        tap("Draw with the pencil")
+        shot("r8-3-draw-rail-$screen")
+        tap("Tool")
+        shot("r8-3-draw-tool-$screen")
+    }
+
+    private fun r8Fill(screen: String) {
+        board(selected = "f2", list = framed)
+        tap("Fill")
+        shot("r8-4-frame-fill-$screen")
+        if (compose.onAllNodes(hasContentDescription("Light blue")).fetchSemanticsNodes().isNotEmpty()) {
+            tap("Light blue")
+            shot("r8-4-frame-fill-tint-$screen")
+        }
+    }
+
+    /**
+     * Where the corner dots are on screen, found by their color in a capture of the whole screen,
+     * since the board may slide to keep the shape beside the panel.
+     */
+    private fun cornerDots(): List<androidx.compose.ui.geometry.Offset> {
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(600)
+        val file = "$OUT/tmp-corner-dots.png"
+        captureScreenRoboImage(file)
+        val bmp = android.graphics.BitmapFactory.decodeFile(java.io.File(file).absolutePath)
+        val img = object { val width = bmp.width; val height = bmp.height }
+        val px = IntArray(img.width * img.height)
+        bmp.getPixels(px, 0, img.width, 0, 0, img.width, img.height)
+        val hits = ArrayList<Pair<Int, Int>>()
+        for (y in 0 until img.height) for (x in 0 until (img.width * 0.62f).toInt()) {
+            val c = px[y * img.width + x]
+            val r = (c shr 16) and 0xFF; val g = (c shr 8) and 0xFF; val b = c and 0xFF
+            if (kotlin.math.abs(r - 0x5B) < 12 && kotlin.math.abs(g - 0x4B) < 12 && kotlin.math.abs(b - 0xFF) < 12) hits += x to y
+        }
+        val groups = ArrayList<MutableList<Pair<Int, Int>>>()
+        for (h in hits) {
+            val g = groups.firstOrNull { gr -> kotlin.math.abs(gr[0].first - h.first) < 40 && kotlin.math.abs(gr[0].second - h.second) < 40 }
+            if (g != null) g += h else groups += mutableListOf(h)
+        }
+        return groups.filter { it.size > 30 }.map { g -> androidx.compose.ui.geometry.Offset(g.map { it.first }.average().toFloat(), g.map { it.second }.average().toFloat()) }
+    }
+
+    private fun r8Points(screen: String) {
+        board(selected = "tr", list = r8list)
+        tap("Points")
+        shot("r8-5-points-on-$screen")
+        // The top corner dragged over the bottom-left one: it catches at a right angle.
+        val dots = cornerDots()
+        val top = dots.minBy { it.y }
+        val left = dots.minBy { it.x }
+        val goal = androidx.compose.ui.geometry.Offset(left.x - 6f, top.y - 8f)
+        compose.onRoot().performTouchInput {
+            down(top)
+            for (k in 1..20) {
+                advanceEventTime(16L)
+                moveTo(top + (goal - top) * (k / 20f))
+            }
+            advanceEventTime(16L)
+            up()
+        }
+        shot("r8-5-points-moved-$screen")
+        val right = cornerDots().maxBy { it.x }
+        compose.onRoot().performTouchInput { click(right) }
+        compose.waitForIdle()
+        tap("Set this corner to 16")
+        shot("r8-5-points-rounded-$screen")
+    }
+
+    private fun r8Connect(screen: String) {
+        board(selected = "s1", list = r8list)
+        shot("r8-6-connect-dots-$screen")
+        boardDrag(29f, 170f, -120f, 150f)
+        shot("r8-6-connect-joined-$screen")
+    }
+
+    private fun r8Press(screen: String, x: Float, y: Float) {
+        board(list = r8list)
+        val d = compose.activity.resources.displayMetrics.density
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Board").performTouchInput {
+            longClick(androidx.compose.ui.geometry.Offset((x - 60f) * d + width / 2f, (y - 70f) * d + height / 2f))
+        }
+        for (t in listOf(16L, 80L, 160L, 240L, 400L)) {
+            compose.mainClock.advanceTimeBy(if (t == 16L) 16L else t - listOf(16L, 80L, 160L, 240L, 400L)[listOf(16L, 80L, 160L, 240L, 400L).indexOf(t) - 1])
+            captureScreenRoboImage("$OUT/r8-7-press-${t}ms-$screen.png")
+        }
+        compose.onNodeWithContentDescription("Shapes").performClick()
+        compose.mainClock.advanceTimeBy(600)
+        captureScreenRoboImage("$OUT/r8-7-press-shapes-$screen.png")
+    }
+
+    private fun r8Cut(screen: String) {
+        val bmp = android.graphics.Bitmap.createBitmap(800, 560, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        c.drawColor(0xFF7EC0EE.toInt())
+        p.color = 0xFFFFD43B.toInt(); c.drawCircle(620f, 150f, 70f, p)
+        p.color = 0xFF3E8E4E.toInt()
+        c.drawPath(android.graphics.Path().apply { moveTo(0f, 560f); lineTo(0f, 380f); quadTo(260f, 240f, 520f, 400f); quadTo(680f, 330f, 800f, 360f); lineTo(800f, 560f); close() }, p)
+        val px = IntArray(800 * 560)
+        bmp.getPixels(px, 0, 800, 0, 0, 800, 560)
+        val mask = com.emilioeh.cudo.model.CutMask(800, 560, px)
+        compose.activity.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
+        compose.setContent { CudoTheme(dark = true) { com.emilioeh.cudo.ui.CutOutScreen(bmp, mask, saving = false, onClose = {}, onDone = {}) } }
+        bars(keyboard = 0)
+        shot("r8-8-cut-start-$screen")
+        val photo = compose.onNodeWithContentDescription("Photo to cut out")
+        // A spot on the photo, as shares of its width and height, in the area around it.
+        fun androidx.compose.ui.test.TouchInjectionScope.on(u: Float, v: Float): androidx.compose.ui.geometry.Offset {
+            val k = kotlin.math.min(width / 800f, height / 560f)
+            return androidx.compose.ui.geometry.Offset((width - 800f * k) / 2f + u * 800f * k, (height - 560f * k) / 2f + v * 560f * k)
+        }
+        photo.performTouchInput { click(on(0.15f, 0.15f)) }
+        shot("r8-8-cut-sky-gone-$screen")
+        tap("Circle")
+        photo.performTouchInput {
+            val r = 0.12f
+            down(on(0.775f + r, 0.268f))
+            for (k in 1..36) {
+                advanceEventTime(16L)
+                val a = k * 10.0 * kotlin.math.PI / 180.0
+                moveTo(on(0.775f + r * kotlin.math.cos(a).toFloat(), 0.268f + r * 1.43f * kotlin.math.sin(a).toFloat()))
+            }
+            up()
+        }
+        shot("r8-8-cut-sun-gone-$screen")
+        tap("Brush")
+        photo.performTouchInput {
+            down(on(0.05f, 0.85f))
+            for (k in 1..20) {
+                advanceEventTime(16L)
+                moveTo(on(0.05f + 0.015f * k, 0.85f + 0.04f * kotlin.math.sin(k / 3f)))
+            }
+            up()
+        }
+        shot("r8-8-cut-brushed-$screen")
+        // Two fingers zoom in on the hill.
+        photo.performTouchInput {
+            val c = androidx.compose.ui.geometry.Offset(width * 0.3f, height * 0.7f)
+            val a = androidx.compose.ui.geometry.Offset(40f, 0f)
+            val b = androidx.compose.ui.geometry.Offset(160f, 0f)
+            pinch(c - a, c - b, c + a, c + b, 400L)
+        }
+        shot("r8-8-cut-zoomed-$screen")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun r8BoardCover() { board(list = r8list); shot("r8-1-board-cover") }
+    @Config(qualifiers = REAL_INNER) @Test fun r8BoardInner() { board(list = r8list); shot("r8-1-board-inner") }
+    @Config(qualifiers = REAL_COVER) @Test fun r8SettingsCover() = settingsBase("cover")
+    @Config(qualifiers = REAL_COVER) @Test fun r8DrawCover() = r8Draw("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun r8DrawInner() = r8Draw("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun r8FillCover() = r8Fill("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun r8FillInner() = r8Fill("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun r8PointsCover() = r8Points("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun r8PointsInner() = r8Points("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun r8ConnectCover() = r8Connect("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun r8ConnectInner() = r8Connect("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun r8PressCover() = r8Press("cover", 220f, -100f)
+    @Config(qualifiers = REAL_INNER) @Test fun r8PressInner() = r8Press("inner", 300f, -60f)
+    @Config(qualifiers = REAL_COVER) @Test fun r8CutCover() = r8Cut("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun r8CutInner() = r8Cut("inner")
+
+    // ---- bases for drawing the color sliders
+
+    private fun colorBase(screen: String) {
+        board(selected = "p2")
+        tap("Fill")
+        shot("cs-fill-$screen")
+        compose.onNodeWithContentDescription("Opacity slider")
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(0.6f) }
+        shot("cs-opacity-60-$screen")
+        compose.onNodeWithContentDescription("Opacity slider")
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(1f) }
+        val sat = compose.onNodeWithContentDescription("Saturation number")
+        sat.performClick()
+        sat.performTextReplacement("40")
+        sat.performImeAction()
+        shot("cs-saturation-40-$screen")
+        compose.onNodeWithContentDescription("Value slider")
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(0.7f) }
+        shot("cs-value-70-$screen")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun csCover() = colorBase("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun csInner() = colorBase("inner")
 }
