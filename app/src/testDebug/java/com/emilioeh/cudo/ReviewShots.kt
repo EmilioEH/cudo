@@ -1597,10 +1597,9 @@ class ReviewShots {
         compose.mainClock.autoAdvance = false
         compose.onNodeWithContentDescription("Name ideas").performClick()
         // The name box's blinking cursor keeps the test from ever settling, so time is stepped by hand.
-        for (k in 0 until 60) {
+        repeat(40) {
             compose.mainClock.advanceTimeBy(100)
-            Thread.sleep(20)
-            if (k > 10 && compose.onAllNodesWithText("Wish list").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()) break
+            Thread.sleep(25)
         }
         compose.mainClock.advanceTimeBy(400)
         captureScreenRoboImage("$OUT/hp-names-$screen.png")
