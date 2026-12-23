@@ -1248,7 +1248,7 @@ class ReviewShots {
         shot("r8-5-points-moved-$screen")
         val d = compose.activity.resources.displayMetrics.density
         compose.onNodeWithContentDescription("Board").performTouchInput {
-            click(androidx.compose.ui.geometry.Offset((175f - 60f) * d + width / 2f, (80f - 70f) * d + height / 2f))
+            click(androidx.compose.ui.geometry.Offset((45f - 60f) * d + width / 2f, (80f - 70f) * d + height / 2f))
         }
         compose.waitForIdle()
         tap("Set this corner to 16")
