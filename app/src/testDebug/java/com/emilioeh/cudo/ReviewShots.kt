@@ -1387,4 +1387,19 @@ class ReviewShots {
     @Config(qualifiers = REAL_INNER) @Test fun r8PressInner() = r8Press("inner", 300f, -60f)
     @Config(qualifiers = REAL_COVER) @Test fun r8CutCover() = r8Cut("cover")
     @Config(qualifiers = REAL_INNER) @Test fun r8CutInner() = r8Cut("inner")
+
+    // ---- bases for drawing the color sliders
+
+    private fun colorBase(screen: String) {
+        board(selected = "p2")
+        tap("Fill")
+        shot("cs-fill-$screen")
+        if (compose.onAllNodes(hasContentDescription("More colors")).fetchSemanticsNodes().isNotEmpty()) {
+            tap("More colors")
+            shot("cs-more-$screen")
+        }
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun csCover() = colorBase("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun csInner() = colorBase("inner")
 }
