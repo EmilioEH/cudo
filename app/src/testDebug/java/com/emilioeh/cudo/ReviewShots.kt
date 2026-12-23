@@ -24,6 +24,8 @@ import com.github.takahirom.roborazzi.captureScreenRoboImage
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import org.junit.Rule
@@ -1239,17 +1241,50 @@ class ReviewShots {
         }
     }
 
+    /**
+     * Where the corner dots are on screen, found by their color in a capture of the whole screen,
+     * since the board may slide to keep the shape beside the panel.
+     */
+    private fun cornerDots(): List<androidx.compose.ui.geometry.Offset> {
+        compose.waitForIdle()
+        val img = compose.onRoot().captureToImage()
+        val px = IntArray(img.width * img.height)
+        img.readPixels(px)
+        val hits = ArrayList<Pair<Int, Int>>()
+        for (y in 0 until img.height) for (x in 0 until (img.width * 0.62f).toInt()) {
+            val c = px[y * img.width + x]
+            val r = (c shr 16) and 0xFF; val g = (c shr 8) and 0xFF; val b = c and 0xFF
+            if (kotlin.math.abs(r - 0x5B) < 12 && kotlin.math.abs(g - 0x4B) < 12 && kotlin.math.abs(b - 0xFF) < 12) hits += x to y
+        }
+        val groups = ArrayList<MutableList<Pair<Int, Int>>>()
+        for (h in hits) {
+            val g = groups.firstOrNull { gr -> kotlin.math.abs(gr[0].first - h.first) < 40 && kotlin.math.abs(gr[0].second - h.second) < 40 }
+            if (g != null) g += h else groups += mutableListOf(h)
+        }
+        return groups.filter { it.size > 30 }.map { g -> androidx.compose.ui.geometry.Offset(g.map { it.first }.average().toFloat(), g.map { it.second }.average().toFloat()) }
+    }
+
     private fun r8Points(screen: String) {
         board(selected = "tr", list = r8list)
         tap("Points")
         shot("r8-5-points-on-$screen")
         // The top corner dragged over the bottom-left one: it catches at a right angle.
-        boardDrag(110f, -40f, 50f, -48f)
-        shot("r8-5-points-moved-$screen")
-        val d = compose.activity.resources.displayMetrics.density
-        compose.onNodeWithContentDescription("Board").performTouchInput {
-            click(androidx.compose.ui.geometry.Offset((45f - 60f) * d + width / 2f, (80f - 70f) * d + height / 2f))
+        val dots = cornerDots()
+        val top = dots.minBy { it.y }
+        val left = dots.minBy { it.x }
+        val goal = androidx.compose.ui.geometry.Offset(left.x - 6f, top.y - 8f)
+        compose.onRoot().performTouchInput {
+            down(top)
+            for (k in 1..20) {
+                advanceEventTime(16L)
+                moveTo(top + (goal - top) * (k / 20f))
+            }
+            advanceEventTime(16L)
+            up()
         }
+        shot("r8-5-points-moved-$screen")
+        val right = cornerDots().maxBy { it.x }
+        compose.onRoot().performTouchInput { click(right) }
         compose.waitForIdle()
         tap("Set this corner to 16")
         shot("r8-5-points-rounded-$screen")
