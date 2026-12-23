@@ -293,7 +293,6 @@ fun ToolDock(editor: BoardEditor, modifier: Modifier = Modifier, helperOpen: Boo
             }
             ModeButton(editor)
             Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(22.dp).background(colors.chromeBorder))
-            Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(22.dp).background(colors.chromeBorder))
             @Composable
             fun Step(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, enabled: Boolean, onClick: () -> Unit) {
                 Box(
