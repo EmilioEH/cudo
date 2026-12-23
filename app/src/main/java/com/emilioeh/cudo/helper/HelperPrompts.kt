@@ -38,6 +38,13 @@ data class Summary(val themes: List<String>, val decided: List<String>, val next
 object HelperPrompts {
     private val json = Json { isLenient = true; ignoreUnknownKeys = true }
 
+    /** "2 photos and a drawing" from a list of kind words. */
+    fun counted(kinds: List<String>): String {
+        if (kinds.isEmpty()) return ""
+        val parts = kinds.groupingBy { it }.eachCount().entries.map { (k, n) -> if (n == 1) "a $k" else "$n ${k}s" }
+        return if (parts.size == 1) parts[0] else parts.dropLast(1).joinToString(", ") + " and " + parts.last()
+    }
+
     private fun numbered(lines: List<String>) = lines.mapIndexed { i, t -> "${i + 1}. ${t.replace('\n', ' ').trim().take(200)}" }.joinToString("\n")
 
     fun sort(notes: List<String>): String = """
@@ -83,14 +90,21 @@ ${numbered(texts)}
         return s.takeIf { it.themes.isNotEmpty() || it.decided.isNotEmpty() || it.next.isNotEmpty() }
     }
 
-    fun names(texts: List<String>, current: String, photos: Int): String = """
+    fun names(texts: List<String>, current: String, photos: Int, others: String = ""): String = """
 Suggest 3 short names for a frame on a whiteboard, each 1 to 4 words, in sentence case, each different in style.
-${if (current.isNotBlank() && current != "Frame") "Its name now is \"$current\".\n" else ""}${if (texts.isNotEmpty()) "What is in it:\n${numbered(texts)}\n" else ""}${if (photos > 0) "It holds the photos shown.\n" else ""}Answer with JSON only, like ["Name one","Name two","Name three"].
+${if (current.isNotBlank() && !Regex("Frame( \\d+)?").matches(current)) "Its name now is \"$current\".\n" else ""}${if (texts.isNotEmpty()) "What is in it:\n${numbered(texts)}\n" else ""}${if (photos > 0) "It holds the photos shown.\n" else ""}${if (others.isNotBlank()) "It also holds $others.\n" else ""}Answer with JSON only, like ["Name one","Name two","Name three"].
 """.trim()
 
-    fun parseNames(answer: String): List<String> =
-        (extract(answer) as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.trim('"')?.take(40)?.takeIf { s -> s.isNotEmpty() } }
-            ?.distinct()?.take(3) ?: emptyList()
+    fun parseNames(answer: String): List<String> {
+        val json = (extract(answer) as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.trim('"')?.take(40)?.takeIf { s -> s.isNotEmpty() } }
+            ?.distinct()?.take(3)
+        if (!json.isNullOrEmpty()) return json
+        // Without JSON, take short lines that read like names: "1. Bug report", "- Fixes", "\"Undo bug\"".
+        return answer.lineSequence()
+            .map { it.trim().replace(Regex("^([-*•]|\\d+[.)])\\s*"), "").trim().trim('"', '*', '`', ',').trim() }
+            .filter { it.isNotEmpty() && it.split(' ').size in 1..5 && it.length <= 40 && !it.endsWith(':') && !it.startsWith("{") && !it.startsWith("[") }
+            .distinct().take(3).toList()
+    }
 
     fun fill(hints: List<String>, kind: FillKind?, describe: String?): String {
         val what = when {

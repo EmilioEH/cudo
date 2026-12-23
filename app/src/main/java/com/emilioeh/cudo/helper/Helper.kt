@@ -182,6 +182,23 @@ object Helper {
     fun size(context: Context): Long = HelperModel.file(context).takeIf { it.isFile }?.length() ?: 0L
 
     /** The model's answer. Loads the model the first time, which takes a few seconds. */
+    /** True once the model is loaded and answers quickly. */
+    val warm get() = engine != null || engineOverride != null
+
+    /** The last thing that went wrong when the helper ran, in a few words, for Settings. */
+    var lastProblem by mutableStateOf<String?>(null)
+        private set
+
+    fun noteProblem(context: Context, e: Throwable?, what: String) {
+        val why = (e?.let { (it.message ?: it::class.java.simpleName).lineSequence().first().take(90) } ?: what)
+        lastProblem = "$what: $why"
+        prefs(context).edit().putString("last_problem", lastProblem).apply()
+    }
+
+    fun loadProblem(context: Context) {
+        if (lastProblem == null) lastProblem = prefs(context).getString("last_problem", null)
+    }
+
     suspend fun ask(context: Context, prompt: String, images: List<ByteArray> = emptyList()): String {
         engineOverride?.let { return it.ask(prompt, images) }
         val e = lock.withLock {

@@ -34,6 +34,7 @@ class GemmaEngine private constructor(private val engine: Engine) : HelperEngine
                         modelPath = model.path,
                         backend = backend,
                         visionBackend = backend,
+                        maxNumImages = 4,
                         cacheDir = context.cacheDir.path,
                     ),
                 )

@@ -236,6 +236,10 @@ private fun HelperSection(settings: AppSettings) {
             }) { Text("Download") }
         }
     }
+    androidx.compose.runtime.LaunchedEffect(Unit) { com.emilioeh.cudo.helper.Helper.loadProblem(context) }
+    com.emilioeh.cudo.helper.Helper.lastProblem?.let {
+        Text("Last problem · $it", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+    }
     Toggle("Download only on Wi-Fi", "Waits for Wi-Fi to fetch the helper.", settings.helperWifiOnly) { settings.helperWifiOnly = it }
-    Toggle("Show the sparkle button", "In the bottom bar while something is picked.", settings.helperSparkle) { settings.helperSparkle = it }
+    Toggle("Show the sparkle button", "In the bottom bar of every board.", settings.helperSparkle) { settings.helperSparkle = it }
 }

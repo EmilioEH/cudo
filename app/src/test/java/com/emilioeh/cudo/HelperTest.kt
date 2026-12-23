@@ -68,4 +68,13 @@ class HelperTest {
         assertEquals(2, order.size)
         assertTrue(layout.count == 2)
     }
+
+    @org.junit.Test fun namesWithoutJson() {
+        val got = com.emilioeh.cudo.helper.HelperPrompts.parseNames("Here are some ideas:\n1. Undo bug\n2. \"Screen notes\"\n- Fix list")
+        org.junit.Assert.assertEquals(listOf("Undo bug", "Screen notes", "Fix list"), got)
+    }
+
+    @org.junit.Test fun countedKinds() {
+        org.junit.Assert.assertEquals("2 photos and a drawing", com.emilioeh.cudo.helper.HelperPrompts.counted(listOf("photo", "drawing", "photo")))
+    }
 }

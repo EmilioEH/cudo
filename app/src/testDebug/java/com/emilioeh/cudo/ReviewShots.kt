@@ -1609,6 +1609,34 @@ class ReviewShots {
         captureScreenRoboImage("$OUT/hp-names-$screen.png")
     }
 
+    private fun hnamesPhotos(screen: String, fail: Boolean) {
+        com.emilioeh.cudo.helper.Helper.engineOverride = if (fail) object : com.emilioeh.cudo.helper.HelperEngine {
+            override suspend fun ask(prompt: String, images: List<ByteArray>): String = error("GPU vision failed")
+        } else FakeEngine
+        board(selected = "f5", list = photoFrame)
+        tap("Cudo helper")
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Name ideas").performClick()
+        repeat(40) {
+            compose.mainClock.advanceTimeBy(100)
+            Thread.sleep(25)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        compose.mainClock.advanceTimeBy(400)
+        captureScreenRoboImage("$OUT/hp-names-photos-${if (fail) "fail" else "ok"}-$screen.png")
+        if (fail) compose.onNodeWithText("The helper couldn't run just now. Tap refresh to try again.").assertExists()
+        else compose.onNodeWithContentDescription("Name idea: Wish list").assertExists()
+    }
+
+    private val photoFrame: List<Item> by lazy {
+        listOf(
+            Item("f5", ItemKind.Frame, 0f, 0f, 520f, 380f, title = "Frame 5"),
+            Item("p1", ItemKind.Photo, -130f, 0f, 200f, 300f, src = "land.jpg"),
+            Item("p2", ItemKind.Photo, 130f, 0f, 200f, 300f, src = "kid.jpg"),
+            Item("d1", ItemKind.Draw, -100f, -40f, 120f, 140f),
+        )
+    }
+
     private fun hdownload(screen: String) {
         withHelper(false)
         board(selected = null, list = pile)
@@ -1691,6 +1719,8 @@ class ReviewShots {
     @Config(qualifiers = REAL_INNER) @Test fun hpFillInner() = hfill("inner")
     @Config(qualifiers = REAL_COVER) @Test fun hpNamesCover() = hnames("cover")
     @Config(qualifiers = REAL_INNER) @Test fun hpNamesInner() = hnames("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun hpNamesPhotosCover() = hnamesPhotos("cover", false)
+    @Config(qualifiers = REAL_COVER) @Test fun hpNamesPhotosFailCover() = hnamesPhotos("cover", true)
     @Config(qualifiers = REAL_COVER) @Test fun hpDownloadingCover() = hdownloading("cover")
     @Config(qualifiers = REAL_INNER) @Test fun hpDownloadingInner() = hdownloading("inner")
     @Config(qualifiers = REAL_COVER) @Test fun hpPickNoneCover() = hpick("cover", null)

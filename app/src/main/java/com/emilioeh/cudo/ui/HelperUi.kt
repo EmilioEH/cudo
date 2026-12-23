@@ -364,9 +364,15 @@ fun HelperBusy(text: String, onStop: () -> Unit, modifier: Modifier = Modifier) 
 }
 
 /** Where name ideas come from: the board screen gives a frame's ideas, or asks to download the helper. */
+/** What name ideas came back: the names, or why there are none. */
+sealed interface NameResult {
+    data class Ideas(val names: List<String>) : NameResult
+    data class Problem(val why: String) : NameResult
+}
+
 class NameIdeasSource(
     val ready: Boolean,
-    val load: suspend (String) -> List<String>,
+    val load: suspend (String) -> NameResult,
     val askDownload: () -> Unit,
 )
 
@@ -378,18 +384,28 @@ fun NameIdeas(frameId: String, onPick: (String) -> Unit, modifier: Modifier = Mo
     val source = LocalNameIdeas.current ?: return
     val scheme = MaterialTheme.colorScheme
     var round by remember { mutableIntStateOf(0) }
-    var ideas by remember(frameId) { mutableStateOf<List<String>?>(null) }
+    var ideas by remember(frameId) { mutableStateOf<NameResult?>(null) }
     var loading by remember { mutableStateOf(false) }
+    var warm by remember { mutableStateOf(true) }
     LaunchedEffect(frameId, round, source.ready) {
         if (!source.ready) return@LaunchedEffect
+        warm = com.emilioeh.cudo.helper.Helper.warm
         loading = true
-        ideas = runCatching { source.load(frameId) }.getOrDefault(emptyList())
+        ideas = try {
+            source.load(frameId)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            NameResult.Problem("The helper couldn't run just now. Tap refresh to try again.")
+        }
         loading = false
     }
-    Row(modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
         Glyph(HelperGlyphs.SPARKLE, 18.dp, scheme.primary)
         Spacer(Modifier.width(8.dp))
-        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val problem = (ideas as? NameResult.Problem)?.takeIf { source.ready && !loading }
+        if (problem != null) Text(problem.why, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 2, modifier = Modifier.weight(1f))
+        else Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             @Composable
             fun Chip(label: String, onClick: () -> Unit) {
                 Box(
@@ -406,8 +422,12 @@ fun NameIdeas(frameId: String, onPick: (String) -> Unit, modifier: Modifier = Mo
             }
             when {
                 !source.ready -> Chip("Get name ideas", source.askDownload)
-                loading -> Text("Thinking of names…", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                else -> ideas.orEmpty().forEach { idea -> Chip(idea) { onPick(idea) } }
+                loading -> Text(if (warm) "Thinking of names…" else "Starting the helper…", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                else -> when (val r = ideas) {
+                    is NameResult.Ideas -> r.names.forEach { idea -> Chip(idea) { onPick(idea) } }
+                    is NameResult.Problem -> {}
+                    null -> Text("Thinking of names…", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                }
             }
         }
         if (source.ready && !loading) {
