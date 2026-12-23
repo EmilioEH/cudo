@@ -24,7 +24,10 @@ import com.emilioeh.cudo.ui.CudoTheme
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
@@ -1504,4 +1507,164 @@ class ReviewShots {
     @Config(qualifiers = REAL_COVER) @Test fun aiCollageCover() = aiCollage("cover")
     @Config(qualifiers = REAL_INNER) @Test fun aiCollageInner() = aiCollage("inner")
     @Config(qualifiers = REAL_COVER) @Test fun aiSettingsCover() = settingsBase("cover")
+
+    // ---- the on-device helper, with a stand-in model
+
+    private object FakeEngine : com.emilioeh.cudo.helper.HelperEngine {
+        override suspend fun ask(prompt: String, images: List<ByteArray>): String {
+            val lines = prompt.lines().filter { Regex("^\\d+\\. ").containsMatchIn(it) }
+            return when {
+                prompt.startsWith("You sort sticky notes") -> {
+                    val g = linkedMapOf("Features" to mutableListOf<Int>(), "Sign-in and checkout" to mutableListOf(), "Pricing" to mutableListOf())
+                    lines.forEachIndexed { i, l ->
+                        val t = l.lowercase()
+                        val k = when {
+                            "price" in t || "plan" in t -> "Pricing"
+                            "login" in t || "checkout" in t || "onboarding" in t -> "Sign-in and checkout"
+                            else -> "Features"
+                        }
+                        g.getValue(k) += i + 1
+                    }
+                    "{\"groups\":[" + g.entries.joinToString(",") { "{\"name\":\"${it.key}\",\"notes\":${it.value}}" } + "]}"
+                }
+                prompt.startsWith("Sum up") -> "{\"themes\":[\"People want dark mode, offline maps, widgets and sharing\",\"Sign-in and checkout feel slow\",\"The price feels high\"],\"decided\":[],\"next\":[\"Fix the login failures\",\"Shorten onboarding\",\"Try a cheaper plan\"]}"
+                prompt.startsWith("Suggest 3 short names") -> "[\"App feedback\",\"Wish list\",\"User pains\"]"
+                prompt.startsWith("Fill text boxes") -> "[" + lines.joinToString(",") { l ->
+                    when {
+                        "Name" in l -> "\"Maya Torres\""
+                        "Place" in l -> "\"Lisbon, Portugal\""
+                        else -> "\"Product designer who sketches on the train and collects old maps.\""
+                    }
+                } + "]"
+                prompt.startsWith("Pick the best layout") -> "{\"layout\":\"FourBigTop\",\"order\":[1,2,3,4]}"
+                else -> ""
+            }
+        }
+    }
+
+    private fun withHelper(on: Boolean = true) {
+        com.emilioeh.cudo.helper.Helper.engineOverride = if (on) FakeEngine else null
+        if (!on) com.emilioeh.cudo.helper.Helper.refresh(androidx.test.core.app.ApplicationProvider.getApplicationContext())
+    }
+
+    @org.junit.After fun noHelper() {
+        com.emilioeh.cudo.helper.Helper.engineOverride = null
+    }
+
+    private fun hcard(screen: String) {
+        withHelper()
+        board(selected = "n0", list = pile)
+        tap("Cudo helper")
+        compose.onNodeWithContentDescription("Sort into groups").assertExists()
+        shot("hp-card-$screen")
+    }
+
+    private fun hsort(screen: String) {
+        withHelper()
+        board(selected = "n0", list = pile)
+        tap("Cudo helper")
+        tap("Sort into groups")
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Sorted 9 notes into 3 groups").fetchSemanticsNodes().isNotEmpty() }
+        shot("hp-sorted-$screen")
+    }
+
+    private fun hsum(screen: String) {
+        withHelper()
+        board(selected = "kick", list = pile)
+        tap("Cudo helper")
+        tap("Sum up this frame")
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Added a summary beside Kickoff brainstorm").fetchSemanticsNodes().isNotEmpty() }
+        compose.mainClock.advanceTimeBy(1_000)
+        shot("hp-summary-$screen")
+    }
+
+    private fun hfill(screen: String) {
+        withHelper()
+        board(selected = "tn", list = phone)
+        tap("Cudo helper")
+        compose.onNodeWithText("Fill with…").performClick()
+        compose.waitForIdle()
+        shot("hp-fillcard-$screen")
+        compose.onNodeWithText("Fill 3 items").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Filled 3 text items").fetchSemanticsNodes().isNotEmpty() }
+        shot("hp-filled-$screen")
+    }
+
+    private fun hnames(screen: String) {
+        withHelper()
+        board(selected = "kick", list = pile)
+        tap("Cudo helper")
+        tap("Name ideas")
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Wish list").fetchSemanticsNodes().isNotEmpty() }
+        shot("hp-names-$screen")
+    }
+
+    private fun hdownload(screen: String) {
+        withHelper(false)
+        board(selected = "n0", list = pile)
+        tap("Cudo helper")
+        tap("Sort into groups")
+        compose.onNodeWithText("Download Cudo’s helper?").assertExists()
+        shot("hp-download-$screen")
+    }
+
+    private fun hcollage(screen: String) {
+        compose.activity.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
+        val infos = listOf(
+            com.emilioeh.cudo.helper.PhotoInfo(800, 560, color = 0xFF6FA6C8),
+            com.emilioeh.cudo.helper.PhotoInfo(560, 800, listOf(floatArrayOf(0.30f, 0.27f, 0.70f, 0.55f)), 0xFFD9A080),
+            com.emilioeh.cudo.helper.PhotoInfo(800, 560, color = 0xFFD8D0A8),
+            com.emilioeh.cudo.helper.PhotoInfo(800, 560, color = 0xFF505060),
+        )
+        val snack = androidx.compose.material3.SnackbarHostState()
+        compose.setContent {
+            CudoTheme(dark = true) {
+                val c = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(com.emilioeh.cudo.model.Collage.of(listOf("land.jpg", "kid.jpg", "beach.jpg", "city.jpg"))) }
+                androidx.compose.foundation.layout.Box {
+                    com.emilioeh.cudo.ui.CollageScreen(
+                        c.value, collagePhotos, { c.value = it }, {}, {}, onAdd = {}, onReplace = {}, working = false, snackbar = snack,
+                        suggest = { col, _ ->
+                            com.emilioeh.cudo.helper.CollageSuggest.apply(col, com.emilioeh.cudo.model.CollageLayout.FourBigTop, listOf(0, 1, 2, 3), infos, listOf(0xFFFFFFFF, 0xFFF3EEE6, 0xFFE6E8EB, 0xFF2B2F36, 0xFF000000, 0xFFF6D6DE, 0xFFD7E7F7)) to "Kept the face whole and matched the background"
+                        },
+                    )
+                    com.emilioeh.cudo.ui.CudoMessageHost(snack, androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.TopCenter).padding(top = 60.dp))
+                }
+            }
+        }
+        bars(keyboard = 0)
+        tap("Suggest a layout")
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Kept the face whole and matched the background").fetchSemanticsNodes().isNotEmpty() }
+        shot("hp-collage-$screen")
+    }
+
+    private fun hsettings(screen: String) {
+        withHelper()
+        compose.activity.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
+        compose.setContent {
+            CudoTheme(dark = true) {
+                com.emilioeh.cudo.ui.SettingsScreen(com.emilioeh.cudo.data.AppSettings.from(compose.activity), onClose = {})
+            }
+        }
+        bars(keyboard = 0)
+        compose.onNodeWithText("Show the sparkle button").performScrollTo()
+        compose.waitForIdle()
+        shot("hp-settings-$screen")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun hpSettingsCover() = hsettings("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun hpSettingsInner() = hsettings("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun hpCardCover() = hcard("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun hpCardInner() = hcard("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun hpSortCover() = hsort("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun hpSortInner() = hsort("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun hpSumCover() = hsum("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun hpSumInner() = hsum("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun hpFillCover() = hfill("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun hpFillInner() = hfill("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun hpNamesCover() = hnames("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun hpNamesInner() = hnames("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun hpDownloadCover() = hdownload("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun hpDownloadInner() = hdownload("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun hpCollageCover() = hcollage("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun hpCollageInner() = hcollage("inner")
 }
