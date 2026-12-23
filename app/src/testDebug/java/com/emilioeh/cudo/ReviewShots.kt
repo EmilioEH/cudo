@@ -644,7 +644,7 @@ class ReviewShots {
         compose.mainClock.autoAdvance = false
         fun frames(tag: String) {
             var at = 0L
-            for (ms in listOf(16L, 80L, 160L, 240L, 320L, 400L, 480L, 560L, 640L, 760L, 880L, 1000L, 1150L, 1300L, 1500L, 1800L, 2400L)) {
+            for (ms in listOf(16L, 40L, 80L, 120L, 160L, 200L, 240L, 300L, 360L, 440L, 560L, 800L, 1200L)) {
                 compose.mainClock.advanceTimeBy(ms - at)
                 at = ms
                 captureScreenRoboImage("$OUT/w-$tag-${ms.toString().padStart(4, '0')}-$screen.png")
