@@ -511,6 +511,17 @@ class BoardEditor(
         setPicked(ids)
     }
 
+    /** Puts in the helper's result as one step that undo takes back, and picks [pick]. */
+    fun applyHelper(after: List<Item>, pick: Set<String>) {
+        if (editingId != null) finishEditing()
+        if (liveBefore != null) return
+        commit(items, after)
+        setPicked(pick.filterTo(LinkedHashSet()) { id -> items.any { it.id == id } }, whole = false)
+    }
+
+    /** A new id for an item the helper adds. */
+    fun helperId(): String = newId()
+
     /** Lets the picked items go back to being picked one by one. They stay picked for now. */
     fun ungroup() {
         if (!canUngroup) return

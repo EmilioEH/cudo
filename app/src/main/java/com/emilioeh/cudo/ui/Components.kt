@@ -55,6 +55,7 @@ fun RenameDialog(
     onDismiss: () -> Unit,
     onRename: (String) -> Unit,
     title: String = "Rename board",
+    ideas: (@Composable ((String) -> Unit) -> Unit)? = null,
 ) {
     var value by remember { mutableStateOf(TextFieldValue(current, TextRange(0, current.length))) }
     val focus = remember { FocusRequester() }
@@ -65,6 +66,7 @@ fun RenameDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
+          androidx.compose.foundation.layout.Column {
             OutlinedTextField(
                 value = value,
                 onValueChange = { if (it.text.length <= BoardStore.MAX_NAME) value = it },
@@ -77,6 +79,11 @@ fun RenameDialog(
                 keyboardActions = KeyboardActions(onDone = { save() }),
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
+            if (ideas != null) {
+                androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 8.dp))
+                ideas { picked -> value = TextFieldValue(picked, TextRange(picked.length)) }
+            }
+          }
         },
         confirmButton = { TextButton(onClick = save, enabled = clean != null) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

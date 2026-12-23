@@ -1,0 +1,165 @@
+package com.emilioeh.cudo.helper
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+
+/** What Fill with can write into text items. */
+enum class FillKind(val label: String, val ask: String) {
+    Names("Names", "a realistic full name of a person"),
+    Places("Places", "a real city and country, like Lisbon, Portugal"),
+    Dates("Dates", "a date written like March 14, 2027"),
+    Prices("Prices", "a price in US dollars, like \$24.99"),
+    Headlines("Headlines", "a short, catchy headline of 3 to 7 words"),
+    Paragraphs("Paragraphs", "a short paragraph of 2 sentences"),
+}
+
+/** A frame's summary: what it's about, what was decided and what comes next. */
+data class Summary(val themes: List<String>, val decided: List<String>, val next: List<String>) {
+    /** The text of the summary sticky. */
+    fun asText(): String = buildString {
+        append("Summary")
+        fun list(title: String, lines: List<String>) {
+            if (lines.isEmpty()) return
+            append("\n\n").append(title)
+            for (l in lines) append("\n• ").append(l)
+        }
+        list("Themes", themes)
+        list("Decided", decided)
+        list("Next steps", next)
+    }
+}
+
+/** What Cudo asks the model, and how it reads the answers. Kept apart from the model so it can be checked. */
+object HelperPrompts {
+    private val json = Json { isLenient = true; ignoreUnknownKeys = true }
+
+    private fun numbered(lines: List<String>) = lines.mapIndexed { i, t -> "${i + 1}. ${t.replace('\n', ' ').trim().take(200)}" }.joinToString("\n")
+
+    fun sort(notes: List<String>): String = """
+You sort sticky notes from a whiteboard into a few groups by topic.
+Make 2 to 5 groups. Give each group a short name of 1 to 4 words, in sentence case. Put every note in exactly one group.
+Answer with JSON only, like {"groups":[{"name":"Pricing","notes":[2,5]}]}, using the note numbers.
+
+Notes:
+${numbered(notes)}
+""".trim()
+
+    /** The groups as (name, note indexes from 0). Notes the model left out land in Other. */
+    fun parseSort(answer: String, n: Int): List<Pair<String, List<Int>>>? {
+        val root = extract(answer) as? JsonObject ?: return null
+        val groups = root["groups"] as? JsonArray ?: return null
+        val seen = HashSet<Int>()
+        val out = ArrayList<Pair<String, List<Int>>>()
+        for (g in groups) {
+            val o = g as? JsonObject ?: continue
+            val name = (o["name"] as? JsonPrimitive)?.contentOrNull?.trim()?.take(40)?.takeIf { it.isNotEmpty() } ?: continue
+            val notes = (o["notes"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.intOrNull?.minus(1) }
+                ?.filter { it in 0 until n && seen.add(it) } ?: continue
+            if (notes.isNotEmpty()) out += name to notes
+        }
+        val left = (0 until n).filter { it !in seen }
+        if (left.isNotEmpty()) out += "Other" to left
+        return out.takeIf { it.size >= 1 && seen.isNotEmpty() }
+    }
+
+    fun summary(texts: List<String>, title: String?): String = """
+Sum up this part of a whiteboard${title?.let { " called \"$it\"" } ?: ""}.
+Write up to 4 main themes, any decisions that were clearly made, and up to 4 next steps. Keep every line under 12 words. Leave a list empty when there is nothing for it.
+Answer with JSON only, like {"themes":["..."],"decided":["..."],"next":["..."]}.
+
+What it says:
+${numbered(texts)}
+""".trim()
+
+    fun parseSummary(answer: String): Summary? {
+        val o = extract(answer) as? JsonObject ?: return null
+        fun list(k: String) = (o[k] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.take(120)?.takeIf { s -> s.isNotEmpty() } }?.take(5) ?: emptyList()
+        val s = Summary(list("themes"), list("decided"), list("next"))
+        return s.takeIf { it.themes.isNotEmpty() || it.decided.isNotEmpty() || it.next.isNotEmpty() }
+    }
+
+    fun names(texts: List<String>, current: String, photos: Int): String = """
+Suggest 3 short names for a frame on a whiteboard, each 1 to 4 words, in sentence case, each different in style.
+${if (current.isNotBlank() && current != "Frame") "Its name now is \"$current\".\n" else ""}${if (texts.isNotEmpty()) "What is in it:\n${numbered(texts)}\n" else ""}${if (photos > 0) "It holds the photos shown.\n" else ""}Answer with JSON only, like ["Name one","Name two","Name three"].
+""".trim()
+
+    fun parseNames(answer: String): List<String> =
+        (extract(answer) as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.trim('"')?.take(40)?.takeIf { s -> s.isNotEmpty() } }
+            ?.distinct()?.take(3) ?: emptyList()
+
+    fun fill(hints: List<String>, kind: FillKind?, describe: String?): String {
+        val what = when {
+            !describe.isNullOrBlank() -> "Write ${describe.trim()} for each one."
+            kind != null -> "Write ${kind.ask} for each one."
+            else -> "Each text box shows a placeholder like Name, Place or Bio goes here. Write a fitting, realistic made-up value for each one, of the same kind and about the same length as its placeholder suggests; for a placeholder that asks for a longer text, write 1 or 2 sentences."
+        }
+        return """
+Fill text boxes in a mockup with made-up content. $what
+Every value must be different. Keep the values about one believable person, place or product when the boxes look like one card.
+Answer with JSON only: an array of exactly ${hints.size} strings, in the same order.
+
+Text boxes now:
+${numbered(hints)}
+""".trim()
+    }
+
+    fun parseFill(answer: String, n: Int): List<String>? {
+        val a = extract(answer) as? JsonArray ?: return null
+        val out = a.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.take(400) }
+        return out.takeIf { it.size >= n }?.take(n)
+    }
+
+    fun collage(facts: List<String>, layouts: List<Pair<String, String>>): String = """
+Pick the best layout and photo order for a photo collage.
+Photos, numbered in the order shown:
+${numbered(facts)}
+Layouts, with their spaces in order:
+${layouts.joinToString("\n") { "- ${it.first}: ${it.second}" }}
+Put the most striking photo in the biggest space, tall photos in tall spaces and wide photos in wide spaces.
+Answer with JSON only, like {"layout":"${layouts.first().first}","order":[2,1,3]}, listing every photo number once.
+""".trim()
+
+    fun parseCollage(answer: String, n: Int, layouts: Set<String>): Pair<String, List<Int>>? {
+        val o = extract(answer) as? JsonObject ?: return null
+        val layout = (o["layout"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it in layouts } ?: return null
+        val order = (o["order"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.intOrNull?.minus(1) }?.filter { it in 0 until n }?.distinct() ?: return null
+        val full = order + (0 until n).filter { it !in order }
+        return layout to full
+    }
+
+    /** The first JSON object or array in the answer, even when the model wrapped it in words or code fences. */
+    fun extract(answer: String): JsonElement? {
+        val start = answer.indexOfFirst { it == '{' || it == '[' }
+        if (start < 0) return null
+        val open = answer[start]
+        val close = if (open == '{') '}' else ']'
+        var depth = 0
+        var quoted = false
+        var escaped = false
+        for (i in start until answer.length) {
+            val ch = answer[i]
+            if (quoted) {
+                when {
+                    escaped -> escaped = false
+                    ch == '\\' -> escaped = true
+                    ch == '"' -> quoted = false
+                }
+                continue
+            }
+            when (ch) {
+                '"' -> quoted = true
+                open -> depth++
+                close -> {
+                    depth--
+                    if (depth == 0) return runCatching { json.parseToJsonElement(answer.substring(start, i + 1)) }.getOrNull()
+                }
+            }
+        }
+        return null
+    }
+}

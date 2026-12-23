@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.emilioeh.cudo.data.AppSettings
+import kotlinx.coroutines.launch
 import com.emilioeh.cudo.data.JpgQuality
 import com.emilioeh.cudo.data.NewColors
 import com.emilioeh.cudo.data.PhotoSharpness
@@ -95,6 +96,9 @@ fun SettingsScreen(settings: AppSettings, onClose: () -> Unit) {
                     settings.gridSpacing.ordinal,
                 ) { settings.gridSpacing = GridSpacing.entries[it] }
                 Toggle("Menu on the left side", "Puts the corner menu at the bottom left, for your left hand.", settings.arcLeft) { settings.arcLeft = it }
+
+                HorizontalDivider(Modifier.padding(vertical = 6.dp), color = scheme.outlineVariant)
+                HelperSection(settings)
 
                 HorizontalDivider(Modifier.padding(vertical = 6.dp), color = scheme.outlineVariant)
                 Heading("Photos")
@@ -183,4 +187,53 @@ private fun Choice(name: String, help: String, options: List<String>, picked: In
         }
         Text(help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+/** The helper: what it does, whether it's on the phone, and how it downloads. */
+@Composable
+private fun HelperSection(settings: AppSettings) {
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scheme = MaterialTheme.colorScheme
+    val state = com.emilioeh.cudo.helper.Helper.state
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) {
+            com.emilioeh.cudo.helper.Helper.refresh(context)
+            kotlinx.coroutines.delay(if (com.emilioeh.cudo.helper.Helper.state is com.emilioeh.cudo.helper.HelperState.Downloading) 700L else 3000L)
+        }
+    }
+    Heading("Helper")
+    Text(
+        "Sorting, summaries, name ideas, Fill with and collage Suggest all run on this phone. Nothing you make is sent anywhere.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = scheme.onSurfaceVariant,
+    )
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text("On-device helper", style = MaterialTheme.typography.labelLarge)
+            Text(
+                when (state) {
+                    com.emilioeh.cudo.helper.HelperState.Ready -> "${com.emilioeh.cudo.helper.HelperModel.NAME} · ${gigabytes(com.emilioeh.cudo.helper.Helper.size(context).takeIf { it > 0 } ?: com.emilioeh.cudo.helper.HelperModel.BYTES)} GB on your phone"
+                    is com.emilioeh.cudo.helper.HelperState.Downloading -> state.waiting ?: "Downloading · ${gigabytes(state.done)} of ${gigabytes(state.total)} GB"
+                    is com.emilioeh.cudo.helper.HelperState.Failed -> state.why
+                    com.emilioeh.cudo.helper.HelperState.Missing -> "${com.emilioeh.cudo.helper.HelperModel.NAME} · 2.4 GB download"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+        }
+        when (state) {
+            com.emilioeh.cudo.helper.HelperState.Ready -> androidx.compose.material3.OutlinedButton(onClick = {
+                scope.launch { com.emilioeh.cudo.helper.Helper.remove(context) }
+            }) { Text("Remove", color = scheme.error) }
+            is com.emilioeh.cudo.helper.HelperState.Downloading -> androidx.compose.material3.OutlinedButton(onClick = {
+                com.emilioeh.cudo.helper.Helper.stop(context)
+            }) { Text("Stop") }
+            else -> androidx.compose.material3.OutlinedButton(onClick = {
+                com.emilioeh.cudo.helper.Helper.download(context, settings.helperWifiOnly)
+            }) { Text("Download") }
+        }
+    }
+    Toggle("Download only on Wi-Fi", "Waits for Wi-Fi to fetch the helper.", settings.helperWifiOnly) { settings.helperWifiOnly = it }
+    Toggle("Show the sparkle button", "In the bottom bar while something is picked.", settings.helperSparkle) { settings.helperSparkle = it }
 }

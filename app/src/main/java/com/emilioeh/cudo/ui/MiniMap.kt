@@ -269,7 +269,7 @@ private fun FramesButton(open: Boolean, onClick: () -> Unit, modifier: Modifier)
  * items, and empty board moves the board; Pan only moves the board.
  */
 @Composable
-fun ToolDock(editor: BoardEditor, modifier: Modifier = Modifier) {
+fun ToolDock(editor: BoardEditor, modifier: Modifier = Modifier, helperOpen: Boolean = false, onHelper: (() -> Unit)? = null) {
     val colors = LocalCanvasColors.current
     val scheme = MaterialTheme.colorScheme
     Chrome(modifier, shape = RoundedCornerShape(24.dp)) {
@@ -309,6 +309,28 @@ fun ToolDock(editor: BoardEditor, modifier: Modifier = Modifier) {
             }
             Step(ToolIcons.Undo, "Undo", editor.canUndo) { editor.undo() }
             Step(ToolIcons.Redo, "Redo", editor.canRedo) { editor.redo() }
+            // The helper's sparkle joins the bar while something is picked.
+            androidx.compose.animation.AnimatedVisibility(
+                visible = onHelper != null,
+                enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandHorizontally(),
+                exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkHorizontally(),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(22.dp).background(colors.chromeBorder))
+                    Box(
+                        Modifier
+                            .size(width = 48.dp, height = 40.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(if (helperOpen) scheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(20.dp))
+                            .clickable(role = Role.Button) { onHelper?.invoke() }
+                            .semantics {
+                                contentDescription = "Cudo helper"
+                                selected = helperOpen
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) { Glyph(HelperGlyphs.SPARKLE, 22.dp, if (helperOpen) scheme.onSecondaryContainer else scheme.primary) }
+                }
+            }
         }
     }
 }

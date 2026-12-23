@@ -294,6 +294,31 @@ fun BoardScreen(
         importer.maxEdge = settings.photoSharpness.edge
         Exporter.jpgQuality = settings.jpgQuality.value
     }
+    fun tellAction(message: String, action: String?, onAction: (() -> Unit)?) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val r = snackbar.showSnackbar(
+                message,
+                actionLabel = action,
+                duration = if (action != null) androidx.compose.material3.SnackbarDuration.Long else androidx.compose.material3.SnackbarDuration.Short,
+            )
+            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) onAction?.invoke()
+        }
+    }
+    val helper = remember(editor) { BoardHelper(context, editor, scope, { photosDir }, ::tellAction) }
+    var helperOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(editor.selectedIds) { helperOpen = false }
+    // Keeps up with the helper's download, and carries on with what was asked once it lands.
+    LaunchedEffect(Unit) {
+        while (true) {
+            com.emilioeh.cudo.helper.Helper.refresh(context)
+            kotlinx.coroutines.delay(if (com.emilioeh.cudo.helper.Helper.state is com.emilioeh.cudo.helper.HelperState.Downloading) 700L else 4000L)
+        }
+    }
+    LaunchedEffect(com.emilioeh.cudo.helper.Helper.state) {
+        if (com.emilioeh.cudo.helper.Helper.state == com.emilioeh.cudo.helper.HelperState.Ready) helper.onReady()
+    }
+    val nameIdeas = NameIdeasSource(helper.ready, helper::nameIdeas) { helper.whenReady { } }
     var importing by remember { mutableStateOf(0) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS)) { uris ->
         val dir = photosDir
@@ -650,6 +675,7 @@ fun BoardScreen(
     }
 
     TypingRoom(editor)
+    androidx.compose.runtime.CompositionLocalProvider(LocalNameIdeas provides nameIdeas) {
     BoxWithConstraints(Modifier.fillMaxSize().background(LocalCanvasColors.current.background)) {
         val openScreen = maxWidth >= WIDE_LAYOUT
         val showHint = editor.items.isEmpty() && editor.editingId == null && editor.placing == null && importing == 0
@@ -877,6 +903,10 @@ fun BoardScreen(
                         }
                     }
                     TopNotes(editor, importing, cuttingOut)
+                    (com.emilioeh.cudo.helper.Helper.state as? com.emilioeh.cudo.helper.HelperState.Downloading)?.let {
+                        HelperProgress(it, onStop = { com.emilioeh.cudo.helper.Helper.stop(context) })
+                    }
+                    helper.busy?.let { HelperBusy(it, onStop = helper::stop) }
                     CudoMessageHost(snackbar, Modifier.padding(horizontal = 16.dp))
                 }
                 if (chromeShown && !keyboardUp) {
@@ -911,10 +941,42 @@ fun BoardScreen(
                             prefs.edit().putBoolean(PREF_MAP_FOLDED, it).apply()
                         },
                     )
-                    ToolDock(editor)
+                    val helperActions = if (settings.helperSparkle && editor.selectedIds.isNotEmpty()) helper.actions() else emptyList()
+                    ToolDock(
+                        editor,
+                        helperOpen = helperOpen,
+                        onHelper = if (helperActions.isNotEmpty()) ({ helperOpen = !helperOpen }) else null,
+                    )
                     }
                 }
                 if (cropping) CropBar(editor, Modifier.align(Alignment.BottomCenter).padding(12.dp))
+                if (helperOpen && chromeShown) {
+                    val actions = helper.actions()
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null,
+                            ) { helperOpen = false },
+                    )
+                    HelperCard(
+                        actions,
+                        textCount = helper.fillCount(),
+                        onAction = { id ->
+                            helperOpen = false
+                            helper.run(id) { frameId -> namingFrame = frameId }
+                        },
+                        onFill = { kind, words ->
+                            helperOpen = false
+                            helper.fill(kind, words)
+                        },
+                        modifier = Modifier
+                            .align(if (arcLeft) Alignment.BottomEnd else Alignment.BottomStart)
+                            .imePadding()
+                            .padding(start = 12.dp, end = 12.dp, bottom = 12.dp + 48.dp + 10.dp),
+                    )
+                }
             }
             editor.quickAdd?.let { spot ->
                 if (quickArc.open) {
@@ -1114,6 +1176,7 @@ fun BoardScreen(
                 adding = collageAdding,
                 snackbar = snackbar,
                 editing = collageAsk.editing != null,
+                suggest = if (settings.helperSparkle) helper::suggestCollage else null,
             )
         }
         val slideIn = with(androidx.compose.ui.platform.LocalDensity.current) { 30.dp.roundToPx() }
@@ -1124,6 +1187,7 @@ fun BoardScreen(
         ) { SettingsScreen(settings, onClose = { settingsOpen = false }) }
     }
 
+    }
     ExportRunner(editor, board.name, photosDir, photoSource ?: library, exportRequest, ::tell) { exportRequest = null }
     exportAsk?.let { target ->
         ExportDialog(
@@ -1147,11 +1211,16 @@ fun BoardScreen(
         if (frame == null) {
             namingFrame = null
         } else {
-            RenameDialog(frame.frameTitle(), title = "Name frame", onDismiss = { namingFrame = null }, onRename = {
-                namingFrame = null
-                editor.setTitle(it)
-            })
+            androidx.compose.runtime.CompositionLocalProvider(LocalNameIdeas provides nameIdeas) {
+                RenameDialog(frame.frameTitle(), title = "Name frame", onDismiss = { namingFrame = null }, onRename = {
+                    namingFrame = null
+                    editor.renameFrame(id, it)
+                }, ideas = { pick -> NameIdeas(id, pick) })
+            }
         }
+    }
+    if (helper.asking) {
+        HelperDownloadDialog(settings.helperWifiOnly, onDownload = { helper.download(settings.helperWifiOnly) }, onDismiss = helper::dismissAsk)
     }
 }
 

@@ -1,0 +1,280 @@
+package com.emilioeh.cudo.ui
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.emilioeh.cudo.edit.BoardEditor
+import com.emilioeh.cudo.helper.CollageSuggest
+import com.emilioeh.cudo.helper.FaceFinder
+import com.emilioeh.cudo.helper.FillKind
+import com.emilioeh.cudo.helper.Helper
+import com.emilioeh.cudo.helper.HelperLayout
+import com.emilioeh.cudo.helper.HelperPrompts
+import com.emilioeh.cudo.helper.HelperState
+import com.emilioeh.cudo.helper.PhotoInfo
+import com.emilioeh.cudo.model.Collage
+import com.emilioeh.cudo.model.CollageLayout
+import com.emilioeh.cudo.model.Item
+import com.emilioeh.cudo.model.ItemKind
+import com.emilioeh.cudo.model.insideFrame
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+
+/**
+ * The helper on a board: which actions fit what's picked, running them on the phone's model, and
+ * asking once to download the model first. Results land as one step that undo takes back.
+ */
+class BoardHelper(
+    private val context: Context,
+    private val editor: BoardEditor,
+    private val scope: CoroutineScope,
+    private val photosDir: () -> File?,
+    /** Shows a message; with an action label, the callback runs if the action is tapped. */
+    private val tell: (String, String?, (() -> Unit)?) -> Unit,
+) {
+    /** What the helper is busy with, like "Sorting 9 notes…", or null. */
+    var busy by mutableStateOf<String?>(null)
+        private set
+
+    /** True while the download question shows. */
+    var asking by mutableStateOf(false)
+        private set
+
+    private var job: Job? = null
+    private var pending: (() -> Unit)? = null
+
+    val ready get() = Helper.state == HelperState.Ready
+
+    private fun notes(list: List<Item>) = list.filter { it.kind == ItemKind.Sticky && it.text.isNotBlank() }
+    private fun texts(list: List<Item>) = list.filter { it.kind.hasText }
+
+    /** The picked frame, when exactly one frame is picked. */
+    private fun frame(): Item? = editor.picked.singleOrNull()?.takeIf { it.kind == ItemKind.Frame }
+
+    /** What fits what's picked, in the order the card shows them. */
+    fun actions(): List<HelperAction> {
+        val picked = editor.picked
+        val out = ArrayList<HelperAction>()
+        val f = frame()
+        if (f != null) {
+            val inside = insideFrame(f, editor.items)
+            out += HelperAction(ACTION_SUMMARY, HelperGlyphs.SUMMARY, "Sum up this frame", "Themes and next steps")
+            val n = notes(inside).size
+            if (n >= 2) out += HelperAction(ACTION_SORT, HelperGlyphs.SORT, "Sort the stickies inside", "$n notes, grouped by topic")
+            out += HelperAction(ACTION_NAMES, HelperGlyphs.LABEL, "Name ideas", "For ${f.frameTitle()}")
+            return out
+        }
+        val n = notes(picked).size
+        if (n >= 2) {
+            out += HelperAction(ACTION_SORT, HelperGlyphs.SORT, "Sort into groups", "$n notes, grouped by topic")
+            out += HelperAction(ACTION_SUMMARY, HelperGlyphs.SUMMARY, "Sum up as a sticky", "Themes and next steps")
+        }
+        val t = texts(picked).size
+        if (t >= 1) out += HelperAction(ACTION_FILL, HelperGlyphs.FILL, "Fill with…", "Names, places, copy")
+        return out
+    }
+
+    /** How many items Fill with would write into. */
+    fun fillCount() = texts(editor.picked).size
+
+    /** Runs [block] now if the helper is on the phone, or after it downloads. */
+    fun whenReady(block: () -> Unit) {
+        if (ready) block() else {
+            pending = block
+            asking = true
+        }
+    }
+
+    fun dismissAsk() {
+        asking = false
+        pending = null
+    }
+
+    fun download(wifiOnly: Boolean) {
+        asking = false
+        Helper.download(context, wifiOnly)
+    }
+
+    /** Called when the helper becomes ready: carries on with what was asked before the download. */
+    fun onReady() {
+        val p = pending ?: return
+        pending = null
+        p()
+    }
+
+    fun stop() {
+        job?.cancel()
+        job = null
+        busy = null
+    }
+
+    private fun launch(label: String, work: suspend () -> Unit) {
+        if (job?.isActive == true) return
+        busy = label
+        job = scope.launch {
+            try {
+                work()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                tell("The helper couldn't do that just now. Try again.", null, null)
+            } finally {
+                busy = null
+            }
+        }
+    }
+
+    fun run(action: String, onNames: (String) -> Unit) {
+        when (action) {
+            ACTION_SORT -> whenReady { sort() }
+            ACTION_SUMMARY -> whenReady { summary() }
+            ACTION_NAMES -> frame()?.let { onNames(it.id) }
+        }
+    }
+
+    private fun sort() {
+        val f = frame()
+        val list = if (f != null) notes(insideFrame(f, editor.items)) else notes(editor.picked)
+        if (list.size < 2) return
+        val ordered = HelperLayout.readingOrder(list)
+        launch("Sorting ${ordered.size} notes…") {
+            val answer = Helper.ask(context, HelperPrompts.sort(ordered.map { it.text }))
+            val groups = HelperPrompts.parseSort(answer, ordered.size)
+            if (groups == null) {
+                tell("Couldn't sort these notes. Try again.", null, null)
+                return@launch
+            }
+            val named = groups.map { (name, idx) -> name to idx.map { ordered[it].id } }
+            val (after, areas) = HelperLayout.sort(editor.items, named, editor::helperId)
+            editor.applyHelper(after, areas.toSet())
+            tell("Sorted ${ordered.size} notes into ${areas.size} groups", "Undo") { editor.undo() }
+        }
+    }
+
+    private fun summary() {
+        val f = frame()
+        val source = if (f != null) insideFrame(f, editor.items) else editor.picked
+        val lines = HelperLayout.readingOrder(source).mapNotNull { item ->
+            when {
+                item.kind.hasText && item.text.isNotBlank() -> item.text
+                item.kind == ItemKind.Frame -> item.title.takeIf { it.isNotBlank() }?.let { "Area: $it" }
+                else -> null
+            }
+        }
+        if (lines.isEmpty()) {
+            tell("There's nothing written here to sum up yet", null, null)
+            return
+        }
+        val bounds = (f?.let { listOf(it) } ?: source).let { items ->
+            floatArrayOf(items.minOf { it.bounds()[0] }, items.minOf { it.bounds()[1] }, items.maxOf { it.bounds()[2] }, items.maxOf { it.bounds()[3] })
+        }
+        launch("Summing up…") {
+            val answer = Helper.ask(context, HelperPrompts.summary(lines, f?.frameTitle()))
+            val s = HelperPrompts.parseSummary(answer)
+            if (s == null) {
+                tell("Couldn't sum this up. Try again.", null, null)
+                return@launch
+            }
+            val note = HelperLayout.summarySticky(s.asText(), bounds, editor.helperId())
+            editor.applyHelper(editor.items + note, setOf(note.id))
+            editor.glideTo(note.id)
+            tell(if (f != null) "Added a summary beside ${f.frameTitle()}" else "Added a summary", "Undo") { editor.undo() }
+        }
+    }
+
+    fun fill(kind: FillKind?, describe: String?) {
+        whenReady {
+            val targets = HelperLayout.readingOrder(texts(editor.picked))
+            if (targets.isEmpty()) return@whenReady
+            launch("Filling ${targets.size} items…") {
+                val answer = Helper.ask(context, HelperPrompts.fill(targets.map { it.text.ifBlank { "Text" } }, kind, describe))
+                val values = HelperPrompts.parseFill(answer, targets.size)
+                if (values == null) {
+                    tell("Couldn't fill these. Try again.", null, null)
+                    return@launch
+                }
+                val byId = targets.map { it.id }.zip(values).toMap()
+                editor.applyHelper(editor.items.map { byId[it.id]?.let { v -> it.copy(text = v) } ?: it }, editor.selectedIds)
+                tell(if (targets.size == 1) "Filled 1 text item" else "Filled ${targets.size} text items", "Undo") { editor.undo() }
+            }
+        }
+    }
+
+    /** Three name ideas for a frame, from what's written in it and, when it has no words, its photos. */
+    suspend fun nameIdeas(frameId: String): List<String> {
+        val f = editor.items.firstOrNull { it.id == frameId } ?: return emptyList()
+        val inside = insideFrame(f, editor.items)
+        val words = inside.mapNotNull { it.text.takeIf { t -> it.kind.hasText && t.isNotBlank() } ?: it.title.takeIf { t -> it.kind == ItemKind.Frame && t.isNotBlank() } }.take(30)
+        val photos = if (words.size < 2) inside.filter { it.kind == ItemKind.Photo }.take(2).mapNotNull { jpeg(it.src, 384) } else emptyList()
+        if (words.isEmpty() && photos.isEmpty()) return emptyList()
+        val answer = Helper.ask(context, HelperPrompts.names(words, f.title, photos.size), photos)
+        return HelperPrompts.parseNames(answer)
+    }
+
+    private val tried = HashSet<String>()
+
+    /** The helper's collage: layout and order from the model, faces kept in view, a background to match. */
+    suspend fun suggestCollage(c: Collage, another: Boolean): Pair<Collage, String>? {
+        if (!ready) {
+            whenReady { }
+            return null
+        }
+        if (!another) tried.clear()
+        tried += CollageSuggest.key(c.layout, c.cells.indices.toList())
+        val infos = withContext(Dispatchers.IO) { c.cells.map { info(it.src) } }
+        val candidates = CollageSuggest.candidates(c.cells.size)
+        var pick: Pair<CollageLayout, List<Int>>? = null
+        if (!another) {
+            val images = withContext(Dispatchers.IO) { c.cells.take(6).mapNotNull { jpeg(it.src, 256) } }
+            val prompt = HelperPrompts.collage(CollageSuggest.facts(infos), candidates.map { it.name to CollageSuggest.describe(it, c) })
+            val answer = runCatching { Helper.ask(context, prompt, if (images.size == c.cells.size) images else emptyList()) }.getOrNull()
+            pick = answer?.let { HelperPrompts.parseCollage(it, c.cells.size, candidates.map { l -> l.name }.toSet()) }
+                ?.let { (name, order) -> CollageLayout.valueOf(name) to order }
+        }
+        val (layout, order) = pick?.takeIf { CollageSuggest.key(it.first.name, it.second) !in tried } ?: CollageSuggest.bestFit(c, infos, tried)
+        tried += CollageSuggest.key(layout.name, order)
+        val out = CollageSuggest.apply(c, layout, order, infos, collageBackgrounds)
+        val faces = infos.sumOf { it.faces.size }
+        val words = when {
+            faces == 1 -> "Kept the face whole"
+            faces > 1 -> "Kept the faces whole"
+            else -> "Picked a layout for these photos"
+        } + if (out.background != c.background) " and matched the background" else ""
+        return out to words
+    }
+
+    private fun file(src: String): File? = photosDir()?.let { File(it, src) }?.takeIf { it.isFile }
+
+    private fun small(src: String, edge: Int): Bitmap? {
+        val f = file(src) ?: return null
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(f.path, o)
+        var sample = 1
+        while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= edge) sample *= 2
+        return BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
+    }
+
+    private fun jpeg(src: String, edge: Int): ByteArray? {
+        val b = small(src, edge) ?: return null
+        return ByteArrayOutputStream().use { out ->
+            b.compress(Bitmap.CompressFormat.JPEG, 85, out)
+            out.toByteArray()
+        }
+    }
+
+    private suspend fun info(src: String): PhotoInfo {
+        val b = small(src, 640) ?: return PhotoInfo(1, 1)
+        val tiny = Bitmap.createScaledBitmap(b, 1, 1, true)
+        val color = tiny.getPixel(0, 0).toLong() and 0xFFFFFFFFL
+        return PhotoInfo(b.width, b.height, FaceFinder.faces(b), color)
+    }
+}
