@@ -420,8 +420,8 @@ fun LayersPanel(
     Column(modifier) {
         Column(Modifier.graphicsLayer { alpha = fades.header() }) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Frames and layers", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                IconButton(onClick = onClose) { Icon(ToolIcons.Close, contentDescription = "Close frames and layers") }
+                Text("Frames and layers", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                IconButton(onClick = onClose) { Icon(ToolIcons.Close, contentDescription = "Close frames and layers", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             FindField(query, { query = it }, Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp))
         }
@@ -561,7 +561,7 @@ private fun FindField(query: String, onChange: (String) -> Unit, modifier: Modif
                 Modifier.size(28.dp).clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button) { onChange("") }.semantics { contentDescription = "Clear find" },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(ToolIcons.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(ToolIcons.Close, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
             }
         }
     }
@@ -649,6 +649,7 @@ private fun LayerRowView(
                 } else {
                     Text(
                         layerName(item),
+                        color = MaterialTheme.colorScheme.onSurface,
                         style = if (frame) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
                         fontWeight = if (frame) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1,
@@ -696,7 +697,7 @@ private fun SwapButton(on: Boolean, onIcon: ImageVector, offIcon: ImageVector, d
                     (fadeOut(tween(75, easing = easeInCubic)) + scaleOut(tween(75, easing = easeInCubic), targetScale = 0.8f))
             },
             label = description,
-        ) { now -> Icon(if (now) onIcon else offIcon, contentDescription = null, modifier = Modifier.size(20.dp)) }
+        ) { now -> Icon(if (now) onIcon else offIcon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp)) }
     }
 }
 
@@ -812,7 +813,9 @@ fun FrameStrip(
                 label = "strip",
             ) { inArea ->
                 val node = inArea?.let { findNode(tree, it) }
+                // Left to right, then top to bottom, the way they sit on the board.
                 val list = (node?.children ?: tree).filter { it.isFrame }
+                    .sortedWith(compareBy<LayerNode>({ (it.item.bounds()[1] / 200f).toInt() }, { it.item.bounds()[0] }))
                 Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
                     Row(Modifier.padding(horizontal = 14.dp).height(20.dp).graphicsLayer { alpha = fade(0) }, verticalAlignment = Alignment.CenterVertically) {
                         if (node == null) {
@@ -849,7 +852,7 @@ fun FrameStrip(
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable(role = Role.Button) {
                                         if (steps) inside = n.item.id
-                                        editor.glideTo(n.item.id)
+                                        editor.glideTo(n.item.id, pickIt = false)
                                     }
                                     .semantics { contentDescription = (if (steps) "Step into " else "Go to ") + layerName(n.item) },
                             ) {

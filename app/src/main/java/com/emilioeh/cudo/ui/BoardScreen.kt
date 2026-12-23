@@ -102,6 +102,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -865,6 +866,9 @@ fun BoardScreen(
                     FrameStrip(
                         editor,
                         painter,
+                        modifier = Modifier.onGloballyPositioned { c ->
+                            editor.insetBottom = if (stripOpen) (editor.height - c.positionInRoot().y).coerceAtLeast(0f) else 0f
+                        },
                         open = stripOpen,
                         width = stripWidth,
                         mapWidth = if (mapFolded) 150.dp else if (openScreen) 168.dp else 132.dp,

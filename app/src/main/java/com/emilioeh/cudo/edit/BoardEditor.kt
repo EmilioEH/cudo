@@ -2175,10 +2175,10 @@ class BoardEditor(
     /** Where the view is gliding to, set by [glideTo]; the board screen moves the view there smoothly. */
     var glide by mutableStateOf<Camera?>(null)
 
-    /** Like [showItem], but the view glides there instead of jumping, while the item is picked at once. */
-    fun glideTo(id: String) {
+    /** Like [showItem], but the view glides there instead of jumping; the item is picked at once when [pickIt]. */
+    fun glideTo(id: String, pickIt: Boolean = true) {
         val target = showTarget(id, inset = true) ?: return
-        pick(id)
+        if (pickIt) pick(id)
         glide = target
     }
 
@@ -2191,6 +2191,9 @@ class BoardEditor(
     var insetLeft = 0f
     var insetRight = 0f
 
+    /** Screen pixels covered at the bottom by the frame strip and map, when the strip is open. */
+    var insetBottom = 0f
+
     private fun showTarget(id: String, inset: Boolean = false): Camera? {
         val item = items.firstOrNull { it.id == id } ?: return null
         if (editingId != null) finishEditing()
@@ -2199,8 +2202,10 @@ class BoardEditor(
         val b = item.bounds()
         val l = if (inset) insetLeft else 0f
         val r = if (inset) insetRight else 0f
+        val bt = if (inset) insetBottom else 0f
         val room = (width - l - r).coerceAtLeast(width * 0.3f)
-        val fit = cam.fitting(b, room, height, density, margin = FIT_MARGIN)
+        val roomH = (height - bt).coerceAtLeast(height * 0.4f)
+        val fit = cam.fitting(b, room, roomH, density, margin = FIT_MARGIN)
         val target = if (item.kind == ItemKind.Frame) {
             fit.withZoom(fit.zoom)
         } else {
@@ -2208,7 +2213,8 @@ class BoardEditor(
         }
         // Centered in the room between the panels, not under them.
         val shift = (l - r) / 2f / (target.zoom * density)
-        return target.copy(centerX = target.centerX - shift)
+        val lift = (height - roomH) / 2f / (target.zoom * density)
+        return target.copy(centerX = target.centerX - shift, centerY = target.centerY + lift)
     }
 
     /** Puts the board point ([wx], [wy]) in the middle of the screen, keeping the zoom. */
