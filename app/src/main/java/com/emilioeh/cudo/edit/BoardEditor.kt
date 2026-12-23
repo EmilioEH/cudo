@@ -2204,7 +2204,9 @@ class BoardEditor(
         val r = if (inset) insetRight else 0f
         val bt = if (inset) insetBottom else 0f
         val room = (width - l - r).coerceAtLeast(width * 0.3f)
-        val roomH = (height - bt).coerceAtLeast(height * 0.4f)
+        // With the strip open, also keep clear of the back and menu buttons at the top.
+        val tp = if (bt > 0f) 64f * density else 0f
+        val roomH = (height - bt - tp).coerceAtLeast(height * 0.4f)
         val fit = cam.fitting(b, room, roomH, density, margin = FIT_MARGIN)
         val target = if (item.kind == ItemKind.Frame) {
             fit.withZoom(fit.zoom)
@@ -2213,7 +2215,7 @@ class BoardEditor(
         }
         // Centered in the room between the panels, not under them.
         val shift = (l - r) / 2f / (target.zoom * density)
-        val lift = (height - roomH) / 2f / (target.zoom * density)
+        val lift = (bt - tp) / 2f / (target.zoom * density)
         return target.copy(centerX = target.centerX - shift, centerY = target.centerY + lift)
     }
 
