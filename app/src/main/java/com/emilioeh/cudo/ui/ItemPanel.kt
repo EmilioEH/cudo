@@ -1391,7 +1391,7 @@ private fun buildSections(editor: BoardEditor, hooks: PanelHooks): List<PropSect
         // A frame's fill: white until changed, or none to see the board through it.
         ItemKind.Frame -> sections += PropSection(
             "Fill",
-            listOf(ColorRow(ColorProp("Fill", all.same { it.fillColor }, colorItems(editor, sh, "Fill", ref.fillColor, none = true) { it, c -> if (it.kind == ItemKind.Frame) it.copy(fillArgb = c) else it }, apply = { it, c -> if (it.kind == ItemKind.Frame) it.copy(fillArgb = c) else it }))),
+            listOf(ColorRow(ColorProp("Fill", all.same { it.fillColor }, frameFills(editor, sh, ref.fillColor), apply = { it, c -> if (it.kind == ItemKind.Frame) it.copy(fillArgb = c) else it }))),
         )
         ItemKind.Box -> {
             val filled = all.same { it.hasFill }
@@ -1631,4 +1631,23 @@ private fun penSections(editor: BoardEditor, sh: StyleHooks): List<PropSection> 
             listOf(PresetRow(presets("Thickness", width, PEN_SIZES) { v -> editor.restyle { it.copy(strokeWidth = v) } })),
         ),
     )
+}
+
+/** Light tints a frame's fill can take, besides the usual colors: white, gray, cream, blue and lavender. */
+private val FRAME_TINTS = listOf(
+    "White" to 0xFFFFFFFFL,
+    "Light gray" to 0xFFE9E8EEL,
+    "Cream" to 0xFFFFF4D6L,
+    "Light blue" to 0xFFE3ECFFL,
+    "Lavender" to 0xFFEDE7FFL,
+)
+
+/** A frame's fill choices: None first (new frames start there), the light tints, then the usual colors. */
+private fun frameFills(editor: BoardEditor, hooks: StyleHooks, current: Long): List<ArcItem> {
+    val set = { c: Long -> editor.restyle { if (it.kind == ItemKind.Frame) it.copy(fillArgb = c) else it } }
+    val usual = colorItems(editor, hooks, "Fill", current, none = false) { it, c -> if (it.kind == ItemKind.Frame) it.copy(fillArgb = c) else it }
+        .filterNot { it.swatch == 0xFFFFFFFFL }
+    return listOf(ArcItem("None", null, "No color", swatch = Look.NONE, on = current == Look.NONE, weight = 0.8f) { set(Look.NONE) }) +
+        FRAME_TINTS.map { (name, c) -> ArcItem(name, null, name, swatch = c, on = current == c, weight = 0.8f) { set(c) } } +
+        usual.filterNot { u -> FRAME_TINTS.any { it.second == u.swatch } }
 }

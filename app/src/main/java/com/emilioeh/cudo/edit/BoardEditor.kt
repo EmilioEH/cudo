@@ -1384,6 +1384,8 @@ class BoardEditor(
                 w = frameDevice?.w ?: Defaults.FREE_FRAME_W,
                 h = frameDevice?.h ?: Defaults.FREE_FRAME_H,
                 title = "Frame ${items.count { it.kind == ItemKind.Frame } + 1}",
+                // New frames start with no fill; the Fill swatch on the rail adds one.
+                fillArgb = Look.NONE,
             )
             ItemKind.Line -> base.copy(startHead = false, endHead = lineHeads, route = lineRoute)
                 .withEnds(wx - Defaults.LINE_LENGTH / 2, wy, wx + Defaults.LINE_LENGTH / 2, wy)

@@ -1232,8 +1232,10 @@ class ReviewShots {
         board(selected = "f2", list = framed)
         tap("Fill")
         shot("r8-4-frame-fill-$screen")
-        tap("None")
-        shot("r8-4-frame-fill-none-$screen")
+        if (compose.onAllNodes(hasContentDescription("Light blue")).fetchSemanticsNodes().isNotEmpty()) {
+            tap("Light blue")
+            shot("r8-4-frame-fill-tint-$screen")
+        }
     }
 
     private fun r8Points(screen: String) {
