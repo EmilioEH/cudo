@@ -636,6 +636,56 @@ class ReviewShots {
     @Config(qualifiers = REAL_COVER) @Test fun flatFontCover() = flatFont("cover")
     @Config(qualifiers = REAL_INNER) @Test fun flatFontInner() = flatFont("inner")
 
+    // ---- the rail moving with the arc's feel: open, back, and (open screen) switch, frame by frame
+
+    private fun railMotion(screen: String) {
+        board(selected = "s1")
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        fun frames(tag: String) {
+            var at = 0L
+            for (ms in listOf(16L, 40L, 80L, 120L, 160L, 200L, 240L, 300L, 360L, 440L, 560L, 800L, 1200L)) {
+                compose.mainClock.advanceTimeBy(ms - at)
+                at = ms
+                captureScreenRoboImage("$OUT/w-$tag-${ms.toString().padStart(4, '0')}-$screen.png")
+            }
+            compose.mainClock.advanceTimeBy(1500)
+        }
+        fun railTap(title: String) =
+            compose.onNode(hasContentDescription(title) and androidx.compose.ui.test.hasParent(hasContentDescription("Style rail"))).performClick()
+        railTap("Fill")
+        frames("open")
+        if (screen == "inner") {
+            railTap("Typography")
+            frames("switch")
+            compose.onNodeWithContentDescription("Close Typography").performClick()
+        } else {
+            compose.onNodeWithContentDescription("Back to style rail").performClick()
+        }
+        frames("back")
+        compose.mainClock.autoAdvance = true
+    }
+
+    /** The rail coming on as an item is picked: its icons come in one after another. */
+    private fun railEnter(screen: String) {
+        com.emilioeh.cudo.ui.RailTesting.enter = true
+        compose.mainClock.autoAdvance = false
+        board(selected = "s1")
+        var at = 0L
+        for (ms in listOf(16L, 60L, 120L, 180L, 240L, 300L, 380L, 460L, 560L, 700L, 900L)) {
+            compose.mainClock.advanceTimeBy(ms - at)
+            at = ms
+            captureScreenRoboImage("$OUT/w-enter-${ms.toString().padStart(4, '0')}-$screen.png")
+        }
+        compose.mainClock.autoAdvance = true
+        com.emilioeh.cudo.ui.RailTesting.enter = false
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun enterCover() = railEnter("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun enterInner() = railEnter("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun motionCover() = railMotion("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun motionInner() = railMotion("inner")
+
     @Config(qualifiers = REAL_COVER) @Test fun sr1Cover() = railCover()
     @Config(qualifiers = REAL_INNER) @Test fun sr1Inner() = railShape("inner")
     @Config(qualifiers = REAL_COVER) @Test fun sr5Cover() = railSticky("cover")

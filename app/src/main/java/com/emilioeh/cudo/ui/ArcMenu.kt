@@ -702,7 +702,7 @@ private fun Hub(
 }
 
 /** The motion lab's trail coordinates, mapped onto the back arrow icon's 24 grid. */
-private fun labToIcon(x: Float, y: Float) = Offset(0.67426f * x + 0.19932f * y + 9.66002f, 0.02733f * x + 0.71754f * y + 11.97608f)
+internal fun labToIcon(x: Float, y: Float) = Offset(0.67426f * x + 0.19932f * y + 9.66002f, 0.02733f * x + 0.71754f * y + 11.97608f)
 
 /**
  * The corner mark: 0.1.60's discs and back arrow, moving as the motion lab moves them. The discs
