@@ -33,6 +33,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,7 +73,7 @@ import kotlin.math.roundToInt
 
 /** The ways Cut out takes things away. */
 enum class CutTool(val label: String, val hint: String) {
-    Tap("Tap", "Tap what to remove"),
+    Tap("Tap", "Tap what to remove. Pinch to zoom"),
     Circle("Circle", "Draw a loop around what to remove"),
     Brush("Brush", "Paint over what to remove"),
     BringBack("Bring back", "Paint over what to bring back"),
@@ -74,6 +81,9 @@ enum class CutTool(val label: String, val hint: String) {
 
 /** How wide the brush paints, on screen. */
 private val BRUSH_RADIUS = 14.dp
+
+/** How far the photo zooms in. */
+private const val MAX_ZOOM = 8f
 
 /**
  * Cut out: the photo opens with nothing removed. Tap takes away the whole thing you tap (tap it
@@ -97,6 +107,10 @@ fun CutOutScreen(work: Bitmap, mask: CutMask, saving: Boolean, onClose: () -> Un
     }
     val loop = remember { mutableStateListOf<Offset>() }
     var finger by remember { mutableStateOf<Offset?>(null) }
+    // Pinch zoom on the photo, and where it has been moved to.
+    var zoom by remember(mask) { mutableFloatStateOf(1f) }
+    var panX by remember(mask) { mutableFloatStateOf(0f) }
+    var panY by remember(mask) { mutableFloatStateOf(0f) }
     fun bump() {
         version = mask.version
     }
@@ -123,18 +137,36 @@ fun CutOutScreen(work: Bitmap, mask: CutMask, saving: Boolean, onClose: () -> Un
                     Text("Done", color = if (!mask.everythingRemoved) Color(0xFF9D8CF5) else Color.White.copy(alpha = 0.35f), fontWeight = FontWeight.SemiBold)
                 }
             }
-            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(12.dp), contentAlignment = Alignment.Center) {
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(12.dp).clipToBounds(), contentAlignment = Alignment.Center) {
                 val d = LocalDensity.current
                 val boxW = with(d) { maxWidth.toPx() }
                 val boxH = with(d) { maxHeight.toPx() }
                 val scale = min(boxW / mask.w, boxH / mask.h)
                 val pw = mask.w * scale
                 val ph = mask.h * scale
+                val left = (boxW - pw) / 2
+                val top = (boxH - ph) / 2
                 val brushPx = with(d) { BRUSH_RADIUS.toPx() }
+                // Two fingers pinch and move the photo; one finger uses the tool.
+                fun keepInView() {
+                    zoom = zoom.coerceIn(1f, MAX_ZOOM)
+                    if (zoom <= 1.01f) {
+                        zoom = 1f
+                        panX = 0f
+                        panY = 0f
+                        return
+                    }
+                    // Some of the photo always stays on screen.
+                    val w = pw * zoom
+                    val h = ph * zoom
+                    panX = panX.coerceIn(-(left + w) + boxW * 0.25f, boxW * 0.75f - left)
+                    panY = panY.coerceIn(-(top + h) + boxH * 0.25f, boxH * 0.75f - top)
+                }
+                // From the screen to the working copy's pixels.
+                fun toImage(p: Offset) = Offset((p.x - left - panX) / (scale * zoom), (p.y - top - panY) / (scale * zoom))
                 Box(
                     Modifier
-                        .size(with(d) { pw.toDp() }, with(d) { ph.toDp() })
-                        .clip(RoundedCornerShape(10.dp))
+                        .fillMaxSize()
                         .semantics { contentDescription = "Photo to cut out" }
                         .pointerInput(tool, scale) {
                             awaitEachGesture {
@@ -143,24 +175,61 @@ fun CutOutScreen(work: Bitmap, mask: CutMask, saving: Boolean, onClose: () -> Un
                                 val start = down.position
                                 var last = start
                                 var moved = false
+                                var stroking = false
+                                var pinched = false
                                 loop.clear()
-                                if (tool == CutTool.Circle) loop += start
-                                if (tool == CutTool.Brush || tool == CutTool.BringBack) {
-                                    mask.startStroke()
-                                    mask.brush(start.x / scale, start.y / scale, brushPx / scale, tool == CutTool.BringBack)
-                                    finger = start
-                                    bump()
-                                }
                                 while (true) {
                                     val ev = awaitPointerEvent()
-                                    val c = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!c.pressed) break
+                                    val pressed = ev.changes.filter { it.pressed }
+                                    if (pressed.size >= 2) {
+                                        // A second finger: whatever the first began is dropped, and the photo zooms.
+                                        if (stroking) {
+                                            mask.endStroke()
+                                            mask.undo()
+                                            stroking = false
+                                            bump()
+                                        }
+                                        loop.clear()
+                                        finger = null
+                                        pinched = true
+                                        val pz = ev.calculateZoom()
+                                        val pan = ev.calculatePan()
+                                        val c = ev.calculateCentroid(useCurrent = true)
+                                        val before = zoom
+                                        zoom = (zoom * pz).coerceIn(1f, MAX_ZOOM)
+                                        val k = zoom / before
+                                        // The spot between the fingers stays under them.
+                                        panX = (c.x - left) - ((c.x - left) - panX) * k + pan.x
+                                        panY = (c.y - top) - ((c.y - top) - panY) * k + pan.y
+                                        keepInView()
+                                        ev.changes.forEach { it.consume() }
+                                        continue
+                                    }
+                                    val c = ev.changes.firstOrNull { it.id == down.id }
+                                    if (c == null || !c.pressed) {
+                                        if (pressed.isEmpty()) break
+                                        continue
+                                    }
+                                    if (pinched) continue
                                     val p = c.position
                                     if ((p - start).getDistance() > viewConfiguration.touchSlop) moved = true
                                     when (tool) {
-                                        CutTool.Circle -> if ((p - last).getDistance() > 2f) loop += p
-                                        CutTool.Brush, CutTool.BringBack -> {
-                                            mask.brushLine(last.x / scale, last.y / scale, p.x / scale, p.y / scale, brushPx / scale, tool == CutTool.BringBack)
+                                        CutTool.Circle -> {
+                                            if (loop.isEmpty()) loop += start
+                                            if ((p - last).getDistance() > 2f) loop += p
+                                        }
+                                        CutTool.Brush, CutTool.BringBack -> if (moved) {
+                                            val back = tool == CutTool.BringBack
+                                            val r = brushPx / (scale * zoom)
+                                            if (!stroking) {
+                                                mask.startStroke()
+                                                val s0 = toImage(start)
+                                                mask.brush(s0.x, s0.y, r, back)
+                                                stroking = true
+                                            }
+                                            val a = toImage(last)
+                                            val b = toImage(p)
+                                            mask.brushLine(a.x, a.y, b.x, b.y, r, back)
                                             bump()
                                         }
                                         CutTool.Tap -> Unit
@@ -170,9 +239,14 @@ fun CutOutScreen(work: Bitmap, mask: CutMask, saving: Boolean, onClose: () -> Un
                                     c.consume()
                                 }
                                 finger = null
+                                if (pinched) {
+                                    loop.clear()
+                                    return@awaitEachGesture
+                                }
                                 when (tool) {
                                     CutTool.Tap -> if (!moved) {
-                                        val r = mask.tap((start.x / scale).toInt(), (start.y / scale).toInt())
+                                        val q = toImage(start)
+                                        val r = mask.tap(q.x.toInt(), q.y.toInt())
                                         if (r != null) {
                                             val what = if (r.background) "Background" else "That part"
                                             note = if (r.broughtBack) "$what brought back" else "$what removed. Tap it again to bring it back"
@@ -180,13 +254,20 @@ fun CutOutScreen(work: Bitmap, mask: CutMask, saving: Boolean, onClose: () -> Un
                                         }
                                     }
                                     CutTool.Circle -> {
-                                        val n = if (loop.size >= 3) mask.lasso(loop.map { it.x / scale to it.y / scale }) else 0
-                                        note = if (n > 0) "Removed what you circled" else "Nothing stood out inside that loop"
+                                        val n = if (loop.size >= 3) mask.lasso(loop.map { val q = toImage(it); q.x to q.y }) else 0
+                                        note = if (n > 0) "Removed what you circled" else "Draw a bigger loop around what to remove"
                                         loop.clear()
                                         bump()
                                     }
                                     CutTool.Brush, CutTool.BringBack -> {
-                                        mask.endStroke()
+                                        if (!stroking && !moved) {
+                                            // A tap with the brush paints one dot.
+                                            val q = toImage(start)
+                                            mask.startStroke()
+                                            mask.brush(q.x, q.y, brushPx / (scale * zoom), tool == CutTool.BringBack)
+                                            stroking = true
+                                        }
+                                        if (stroking) mask.endStroke()
                                         note = null
                                         bump()
                                     }
@@ -194,22 +275,40 @@ fun CutOutScreen(work: Bitmap, mask: CutMask, saving: Boolean, onClose: () -> Un
                             }
                         },
                 ) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        // A checked ground where things are taken out.
-                        val cell = 10.dp.toPx()
-                        drawRect(Color(0xFF2A2833))
-                        var y = 0f
-                        var row = 0
-                        while (y < size.height) {
-                            var x = if (row % 2 == 0) 0f else cell
-                            while (x < size.width) {
-                                drawRect(Color(0xFF353241), Offset(x, y), Size(cell, cell))
-                                x += cell * 2
+                    Box(
+                        Modifier
+                            .offset { IntOffset(left.roundToInt(), top.roundToInt()) }
+                            .size(with(d) { pw.toDp() }, with(d) { ph.toDp() })
+                            .graphicsLayer {
+                                transformOrigin = TransformOrigin(0f, 0f)
+                                scaleX = zoom
+                                scaleY = zoom
+                                translationX = panX
+                                translationY = panY
+                                shape = RoundedCornerShape(10.dp)
+                                clip = true
+                            },
+                    ) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            // A checked ground where things are taken out.
+                            val cell = 10.dp.toPx() / zoom
+                            drawRect(Color(0xFF2A2833))
+                            var y = 0f
+                            var row = 0
+                            while (y < size.height) {
+                                var x = if (row % 2 == 0) 0f else cell
+                                while (x < size.width) {
+                                    drawRect(Color(0xFF353241), Offset(x, y), Size(cell, cell))
+                                    x += cell * 2
+                                }
+                                y += cell
+                                row++
                             }
-                            y += cell
-                            row++
+                            drawImage(image, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()), dstOffset = IntOffset.Zero)
                         }
-                        drawImage(image, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()), dstOffset = IntOffset.Zero)
+                    }
+                    // The loop and the brush, on top in screen terms, so they stay the same size when zoomed.
+                    Canvas(Modifier.fillMaxSize()) {
                         if (loop.size > 1) {
                             val path = Path().apply {
                                 moveTo(loop[0].x, loop[0].y)

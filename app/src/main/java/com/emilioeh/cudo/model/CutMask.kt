@@ -111,9 +111,10 @@ class CutMask(val w: Int, val h: Int, private val pixels: IntArray, private val 
     }
 
     /**
-     * A loop drawn around something, in pixels: takes out what's inside it that stands apart
-     * from the colors the loop ran over, so it hugs the edges of what was circled. A part the
-     * finder found that sits mostly inside the loop goes whole.
+     * A loop drawn around something, in pixels: takes out everything inside it. Where the finder
+     * saw people, pets or objects, the loop hugs them: one that sits mostly inside goes whole,
+     * edges and all, and one the loop only clips stays whole, so a loop drawn close to someone
+     * doesn't cut into them. Returns how many pixels it took.
      */
     fun lasso(loop: List<Pair<Float, Float>>): Int {
         if (loop.size < 3) return 0
@@ -122,47 +123,27 @@ class CutMask(val w: Int, val h: Int, private val pixels: IntArray, private val 
         val minY = max(0, loop.minOf { it.second }.toInt())
         val maxY = min(h - 1, loop.maxOf { it.second }.toInt() + 1)
         if (minX > maxX || minY > maxY) return 0
-        // The colors along the loop: what was around the thing circled, where it still shows.
-        val edge = ArrayList<Int>()
-        for (k in loop.indices) {
-            val (ax, ay) = loop[k]
-            val (bx, by) = loop[(k + 1) % loop.size]
-            val steps = max(1, max(abs(bx - ax), abs(by - ay)).toInt())
-            var s = 0
-            while (s <= steps) {
-                val px = (ax + (bx - ax) * s / steps).roundToInt()
-                val py = (ay + (by - ay) * s / steps).roundToInt()
-                if (px in 0 until w && py in 0 until h) {
-                    val i = py * w + px
-                    if (!removed[i]) edge += pixels[i]
-                }
-                s += 2
-            }
-        }
-        val samples = if (edge.size > MAX_EDGE_SAMPLES) edge.filterIndexed { i, _ -> i % (edge.size / MAX_EDGE_SAMPLES + 1) == 0 } else edge
         val inside = ArrayList<Int>()
         for (y in minY..maxY) for (x in minX..maxX) if (inLoop(x + 0.5f, y + 0.5f, loop)) inside += y * w + x
         if (inside.isEmpty()) return 0
         val take = BooleanArray(w * h)
-        var n = 0
-        for (i in inside) {
-            if (removed[i]) continue
-            val apart = samples.isEmpty() || samples.all { colorDistance(pixels[i], it) > LASSO_TOLERANCE }
-            if (apart) {
-                take[i] = true
-                n++
-            }
-        }
-        // Parts the finder found that sit mostly in the loop go whole, edges and all.
+        for (i in inside) take[i] = true
         val p = parts
         if (p != null) {
             val inCount = HashMap<Int, Int>()
             for (i in inside) if (p[i] != 0) inCount[p[i]] = (inCount[p[i]] ?: 0) + 1
             for ((label, c) in inCount) {
                 val total = p.count { it == label }
-                if (total > 0 && c >= total * 0.7f) for (i in p.indices) if (p[i] == label && !removed[i] && !take[i]) { take[i] = true; n++ }
+                if (total == 0) continue
+                val share = c.toFloat() / total
+                when {
+                    share >= WHOLE_SHARE -> for (i in p.indices) if (p[i] == label) take[i] = true
+                    share < CLIPPED_SHARE -> for (i in inside) if (p[i] == label) take[i] = false
+                }
             }
         }
+        var n = 0
+        for (i in take.indices) if (take[i] && !removed[i]) n++
         if (n == 0) return 0
         save()
         for (i in take.indices) if (take[i]) removed[i] = true
@@ -237,9 +218,10 @@ class CutMask(val w: Int, val h: Int, private val pixels: IntArray, private val 
         private const val MAX_UNDO = 30
         /** How alike two colors are for a tap to spread across them, as a distance in RGB. */
         const val FLOOD_TOLERANCE = 48
-        /** How unlike the loop's colors a color has to be for a loop to take it. */
-        const val LASSO_TOLERANCE = 60
-        private const val MAX_EDGE_SAMPLES = 96
+        /** A found part this much inside a loop goes whole. */
+        const val WHOLE_SHARE = 0.7f
+        /** A found part less than this much inside a loop is only clipped by it, and stays. */
+        const val CLIPPED_SHARE = 0.3f
 
         fun colorDistance(a: Int, b: Int): Int {
             val dr = ((a shr 16) and 0xFF) - ((b shr 16) and 0xFF)

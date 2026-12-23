@@ -1358,6 +1358,14 @@ class ReviewShots {
             up()
         }
         shot("r8-8-cut-brushed-$screen")
+        // Two fingers zoom in on the hill.
+        photo.performTouchInput {
+            val c = androidx.compose.ui.geometry.Offset(width * 0.3f, height * 0.7f)
+            val a = androidx.compose.ui.geometry.Offset(40f, 0f)
+            val b = androidx.compose.ui.geometry.Offset(160f, 0f)
+            pinch(c - a, c - b, c + a, c + b, 400L)
+        }
+        shot("r8-8-cut-zoomed-$screen")
     }
 
     @Config(qualifiers = REAL_COVER) @Test fun r8BoardCover() { board(list = r8list); shot("r8-1-board-cover") }
