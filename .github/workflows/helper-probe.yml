@@ -21,4 +21,4 @@ jobs:
               print(hf_hub_download("litert-community/gemma-4-E2B-it-litert-lm", f, local_dir="model"))
           PY
       - name: Run prompts
-        run: python tools/helper-probe/probe2.py model/gemma-4-E2B-it.litertlm
+        run: python tools/helper-probe/probe3.py model/gemma-4-E2B-it.litertlm

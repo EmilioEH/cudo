@@ -99,17 +99,35 @@ ${if (picture) "The picture shows the frame as it looks on the board. Look close
 Answer with JSON only: {"about":"...","names":["...","...","..."]}
 """.trim()
 
+    /** Reads names from what the model wrote: a JSON list, a JSON object with "names", or plain lines. Junk is thrown out. */
     fun parseNames(answer: String): List<String> {
-        val found = extract(answer)
+        // Code fences like ```json are never names.
+        val text = answer.lineSequence().filterNot { it.trim().startsWith("```") }.joinToString("\n")
+        val found = extract(text)
         val list = (found as? JsonArray) ?: ((found as? JsonObject)?.get("names") as? JsonArray)
-        val json = list?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.trim('"')?.take(40)?.takeIf { s -> s.isNotEmpty() } }
-            ?.distinct()?.sortedBy { n -> n.lowercase().split(' ').count { it in vagueNames } }?.take(3)
-        if (!json.isNullOrEmpty()) return json
-        // Without JSON, take short lines that read like names: "1. Bug report", "- Fixes", "\"Undo bug\"".
-        return answer.lineSequence()
-            .map { it.trim().replace(Regex("^([-*•]|\\d+[.)])\\s*"), "").trim().trim('"', '*', '`', ',').trim() }
-            .filter { it.isNotEmpty() && it.split(' ').size in 1..5 && it.length <= 40 && !it.endsWith(':') && !it.startsWith("{") && !it.startsWith("[") }
-            .distinct().take(3).toList()
+        val fromJson = list?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+        val raw = fromJson.ifEmpty {
+            text.lineSequence().filterNot { line ->
+                val t = line.trim()
+                // JSON pieces and labelled lines ("about": ..., Names:) are not names.
+                t.startsWith("{") || t.startsWith("}") || t.startsWith("[") || t.startsWith("]") || Regex("^\"?[A-Za-z ]{1,20}\"?\\s*:").containsMatchIn(t)
+            }.toList()
+        }
+        return raw.map(::cleanName).filter(::looksLikeName)
+            .distinctBy { it.lowercase() }
+            .sortedBy { n -> n.lowercase().split(' ').count { it in vagueNames } }
+            .take(3)
+    }
+
+    private fun cleanName(s: String): String = s.trim()
+        .replace(Regex("^([-*•]|\\d+[.)])\\s*"), "")
+        .trim().trim('"', '\'', '*', '`', ',', '.', ';').trim()
+
+    private fun looksLikeName(s: String): Boolean {
+        if (s.length > 40 || s.count { it.isLetter() } < 3) return false
+        if (s.split(Regex("\\s+")).size !in 1..5) return false
+        if (s.any { it in "{}[]<>:=|\\" }) return false
+        return s.lowercase() !in setOf("json", "names", "about", "name", "here are three names", "sure")
     }
 
     fun fill(hints: List<String>, kind: FillKind?, describe: String?): String {
