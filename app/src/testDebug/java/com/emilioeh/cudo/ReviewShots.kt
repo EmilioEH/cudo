@@ -983,14 +983,26 @@ class ReviewShots {
         shot("mp-pill-cover")
         compose.onNodeWithContentDescription("Show map", substring = true).performClick()
         compose.waitForIdle()
+    }
+
+    private fun still(name: String) { compose.mainClock.advanceTimeBy(700); captureScreenRoboImage("$OUT/$name.png") }
+
+    private fun dialogShot(l: String, name: String) {
+        board()
         compose.mainClock.autoAdvance = false
-        fun still(name: String) { compose.mainClock.advanceTimeBy(700); captureScreenRoboImage("$OUT/$name.png") }
-        fun line(l: String) { compose.onNodeWithContentDescription("Board menu").performClick(); compose.mainClock.advanceTimeBy(400); compose.onNodeWithText(l).performClick() }
-        fun backNow() { compose.activity.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }; compose.mainClock.advanceTimeBy(700) }
-        line("Rename"); still("mp-rename-cover"); backNow()
-        line("Export"); still("mp-export-cover"); backNow()
-        line("Settings"); still("mp-settings-cover"); backNow()
-        still("mp-after-settings-cover")
+        compose.onNodeWithContentDescription("Board menu").performClick()
+        compose.mainClock.advanceTimeBy(400)
+        compose.onNodeWithText(l).performClick()
+        still(name)
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun motionPassRenameCover() = dialogShot("Rename", "mp-rename-cover")
+    @Config(qualifiers = REAL_COVER) @Test fun motionPassExportCover() = dialogShot("Export", "mp-export-cover")
+    @Config(qualifiers = REAL_COVER) @Test fun motionPassSettingsCover() = dialogShot("Settings", "mp-settings-cover")
+
+    @Config(qualifiers = REAL_COVER) @Test fun motionPassRingCover() {
+        board()
+        compose.mainClock.autoAdvance = false
         compose.onNodeWithContentDescription("Board").performTouchInput {
             longClick(androidx.compose.ui.geometry.Offset(400f * compose.activity.resources.displayMetrics.density, 200f * compose.activity.resources.displayMetrics.density))
         }
