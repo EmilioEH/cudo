@@ -162,6 +162,8 @@ fun CollageScreen(
                             working = working,
                             adding = adding,
                             modifier = modifier,
+                            suggest = suggest,
+                            snackbar = snackbar,
                         )
                     }
                     if (wide) {
@@ -322,6 +324,8 @@ private fun CollageControls(
     working: Boolean,
     adding: Int,
     modifier: Modifier,
+    suggest: (suspend (Collage, Boolean) -> Pair<Collage, String>?)? = null,
+    snackbar: SnackbarHostState? = null,
 ) {
     val count = collage.cells.size
     val left = count - collage.layoutKind.count
