@@ -37,6 +37,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.dp
@@ -71,6 +73,8 @@ fun BoardCanvas(
     val colors = LocalCanvasColors.current
     val density = LocalDensity.current.density
     val labels = rememberTextMeasurer(cacheSize = 16)
+    // Read out to screen readers (and tests): changes only when the whole percent does.
+    val zoomPct by remember(editor) { derivedStateOf { kotlin.math.round(editor.camera.value.zoom * 100f).toInt() } }
     val tapFirst by androidx.compose.runtime.rememberUpdatedState(onTap)
     // A small tick each time a dragged item lines up with another one.
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -216,7 +220,10 @@ fun BoardCanvas(
                     }
                 }
             }
-            .semantics { contentDescription = "Board" },
+            .semantics {
+                contentDescription = "Board"
+                stateDescription = "Zoom ${zoomPct}%"
+            },
     ) {
         drawScene(editor, painter, colors.background, colors.dot)
         editor.snapView?.let { drawSnap(editor, it, labels) }

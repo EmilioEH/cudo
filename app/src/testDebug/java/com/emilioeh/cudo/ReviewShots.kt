@@ -317,6 +317,7 @@ class ReviewShots {
         }
         compose.waitForIdle()
         shot("p2-pencil-drew-$screen")
+        tap("Tool")
         tap("Eraser")
         shot("p3-eraser-$screen")
         tap("Put the pencil away")
