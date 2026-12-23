@@ -1366,7 +1366,12 @@ private fun buildSections(editor: BoardEditor, hooks: PanelHooks): List<PropSect
 
     // Fill: the item's own color.
     when (kind) {
-        ItemKind.Photo, ItemKind.Frame -> Unit
+        ItemKind.Photo -> Unit
+        // A frame's fill: white until changed, or none to see the board through it.
+        ItemKind.Frame -> sections += PropSection(
+            "Fill",
+            listOf(ColorRow(ColorProp("Fill", all.same { it.fillColor }, colorItems(editor, sh, "Fill", ref.fillColor, none = true) { it, c -> if (it.kind == ItemKind.Frame) it.copy(fillArgb = c) else it }, apply = { it, c -> if (it.kind == ItemKind.Frame) it.copy(fillArgb = c) else it }))),
+        )
         ItemKind.Box -> {
             val filled = all.same { it.hasFill }
             val fill = if (filled == true) all.same { it.fillColor } else if (filled == false) Look.NONE else null

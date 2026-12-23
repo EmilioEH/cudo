@@ -173,8 +173,8 @@ class ReviewShots {
         board()
         tap("Hide map")
         shot("r1b-map-folded-$screen")
-        compose.onNodeWithContentDescription("Show map, zoom 100%").assertExists()
-        tap("Show map, zoom 100%")
+        compose.onNodeWithContentDescription("Show map").assertExists()
+        tap("Show map")
         compose.onNodeWithContentDescription("Hide map").assertExists()
     }
 
@@ -459,11 +459,10 @@ class ReviewShots {
     /** The magnet off: nothing snaps, the dots and red lines stay. */
     private fun g6(screen: String) {
         snapBoard(snapItems)
-        tap("Snapping on, tap to turn off")
+        compose.runOnUiThread { snapEditor!!.switchSnapping(false) }
         compose.mainClock.advanceTimeBy(200)
         shot("g6-magnet-off-$screen")
-        // Turned back on for the next pictures, since the setting is kept.
-        tap("Snapping off, tap to turn on")
+        compose.runOnUiThread { snapEditor!!.switchSnapping(true) }
     }
 
     private fun g7(screen: String) {
@@ -1082,7 +1081,7 @@ class ReviewShots {
         compose.mainClock.autoAdvance = false
         compose.onNodeWithContentDescription("Hide map").performClick()
         mframes("fold", screen, openTimes)
-        compose.onNodeWithContentDescription("Show map", substring = true).performClick()
+        compose.onNodeWithContentDescription("Show map").performClick()
         mframes("unfold", screen, openTimes)
     }
 

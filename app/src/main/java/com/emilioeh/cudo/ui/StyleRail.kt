@@ -223,6 +223,14 @@ internal fun RailIcon(s: PropSection, tint: Color) {
         "Frame" -> RailGlyph(ToolIcons.Frame, tint)
         "Tool" -> RailGlyph(ToolIcons.Draw, tint)
         "Locked" -> RailGlyph(ToolIcons.Lock, tint)
+        STOP_DRAWING -> Box(
+            Modifier.size(24.dp).drawBehind {
+                val r = size.minDimension / 2f
+                drawCircle(tint, r - 1.dp.toPx(), style = Stroke(2.dp.toPx()))
+                val q = r * 0.42f
+                drawRoundRect(tint, Offset(center.x - q, center.y - q), Size(q * 2, q * 2), CornerRadius(2.dp.toPx()))
+            },
+        )
         else -> Text(s.title.take(1), color = tint, fontSize = 16.sp, fontWeight = FontWeight.Bold)
     }
 }

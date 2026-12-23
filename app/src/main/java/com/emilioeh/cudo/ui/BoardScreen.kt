@@ -576,7 +576,7 @@ fun BoardScreen(
 
     // The corner menu, and the settings for which side it sits on and whether the mini map shows.
     val prefs = remember(context) { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
-    var arcLeft by remember { mutableStateOf(prefs.getBoolean(PREF_ARC_LEFT, false)) }
+    val arcLeft = settings.arcLeft
     var mapFolded by remember { mutableStateOf(prefs.getBoolean(PREF_MAP_FOLDED, false)) }
     val arc = remember(board.id) { ArcState() }
     var layersOpen by remember { mutableStateOf(false) }
@@ -593,13 +593,15 @@ fun BoardScreen(
             railFocus = null
         }
     }
-    // The pencil's color, thickness and eraser show in the right panel while it's out.
+    // The pencil's tool, color and line width show on the style rail while it's out, with Stop on top.
     LaunchedEffect(editor.drawing) {
         if (editor.drawing) {
             closeWide()
-            rightOpen = true
+            rightOpen = false
+            railFocus = null
         } else if (editor.selectedIds.isEmpty() && wide == null) {
             rightOpen = false
+            railFocus = null
         }
     }
     BackHandler(enabled = layersOpen) { layersOpen = false }
@@ -828,10 +830,6 @@ fun BoardScreen(
                     onBack = leave,
                     onRename = { renamingBoard = true },
                     onExport = { exportAsk = BoardEditor.EXPORT_BOARD },
-                    onFlip = {
-                        arcLeft = !arcLeft
-                        prefs.edit().putBoolean(PREF_ARC_LEFT, arcLeft).apply()
-                    },
                     onDuplicate = {
                         onDuplicate()
                         tell("Made a copy of ${board.name} in your boards.")
@@ -840,6 +838,7 @@ fun BoardScreen(
                     onSettings = { settingsOpen = true },
                     modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
                 )
+                ZoomReadout(editor, Modifier.align(Alignment.TopCenter).padding(top = 16.dp))
                 // Hints, progress and messages stack under the top bar, clear of the menu, the map and the panels.
                 Column(
                     Modifier.align(Alignment.TopCenter).padding(top = topRoom, end = rightWidth, start = leftWidth),
@@ -887,10 +886,7 @@ fun BoardScreen(
                             prefs.edit().putBoolean(PREF_MAP_FOLDED, it).apply()
                         },
                     )
-                    ToolDock(editor, onMagnet = {
-                        settings.snapping = !settings.snapping
-                        editor.switchSnapping(settings.snapping)
-                    })
+                    ToolDock(editor)
                     }
                 }
                 if (cropping) CropBar(editor, Modifier.align(Alignment.BottomCenter).padding(12.dp))
@@ -977,7 +973,8 @@ fun BoardScreen(
                 }
                 // The style rail: an icon for each section; a tap opens that one section beside it.
                 if (railShown) {
-                    val sections = propSections(editor, panelHooks, compact = !openScreen)
+                    val sections = (if (editor.drawing) listOf(PropSection(STOP_DRAWING, emptyList())) else emptyList()) +
+                        propSections(editor, panelHooks, compact = !openScreen)
                     val focused = sections.firstOrNull { it.title == railFocus }
                     // On the open screen the rail stays beside the small panel. On the cover screen the small
                     // panel slides out from the edge over the rail, and its back arrow slides it away again.
@@ -991,7 +988,7 @@ fun BoardScreen(
                         sections = sections,
                         focusedTitle = focused?.title,
                         openScreen = openScreen,
-                        onOpen = { railFocus = it },
+                        onOpen = { if (it == STOP_DRAWING) editor.back() else railFocus = it },
                         onFull = {
                             railFocus = null
                             rightOpen = true
@@ -1286,7 +1283,8 @@ private fun PlaceHint(editor: BoardEditor, modifier: Modifier = Modifier) {
         } else {
             "Drag from one item to another to connect them with a line"
         }
-        ItemKind.Draw -> if (editor.erasing) "Rub over strokes to erase them" else "Draw with one finger. Two fingers move the board."
+        // Drawing needs no note: the rail shows the pencil and its Stop button.
+        ItemKind.Draw -> return
         else -> return
     }
     Chrome(modifier.padding(horizontal = 16.dp)) {
@@ -1306,7 +1304,6 @@ private fun PlaceHint(editor: BoardEditor, modifier: Modifier = Modifier) {
 
 /** Where the board screen keeps its own settings. */
 private const val PREFS = "cudo_prefs"
-private const val PREF_ARC_LEFT = "arc_left"
 private const val PREF_MAP_FOLDED = "mini_map_folded"
 
 /** Back, the board's name on the open screen, then undo and redo, in one small bar at the top left. */
@@ -1318,7 +1315,6 @@ private fun TopPill(
     onBack: () -> Unit,
     onRename: () -> Unit,
     onExport: () -> Unit,
-    onFlip: () -> Unit,
     onDuplicate: () -> Unit,
     onDelete: () -> Unit,
     onSettings: () -> Unit,
@@ -1350,7 +1346,6 @@ private fun TopPill(
                     }
                     DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { Icon(ToolIcons.Pencil, null) }, onClick = { pick(onRename) })
                     DropdownMenuItem(text = { Text("Export") }, leadingIcon = { Icon(ToolIcons.Export, null) }, onClick = { pick(onExport) })
-                    DropdownMenuItem(text = { Text("Move menu to the other side") }, leadingIcon = { Icon(ToolIcons.Flip, null) }, onClick = { pick(onFlip) })
                     DropdownMenuItem(text = { Text("Duplicate board") }, leadingIcon = { Icon(ToolIcons.Copy, null) }, onClick = { pick(onDuplicate) })
                     DropdownMenuItem(text = { Text("Settings") }, leadingIcon = { Icon(Icons.Filled.Settings, null) }, onClick = { pick(onSettings) })
                     DropdownMenuItem(
@@ -1612,3 +1607,50 @@ private fun ExportDialog(target: String, editor: BoardEditor, onDismiss: () -> U
         dismissButton = { TextButton(onClick = { go(share = true) }) { Text("Share") } },
     )
 }
+
+
+/**
+ * The zoom, shown only while pinching and for a moment after, then fading. Tapping it before it
+ * fades goes back to 100%. The pinch catches at 100% with a small buzz as it passes.
+ */
+@Composable
+private fun ZoomReadout(editor: BoardEditor, modifier: Modifier = Modifier) {
+    var shown by remember { mutableStateOf(false) }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    LaunchedEffect(editor.zoomCatches) {
+        if (editor.zoomCatches > 0) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+    }
+    LaunchedEffect(editor.pinching, editor.pinchesEnded) {
+        if (editor.pinching) {
+            shown = true
+        } else if (shown) {
+            kotlinx.coroutines.delay(1500)
+            shown = false
+        }
+    }
+    AnimatedVisibility(
+        visible = shown,
+        modifier = modifier,
+        enter = androidx.compose.animation.fadeIn(tween(150)),
+        exit = androidx.compose.animation.fadeOut(tween(300)),
+    ) {
+        val pct = editor.camera.value.zoomPercent
+        Chrome(
+            Modifier
+                .clickable(role = Role.Button) {
+                    editor.zoomToActual()
+                    shown = false
+                }
+                .semantics { contentDescription = "Zoom $pct%, tap for 100%" },
+            shape = RoundedCornerShape(20.dp),
+        ) {
+            Row(Modifier.height(40.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("$pct%", style = MaterialTheme.typography.labelLarge)
+                if (pct == 100) Icon(ToolIcons.Check, contentDescription = null, modifier = Modifier.padding(start = 6.dp).size(16.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+}
+
+/** The rail's first icon while the pencil is out: it puts the pencil away. */
+internal const val STOP_DRAWING = "Stop drawing"

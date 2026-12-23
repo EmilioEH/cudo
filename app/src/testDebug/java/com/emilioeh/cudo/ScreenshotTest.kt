@@ -919,8 +919,9 @@ class ScreenshotTest {
 
     /** The menu can move to the bottom left. */
     @Config(qualifiers = COVER) @Test fun arcFlippedCover() {
+        androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+            .getSharedPreferences("cudo_prefs", android.content.Context.MODE_PRIVATE).edit().putBoolean("arc_left", true).commit()
         board(items = notes)
-        boardMenu("Move menu to the other side")
         tools()
         shot("87-arc-flipped-left-cover")
     }

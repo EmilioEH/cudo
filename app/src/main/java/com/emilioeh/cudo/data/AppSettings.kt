@@ -56,6 +56,7 @@ class AppSettings(private val prefs: SharedPreferences) {
     private var sharpnessState by mutableIntStateOf(prefs.getInt(K_SHARP, PhotoSharpness.Standard.ordinal))
     private var jpgState by mutableIntStateOf(prefs.getInt(K_JPG, JpgQuality.Standard.ordinal))
     private var gridState by mutableIntStateOf(prefs.getInt(K_GRID, GridSpacing.Standard.ordinal))
+    private var arcLeftState by mutableStateOf(prefs.getBoolean(K_ARC_LEFT, false))
     private var snapState by mutableStateOf(prefs.getBoolean(K_SNAP, true))
 
     /** How far apart the dots on every board are. */
@@ -72,6 +73,14 @@ class AppSettings(private val prefs: SharedPreferences) {
         set(v) {
             snapState = v
             prefs.edit().putBoolean(K_SNAP, v).apply()
+        }
+
+    /** Whether the corner menu sits at the bottom left, for the left hand. */
+    var arcLeft: Boolean
+        get() = arcLeftState
+        set(v) {
+            arcLeftState = v
+            prefs.edit().putBoolean(K_ARC_LEFT, v).apply()
         }
 
     /** The colors new notes, shapes, text, lines and pencil strokes start in. */
@@ -112,5 +121,6 @@ class AppSettings(private val prefs: SharedPreferences) {
         private const val K_JPG = "jpg_quality"
         private const val K_GRID = "grid_spacing"
         private const val K_SNAP = "snapping"
+        private const val K_ARC_LEFT = "arc_left"
     }
 }

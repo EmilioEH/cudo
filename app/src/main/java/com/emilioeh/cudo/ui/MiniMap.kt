@@ -174,19 +174,8 @@ private fun FullMap(
                 drawRect(colors.chromeContent, viewAt, viewSize, style = Stroke(1.5.dp.toPx()))
             }
         }
-        // Zoom back to 100%, or fit the whole board on screen.
+        // Fit the whole board on screen, the frame strip, and folding the map away.
         Row(Modifier.width(mapW).height(40.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clickable(role = Role.Button) { editor.camera.value = editor.camera.value.withZoom(1f) }
-                    .semantics { contentDescription = "Zoom ${editor.camera.value.zoomPercent}%, tap for 100%" },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("${editor.camera.value.zoomPercent}%", style = MaterialTheme.typography.labelLarge, color = colors.chromeContent)
-            }
-            Box(Modifier.width(1.dp).height(20.dp).background(colors.chromeBorder))
             Box(
                 Modifier
                     .weight(1f)
@@ -227,17 +216,11 @@ private fun MapPill(editor: BoardEditor, onOpen: () -> Unit, framesOpen: Boolean
                 Modifier
                     .fillMaxHeight()
                     .clickable(role = Role.Button, onClick = onOpen)
-                    .semantics { contentDescription = "Show map, zoom ${editor.camera.value.zoomPercent}%" }
+                    .semantics { contentDescription = "Show map" }
                     .padding(start = 14.dp, end = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(ToolIcons.Map, contentDescription = null, modifier = Modifier.size(18.dp), tint = colors.chromeContent)
-                Text(
-                    "${editor.camera.value.zoomPercent}%",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.chromeContent,
-                    modifier = Modifier.padding(start = 8.dp),
-                )
             }
             Box(Modifier.width(1.dp).height(20.dp).background(colors.chromeBorder))
             Box(
@@ -286,7 +269,7 @@ private fun FramesButton(open: Boolean, onClick: () -> Unit, modifier: Modifier)
  * items, and empty board moves the board; Pan only moves the board.
  */
 @Composable
-fun ToolDock(editor: BoardEditor, modifier: Modifier = Modifier, onMagnet: () -> Unit = { editor.switchSnapping(!editor.snapping) }) {
+fun ToolDock(editor: BoardEditor, modifier: Modifier = Modifier) {
     val colors = LocalCanvasColors.current
     val scheme = MaterialTheme.colorScheme
     Chrome(modifier, shape = RoundedCornerShape(24.dp)) {
@@ -310,25 +293,6 @@ fun ToolDock(editor: BoardEditor, modifier: Modifier = Modifier, onMagnet: () ->
             }
             ModeButton(editor)
             Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(22.dp).background(colors.chromeBorder))
-            // The magnet: snapping to the dots and to other items, on or off. It stays as you leave it.
-            Box(
-                Modifier
-                    .size(width = 48.dp, height = 40.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .clickable(role = Role.Button, onClick = onMagnet)
-                    .semantics {
-                        contentDescription = if (editor.snapping) "Snapping on, tap to turn off" else "Snapping off, tap to turn on"
-                        selected = editor.snapping
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    if (editor.snapping) ToolIcons.Magnet else ToolIcons.MagnetOff,
-                    contentDescription = null,
-                    modifier = Modifier.size(22.dp),
-                    tint = if (editor.snapping) scheme.primary else colors.chromeContent.copy(alpha = 0.6f),
-                )
-            }
             Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(22.dp).background(colors.chromeBorder))
             @Composable
             fun Step(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, enabled: Boolean, onClick: () -> Unit) {

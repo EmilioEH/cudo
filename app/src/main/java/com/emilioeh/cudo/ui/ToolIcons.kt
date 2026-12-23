@@ -626,20 +626,15 @@ object ToolIcons {
         }
     }
 
-    /** A picture with its background taken away: a figure over a checked ground. */
+    /** Scissors, for Cut out: cutting a subject out of its photo. */
     val CutOut = icon("CutOut") {
-        line(width = 1.6f) {
-            moveTo(3.5f, 3.5f); lineTo(20.5f, 3.5f); lineTo(20.5f, 20.5f); lineTo(3.5f, 20.5f); close()
-        }
-        solid {
-            moveTo(3.5f, 3.5f); lineTo(7.75f, 3.5f); lineTo(7.75f, 7.75f); lineTo(3.5f, 7.75f); close()
-            moveTo(12f, 3.5f); lineTo(16.25f, 3.5f); lineTo(16.25f, 7.75f); lineTo(12f, 7.75f); close()
-            moveTo(7.75f, 7.75f); lineTo(9f, 7.75f); lineTo(9f, 12f); lineTo(7.75f, 12f); close()
-            moveTo(16.25f, 7.75f); lineTo(20.5f, 7.75f); lineTo(20.5f, 12f); lineTo(16.25f, 12f); close()
-        }
-        solid {
-            dot(12f, 10f, 2.6f)
-            moveTo(6.5f, 20.5f); curveTo(6.5f, 15.5f, 9f, 14f, 12f, 14f); curveTo(15f, 14f, 17.5f, 15.5f, 17.5f, 20.5f); close()
+        line(width = 1.8f) {
+            // Two finger rings.
+            moveTo(9.5f, 6.5f); curveTo(9.5f, 8.43f, 7.93f, 10f, 6f, 10f); curveTo(4.07f, 10f, 2.5f, 8.43f, 2.5f, 6.5f); curveTo(2.5f, 4.57f, 4.07f, 3f, 6f, 3f); curveTo(7.93f, 3f, 9.5f, 4.57f, 9.5f, 6.5f); close()
+            moveTo(9.5f, 17.5f); curveTo(9.5f, 19.43f, 7.93f, 21f, 6f, 21f); curveTo(4.07f, 21f, 2.5f, 19.43f, 2.5f, 17.5f); curveTo(2.5f, 15.57f, 4.07f, 14f, 6f, 14f); curveTo(7.93f, 14f, 9.5f, 15.57f, 9.5f, 17.5f); close()
+            // Two blades crossing.
+            moveTo(8.6f, 8.8f); lineTo(21f, 18.5f)
+            moveTo(8.6f, 15.2f); lineTo(21f, 5.5f)
         }
     }
 

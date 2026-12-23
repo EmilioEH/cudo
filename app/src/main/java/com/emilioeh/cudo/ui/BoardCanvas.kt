@@ -330,6 +330,7 @@ private suspend fun AwaitPointerEventScope.transformLoop(editor: BoardEditor, ta
                 }
             }
             ev.changes.forEach { it.consume() }
+            editor.pinchEnded()
             return 0
         }
         if (moving) {

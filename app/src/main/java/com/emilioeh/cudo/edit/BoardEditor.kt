@@ -124,6 +124,8 @@ data class CollageAsk(
 internal fun upgrade(item: Item): Item =
     if (item.shape == Shape.Rounded) item.copy(shape = Shape.Box, corner = kotlin.math.min(item.w, item.h) * 0.2f) else item
 
+private const val ZOOM_CATCH = 0.05f
+
 class BoardEditor(
     initial: List<Item>,
     val camera: MutableState<Camera>,
@@ -1190,7 +1192,45 @@ class BoardEditor(
     /** Two fingers: move and zoom the board. Ends any one-finger drag first. */
     fun transform(cx: Float, cy: Float, panX: Float, panY: Float, zoom: Float) {
         if (drag != null) dragCancel()
-        camera.value = cam.panBy(panX, panY, density).zoomAround(zoom, cx, cy, width, height, density)
+        // While pinching, the zoom catches at 100% for a moment, with a small buzz as it does.
+        if (!pinching) {
+            pinching = true
+            pinchRaw = cam.zoom
+        }
+        pinchRaw *= zoom
+        val caught = kotlin.math.abs(pinchRaw - 1f) < ZOOM_CATCH
+        val target = if (caught) 1f else pinchRaw
+        if (caught && !pinchCaught) zoomCatches++
+        pinchCaught = caught
+        val factor = if (cam.zoom > 0f) target / cam.zoom else zoom
+        camera.value = cam.panBy(panX, panY, density).zoomAround(factor, cx, cy, width, height, density)
+    }
+
+    /** True while two fingers are zooming or moving the board; the zoom readout shows then. */
+    var pinching by mutableStateOf(false)
+        private set
+
+    /** Counts each time a pinch catches at 100%, so the screen can buzz. */
+    var zoomCatches by mutableStateOf(0)
+        private set
+
+    /** Counts finished pinches, so the zoom readout can wait a moment, then fade. */
+    var pinchesEnded by mutableStateOf(0)
+        private set
+    private var pinchRaw = 1f
+    private var pinchCaught = false
+
+    /** The fingers lifted. */
+    fun pinchEnded() {
+        if (!pinching) return
+        pinching = false
+        pinchCaught = false
+        pinchesEnded++
+    }
+
+    /** Zooms to 100% around the middle of the screen. */
+    fun zoomToActual() {
+        camera.value = cam.withZoom(1f)
     }
 
     // ---- items
