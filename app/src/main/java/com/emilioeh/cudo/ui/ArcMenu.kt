@@ -613,10 +613,10 @@ internal fun rememberReduceMotion(): Boolean {
 }
 
 /** The brand purple the corner button wears when closed, and the border of the open ring. */
-private val ArcPurple = Color(0xFF9D8CF5)
+internal val ArcPurple = Color(0xFF9D8CF5)
 
 /** The thin band of the ring before: one shade lighter than the corner, so the two read apart. */
-private val ArcBand = Color(0xFF353150)
+internal val ArcBand = Color(0xFF353150)
 
 /** The dark the corner button turns when the menu is open. */
 private val ArcDark = Color(0xFF24213A)
