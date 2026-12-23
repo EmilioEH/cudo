@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -185,6 +186,9 @@ class DrillRow(val drill: DrillProp) : PanelRow
 
 /** A switch or an action across the row, with its icon and words. */
 class ButtonRow(val item: ArcItem) : PanelRow
+
+/** An on/off switch with its name and a line on what it does, like a frame's Clip content. */
+class SwitchRow(val label: String, val help: String, val on: Boolean, val onToggle: () -> Unit) : PanelRow
 
 /** A section: its title, the buttons at its right end (like + and −), and its rows. */
 class PropSection(
@@ -369,6 +373,7 @@ private fun SectionRow(
                 else -> DrillRowView(row.drill)
             }
             is ButtonRow -> ButtonRowView(row.item)
+            is SwitchRow -> SwitchRowView(row)
         }
     }
 }
@@ -698,6 +703,31 @@ private fun Strip(items: List<ArcItem>, modifier: Modifier, quiet: Boolean) {
                 }
             }
         }
+    }
+}
+
+/** A name, a line on what it does, and a switch at the end. */
+@Composable
+private fun SwitchRowView(row: SwitchRow) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = PANEL_TAP)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Switch, onClick = row.onToggle)
+            .semantics(mergeDescendants = true) {
+                contentDescription = row.label
+                stateDescription = if (row.on) "On" else "Off"
+            }
+            .padding(start = 4.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(row.label, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
+            Text(row.help, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        }
+        androidx.compose.material3.Switch(checked = row.on, onCheckedChange = null)
     }
 }
 
@@ -1512,6 +1542,17 @@ private fun buildSections(editor: BoardEditor, hooks: PanelHooks): List<PropSect
                 "Frame",
                 listOf(
                     DrillRow(DrillProp("Name frame", item.frameTitle(), null, ToolIcons.Pencil, rename = { editor.setTitle(it) }) { hooks.nameFrame() }),
+                    // Size: drawn freely, or a screen's size, which also turns Clip on.
+                    StripRow(
+                        listOf(
+                            listOf(
+                                ArcItem("Free", description = "Free size, clip off", on = com.emilioeh.cudo.model.Device.entries.none { d -> sameSize(item, d) }) { editor.setClip(false) },
+                                ArcItem("Phone", description = "Phone size", on = sameSize(item, com.emilioeh.cudo.model.Device.Android)) { editor.setFrameSize(com.emilioeh.cudo.model.Device.Android) },
+                                ArcItem("Tablet", description = "Tablet size", on = sameSize(item, com.emilioeh.cudo.model.Device.Tablet)) { editor.setFrameSize(com.emilioeh.cudo.model.Device.Tablet) },
+                            ),
+                        ),
+                    ),
+                    SwitchRow("Clip content", "Hides what spills past the edge", item.clip) { editor.setClip(!item.clip) },
                     ColorRow(
                         ColorProp(
                             "Name color",
@@ -1527,6 +1568,9 @@ private fun buildSections(editor: BoardEditor, hooks: PanelHooks): List<PropSect
     }
     return sections
 }
+
+/** Whether a frame is exactly [d]'s size. */
+private fun sameSize(item: Item, d: com.emilioeh.cudo.model.Device) = kotlin.math.abs(item.w - d.w) < 0.5f && kotlin.math.abs(item.h - d.h) < 0.5f
 
 /** The pencil's three thicknesses. */
 private val PEN_SIZES = listOf("2" to 2f, "4" to 4f, "8" to 8f)

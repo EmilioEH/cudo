@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.emilioeh.cudo.model.Angles
+import com.emilioeh.cudo.model.hiddenIds
+import com.emilioeh.cudo.model.insideFrame
 import com.emilioeh.cudo.model.Camera
 import com.emilioeh.cudo.model.Crop
 import com.emilioeh.cudo.model.Dash
@@ -561,7 +563,8 @@ class BoardEditor(
         val wx = worldX(sx)
         val wy = worldY(sy)
         val slop = 6f * unitsPerPx * density
-        return items.lastOrNull { (includeLocked || !it.locked) && it.contains(wx, wy, slop) }
+        val hid = hiddenIds(items)
+        return items.lastOrNull { it.id !in hid && (includeLocked || !it.locked) && it.contains(wx, wy, slop) }
     }
 
     /**
@@ -570,20 +573,13 @@ class BoardEditor(
      */
     fun attachTargetAt(wx: Float, wy: Float, exclude: Set<String> = emptySet()): Item? {
         val slop = 4f * unitsPerPx * density
-        return items.lastOrNull { !it.isLine && it.id !in exclude && it.covers(wx, wy, slop) }
+        val hid = hiddenIds(items)
+        return items.lastOrNull { it.id !in hid && !it.isLine && it.id !in exclude && it.covers(wx, wy, slop) }
     }
 
     /** What sits on a frame and moves with it: unlocked items in front of it with their middle on it. */
-    fun frameContents(frame: Item, list: List<Item> = items): List<Item> {
-        if (frame.kind != ItemKind.Frame) return emptyList()
-        val at = list.indexOfFirst { it.id == frame.id }
-        if (at < 0) return emptyList()
-        return list.drop(at + 1).filter {
-            !it.locked && frame.covers(it.x, it.y) &&
-                // Attached lines follow their items by themselves.
-                !(it.isLine && (it.fromId.isNotEmpty() || it.toId.isNotEmpty()))
-        }
-    }
+    fun frameContents(frame: Item, list: List<Item> = items): List<Item> =
+        insideFrame(frame, list).filter { !it.locked }
 
     /** Everything on the picked frames that isn't picked itself. */
     private fun carriedBy(ids: Set<String>, list: List<Item> = items): Set<String> {
@@ -602,7 +598,7 @@ class BoardEditor(
             return hypot(screenX(x) - sx, screenY(y) - sy) <= touch
         }
         selected?.let { if (it.kind == ItemKind.Frame && !it.locked && near(it)) return it }
-        return items.lastOrNull { it.kind == ItemKind.Frame && !it.locked && near(it) }
+        return items.lastOrNull { it.kind == ItemKind.Frame && !it.locked && !it.hidden && near(it) }
     }
 
     /**
@@ -1751,7 +1747,7 @@ class BoardEditor(
         } else {
             val l = it.x - it.w / 2
             val t = it.y - it.h / 2
-            it.copy(w = device.w, h = device.h, x = l + device.w / 2, y = t + device.h / 2)
+            it.copy(w = device.w, h = device.h, x = l + device.w / 2, y = t + device.h / 2, clip = true)
         }
     }
 
@@ -1835,6 +1831,42 @@ class BoardEditor(
         if (editingId in ids) finishEditing()
         val lock = picked.any { !it.locked }
         change { list -> list.map { if (it.id in ids) it.copy(locked = lock) else it } }
+    }
+
+    /** Locks or unlocks one item, from the layers list. */
+    fun setLocked(id: String, lock: Boolean) {
+        if (editingId == id) finishEditing()
+        change { list -> list.map { if (it.id == id) it.copy(locked = lock) else it } }
+    }
+
+    /** Hides or shows one item, from the layers list. A hidden frame hides what's inside it too. */
+    fun setHidden(id: String, hide: Boolean) {
+        if (editingId == id) finishEditing()
+        change { list -> list.map { if (it.id == id) it.copy(hidden = hide) else it } }
+    }
+
+    /** Names a frame by its id, from the layers list. */
+    fun renameFrame(id: String, title: String) {
+        change { list -> list.map { if (it.id == id && it.kind == ItemKind.Frame) it.copy(title = title.trim()) else it } }
+    }
+
+    /** Turns clipping on or off for the picked frames. */
+    fun setClip(on: Boolean) = restyle { if (it.kind == ItemKind.Frame) it.copy(clip = on) else it }
+
+    /**
+     * Moves [ids] (an item and whatever travels with it, in their order) in the drawing order:
+     * just in front of [over]'s group when [front], else just behind [under]. Used by dragging
+     * a row in the layers list.
+     */
+    fun moveLayers(ids: List<String>, targetIds: List<String>, front: Boolean) {
+        if (ids.isEmpty() || targetIds.isEmpty()) return
+        if (editingId != null) finishEditing()
+        change { list ->
+            val moving = list.filter { it.id in ids }
+            val rest = list.filterNot { it.id in ids }
+            val idx = if (front) rest.indexOfLast { it.id in targetIds } + 1 else rest.indexOfFirst { it.id in targetIds }
+            if (idx < 0) list else rest.subList(0, idx) + moving + rest.subList(idx, rest.size)
+        }
     }
 
     /** Changes the order of the picked items, keeping their order among themselves. */
@@ -2135,18 +2167,56 @@ class BoardEditor(
      * unless it's too big to show, then the view zooms out to fit it.
      */
     fun showItem(id: String) {
-        val item = items.firstOrNull { it.id == id } ?: return
+        val target = showTarget(id) ?: return
+        camera.value = target
+        pick(id)
+    }
+
+    /** Where the view is gliding to, set by [glideTo]; the board screen moves the view there smoothly. */
+    var glide by mutableStateOf<Camera?>(null)
+
+    /** Like [showItem], but the view glides there instead of jumping; the item is picked at once when [pickIt]. */
+    fun glideTo(id: String, pickIt: Boolean = true) {
+        val target = showTarget(id, inset = true) ?: return
+        if (pickIt) pick(id)
+        glide = target
+    }
+
+    /** Sets the view during a glide, keeping what's picked. */
+    fun moveView(to: Camera) {
+        camera.value = to
+    }
+
+    /** Screen pixels covered by open panels on the left and right, so a glide lands between them. */
+    var insetLeft = 0f
+    var insetRight = 0f
+
+    /** Screen pixels covered at the bottom by the frame strip and map, when the strip is open. */
+    var insetBottom = 0f
+
+    private fun showTarget(id: String, inset: Boolean = false): Camera? {
+        val item = items.firstOrNull { it.id == id } ?: return null
         if (editingId != null) finishEditing()
         if (croppingId != null) cancelCrop()
         placing = null
         val b = item.bounds()
-        val fit = cam.fitting(b, width, height, density, margin = FIT_MARGIN)
-        camera.value = if (item.kind == ItemKind.Frame) {
+        val l = if (inset) insetLeft else 0f
+        val r = if (inset) insetRight else 0f
+        val bt = if (inset) insetBottom else 0f
+        val room = (width - l - r).coerceAtLeast(width * 0.3f)
+        // With the strip open, also keep clear of the back and menu buttons at the top.
+        val tp = if (bt > 0f) 64f * density else 0f
+        val roomH = (height - bt - tp).coerceAtLeast(height * 0.4f)
+        val fit = cam.fitting(b, room, roomH, density, margin = FIT_MARGIN)
+        val target = if (item.kind == ItemKind.Frame) {
             fit.withZoom(fit.zoom)
         } else {
             Camera((b[0] + b[2]) / 2f, (b[1] + b[3]) / 2f, cam.zoom).withZoom(minOf(cam.zoom, fit.zoom))
         }
-        pick(id)
+        // Centered in the room between the panels, not under them.
+        val shift = (l - r) / 2f / (target.zoom * density)
+        val lift = (bt - tp) / 2f / (target.zoom * density)
+        return target.copy(centerX = target.centerX - shift, centerY = target.centerY + lift)
     }
 
     /** Puts the board point ([wx], [wy]) in the middle of the screen, keeping the zoom. */

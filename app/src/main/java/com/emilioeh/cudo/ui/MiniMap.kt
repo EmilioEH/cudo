@@ -52,9 +52,11 @@ fun MiniMap(
     mapH: Dp = 104.dp,
     collapsed: Boolean = false,
     onCollapse: (Boolean) -> Unit = {},
+    framesOpen: Boolean = false,
+    onFrames: (() -> Unit)? = null,
 ) {
     if (collapsed) {
-        MapPill(editor, onOpen = { onCollapse(false) }, modifier = modifier)
+        MapPill(editor, onOpen = { onCollapse(false) }, framesOpen = framesOpen, onFrames = onFrames, modifier = modifier)
         return
     }
     val scheme = MaterialTheme.colorScheme
@@ -106,7 +108,9 @@ fun MiniMap(
                 val oy = (size.height - h * s) / 2f
                 fun x(v: Float) = ox + (v - l) * s
                 fun y(v: Float) = oy + (v - t) * s
+                val hid = com.emilioeh.cudo.model.hiddenIds(items)
                 for (item in items) {
+                    if (item.id in hid) continue
                     val bb = item.bounds()
                     val color = when (item.kind) {
                         ItemKind.Frame -> scheme.outline
@@ -150,6 +154,10 @@ fun MiniMap(
             ) {
                 Icon(ToolIcons.FitAll, contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.chromeContent)
             }
+            if (onFrames != null) {
+                Box(Modifier.width(1.dp).height(20.dp).background(colors.chromeBorder))
+                FramesButton(framesOpen, onFrames, Modifier.weight(1f).fillMaxHeight())
+            }
             Box(Modifier.width(1.dp).height(20.dp).background(colors.chromeBorder))
             Box(
                 Modifier
@@ -168,7 +176,7 @@ fun MiniMap(
 
 /** The map folded away: the zoom level, which brings the map back, and fit. */
 @Composable
-private fun MapPill(editor: BoardEditor, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+private fun MapPill(editor: BoardEditor, onOpen: () -> Unit, framesOpen: Boolean, onFrames: (() -> Unit)?, modifier: Modifier = Modifier) {
     val colors = LocalCanvasColors.current
     Chrome(modifier, shape = RoundedCornerShape(22.dp)) {
         Row(Modifier.height(44.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -199,6 +207,33 @@ private fun MapPill(editor: BoardEditor, onOpen: () -> Unit, modifier: Modifier 
             ) {
                 Icon(ToolIcons.FitAll, contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.chromeContent)
             }
+            if (onFrames != null) {
+                Box(Modifier.width(1.dp).height(20.dp).background(colors.chromeBorder))
+                FramesButton(framesOpen, onFrames, Modifier.width(48.dp).fillMaxHeight())
+            }
+        }
+    }
+}
+
+/** Opens and closes the frame strip, which grows out of the map. */
+@Composable
+private fun FramesButton(open: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val colors = LocalCanvasColors.current
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = if (open) "Hide frame strip" else "Frame strip" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(32.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(if (open) scheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(ToolIcons.Frame, contentDescription = null, modifier = Modifier.size(20.dp), tint = if (open) scheme.onSecondaryContainer else colors.chromeContent)
         }
     }
 }

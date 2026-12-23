@@ -102,6 +102,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -239,6 +240,25 @@ fun BoardScreen(
             snackbar.currentSnackbarData?.dismiss()
             snackbar.showSnackbar(message)
         }
+    }
+
+    // A glide from the layers list or the frame strip: the view moves there on the style rail's spring.
+    LaunchedEffect(editor.glide) {
+        val to = editor.glide ?: return@LaunchedEffect
+        val from = editor.camera.value
+        val zf = kotlin.math.ln(from.zoom)
+        val zt = kotlin.math.ln(to.zoom)
+        androidx.compose.animation.core.Animatable(0f).animateTo(1f, androidx.compose.animation.core.spring(PANEL_DAMPING, PANEL_STIFFNESS)) {
+            val p = value
+            editor.moveView(
+                com.emilioeh.cudo.model.Camera(
+                    from.centerX + (to.centerX - from.centerX) * p,
+                    from.centerY + (to.centerY - from.centerY) * p,
+                    kotlin.math.exp(zf + (zt - zf) * p),
+                ),
+            )
+        }
+        editor.glide = null
     }
 
     LaunchedEffect(editor.blip) {
@@ -559,6 +579,7 @@ fun BoardScreen(
     var mapFolded by remember { mutableStateOf(prefs.getBoolean(PREF_MAP_FOLDED, false)) }
     val arc = remember(board.id) { ArcState() }
     var layersOpen by remember { mutableStateOf(false) }
+    var stripOpen by remember { mutableStateOf(false) }
     val hasPick = editor.selectedIds.isNotEmpty()
     // Picking something opens the menu by itself to what you can do with it; letting go of
     // everything, like tapping empty board, folds it back.
@@ -694,8 +715,12 @@ fun BoardScreen(
         val sideOpen = rightWidth > 0.dp && (rightOpen || railFocus != null)
         // The full panel slides the board over by its width; the rail only moves it when it would cover what's picked.
         val narrowRight = if (rightOpen && rightWidth > 0.dp) panelWidth(openScreen) else 0.dp
-        val leftWidth = if (layersOpen && !typing && !cropping) (if (openScreen) 320.dp else minOf(300.dp, maxWidth * 0.8f)) else 0.dp
+        val leftPanelWidth = if (openScreen) 300.dp else minOf(248.dp, maxWidth * 0.62f)
+        val stripWidth = if (openScreen) minOf(560.dp, maxWidth - 24.dp) else maxWidth - 24.dp
+        val leftWidth = if (layersOpen && !typing && !cropping) leftPanelWidth else 0.dp
         val pushPx = with(density) { (leftWidth - narrowRight).toPx() }
+        editor.insetLeft = with(density) { leftWidth.toPx() }
+        editor.insetRight = with(density) { rightWidth.toPx() }
         var pushed by remember { mutableStateOf(0f) }
         // The keyboard, while a number in the panel is typed.
         val imeBottom = WindowInsets.ime.getBottom(density).toFloat()
@@ -837,11 +862,24 @@ fun BoardScreen(
                         horizontalAlignment = if (arcLeft) Alignment.End else Alignment.Start,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                    // The frame strip grows out of the mini map, for getting around frame by frame.
+                    FrameStrip(
+                        editor,
+                        painter,
+                        modifier = Modifier.onGloballyPositioned { c ->
+                            editor.insetBottom = if (stripOpen) (editor.height - c.positionInRoot().y).coerceAtLeast(0f) else 0f
+                        },
+                        open = stripOpen,
+                        width = stripWidth,
+                        mapWidth = if (mapFolded) 150.dp else if (openScreen) 168.dp else 132.dp,
+                    )
                     MiniMap(
                         editor,
                         mapW = if (openScreen) 168.dp else 132.dp,
                         mapH = if (openScreen) 112.dp else 84.dp,
                         collapsed = mapFolded,
+                        framesOpen = stripOpen,
+                        onFrames = { stripOpen = !stripOpen },
                         onCollapse = {
                             mapFolded = it
                             prefs.edit().putBoolean(PREF_MAP_FOLDED, it).apply()
@@ -907,27 +945,26 @@ fun BoardScreen(
                     Modifier.align(Alignment.TopStart).fillMaxHeight().padding(bottom = if (arcLeft) clearArc else 0.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    AnimatedVisibility(
-                        visible = layersOpen,
-                        enter = expandHorizontally(expandFrom = Alignment.Start),
-                        exit = shrinkHorizontally(shrinkTowards = Alignment.Start),
-                    ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
-                            shadowElevation = 6.dp,
-                            modifier = Modifier.width(leftWidth.coerceAtLeast(1.dp)).fillMaxHeight(),
-                        ) {
-                            LayersPanel(
-                                editor,
-                                onClose = { layersOpen = false },
-                                onPicked = {},
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Top + WindowInsetsSides.Bottom))
-                                    .padding(top = 16.dp),
-                            )
-                        }
+                    // The panel grows out of the handle and shrinks back into it, with the style rail's motion.
+                    LeftDrawer(open = layersOpen, width = leftPanelWidth) { fades ->
+                        LayersPanel(
+                            editor,
+                            painter,
+                            onClose = { layersOpen = false },
+                            // On the cover screen the panel gets out of the way as the board glides to the item.
+                            onGo = { id ->
+                                if (!openScreen) {
+                                    layersOpen = false
+                                    editor.insetLeft = 0f
+                                }
+                                editor.glideTo(id)
+                            },
+                            fades = fades,
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Top + WindowInsetsSides.Bottom))
+                                .padding(top = 12.dp),
+                        )
                     }
                     EdgeHandle(
                         icon = ToolIcons.Layers,

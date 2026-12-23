@@ -36,6 +36,8 @@ import com.emilioeh.cudo.model.Camera
 import com.emilioeh.cudo.model.Dash
 import com.emilioeh.cudo.model.Defaults
 import com.emilioeh.cudo.model.Item
+import com.emilioeh.cudo.model.clipAreas
+import com.emilioeh.cudo.model.hiddenIds
 import com.emilioeh.cudo.model.ItemKind
 import com.emilioeh.cudo.model.Look
 import com.emilioeh.cudo.model.Palette
@@ -504,6 +506,12 @@ class ItemPainter(private var measurer: TextMeasurer) : TextHeight {
         }
     }
 
+    /** Draws [item], cut to its clipped frame's edges when it sits in one. */
+    fun DrawScope.drawClipped(item: Item, clips: Map<String, FloatArray>, showText: Boolean = true) {
+        val c = clips[item.id]
+        if (c == null) drawItem(item, showText) else if (c[2] > c[0] && c[3] > c[1]) clipRect(c[0], c[1], c[2], c[3]) { drawItem(item, showText) }
+    }
+
     /** An icon fills the smaller side of its box, in the middle. */
     private fun DrawScope.drawIcon(item: Item, left: Float, top: Float) {
         if (item.text.isEmpty()) return
@@ -561,9 +569,11 @@ class ItemPainter(private var measurer: TextMeasurer) : TextHeight {
             scale(s, s, pivot = Offset.Zero)
             translate(-camera.centerX, -camera.centerY)
         }) {
+            val hid = hiddenIds(items)
+            val clips = clipAreas(items)
             for (item in items) {
-                if (item.id == croppingId || !onScreen(item, viewL, viewT, viewR, viewB)) continue
-                drawItem(item, showText = item.id != hideTextOf)
+                if (item.id == croppingId || item.id in hid || !onScreen(item, viewL, viewT, viewR, viewB)) continue
+                drawClipped(item, clips, showText = item.id != hideTextOf)
             }
             // While cropping, the whole picture shows faintly in front of everything, the kept part clearly.
             if (crop != null) {

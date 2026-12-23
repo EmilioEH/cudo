@@ -931,7 +931,6 @@ class ScreenshotTest {
         tap("Frames and layers")
         compose.onNodeWithText("Frames and layers").assertExists()
         shot("88-frames-panel-inner")
-        compose.onNodeWithText("Layers (", substring = true).performClick()
         compose.waitForIdle()
         shot("89-layers-panel-inner")
     }
