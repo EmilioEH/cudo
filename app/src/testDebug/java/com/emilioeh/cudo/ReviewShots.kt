@@ -1155,4 +1155,42 @@ class ReviewShots {
     @Config(qualifiers = REAL_INNER) @Test fun moPanelInner() = moPanel("inner")
     @Config(qualifiers = REAL_COVER) @Test fun moOpenBoardCover() = moOpenBoard("cover")
     @Config(qualifiers = REAL_INNER) @Test fun moOpenBoardInner() = moOpenBoard("inner")
+
+    // ---- bases for the drawings of round 8 (his eight changes on 0.1.77)
+
+    private val withTriangle: List<Item> by lazy {
+        items + Item("tr", ItemKind.Box, 380f, 120f, 150f, 130f, color = Palette.RED, shape = com.emilioeh.cudo.model.Shape.Triangle)
+    }
+
+    private fun bases(screen: String) {
+        board(list = withTriangle)
+        shot("dz-board-$screen")
+        board(selected = "tr", list = withTriangle)
+        shot("dz-tri-$screen")
+        board(selected = "s1", list = withTriangle)
+        shot("dz-sticky-$screen")
+        board(selected = "f2", list = framed)
+        shot("dz-frame-$screen")
+        board(selected = "ph", list = withTriangle)
+        shot("dz-photo-$screen")
+        board(list = withTriangle)
+        tap("Open menu")
+        tap("Draw with the pencil")
+        shot("dz-pencil-$screen")
+    }
+
+    private fun settingsBase(screen: String) {
+        board()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Board menu").performClick()
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText("Settings").performClick()
+        compose.mainClock.advanceTimeBy(800)
+        captureScreenRoboImage("$OUT/dz-settings-$screen.png")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun dzBasesCover() = bases("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun dzBasesInner() = bases("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun dzSettingsCover() = settingsBase("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun dzSettingsInner() = settingsBase("inner")
 }
