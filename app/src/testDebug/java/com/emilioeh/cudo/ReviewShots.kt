@@ -1091,7 +1091,7 @@ class ReviewShots {
         compose.mainClock.autoAdvance = false
         val d = compose.activity.resources.displayMetrics.density
         compose.onNodeWithContentDescription("Board").performTouchInput {
-            longClick(androidx.compose.ui.geometry.Offset(width * 0.8f, 200f * d))
+            longClick(androidx.compose.ui.geometry.Offset(width * 0.88f, 160f * d))
         }
         mframes("ring", screen, listOf(0L, 30L, 60L, 100L, 150L, 220L, 350L))
     }

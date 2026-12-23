@@ -61,9 +61,18 @@ fun MiniMap(
 ) {
     // Folding: the map's box shrinks into the pill on the rail's spring; the map fades out early
     // and the pill's buttons fade in at the end. Unfolding is the same, backwards.
+    val chromeColors = LocalCanvasColors.current
+    val corner by androidx.compose.animation.core.animateDpAsState(if (collapsed) 22.dp else 16.dp, androidx.compose.animation.core.spring(PANEL_DAMPING, PANEL_STIFFNESS), label = "map corner")
+    // One box that changes size, so the map visibly folds into the pill instead of vanishing.
+    androidx.compose.material3.Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(corner),
+        color = chromeColors.chrome,
+        border = androidx.compose.foundation.BorderStroke(1.dp, chromeColors.chromeBorder),
+        shadowElevation = 3.dp,
+    ) {
     androidx.compose.animation.AnimatedContent(
         targetState = collapsed,
-        modifier = modifier,
         transitionSpec = {
             androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(150, delayMillis = 90)) togetherWith
                 androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90)) using
@@ -79,6 +88,7 @@ fun MiniMap(
         } else {
             FullMap(editor, Modifier, mapW, mapH, onCollapse, framesOpen, onFrames)
         }
+    }
     }
 }
 

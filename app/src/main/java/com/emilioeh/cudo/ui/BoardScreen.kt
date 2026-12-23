@@ -999,8 +999,10 @@ fun BoardScreen(
                         modifier = if (openScreen) place.padding(end = RAIL_GAP) else place,
                     )
                 }
-                // Style, Arrange and Align, from a handle on the right edge.
-                if (rightOpen) {
+                // Style, Arrange and Align, from a handle on the right edge. Kept while it shrinks away.
+                val rightState = remember { androidx.compose.animation.core.MutableTransitionState(false) }
+                rightState.targetState = rightOpen
+                if (rightOpen || rightState.currentState || !rightState.isIdle) {
                     Row(
                         Modifier.align(Alignment.TopEnd).fillMaxHeight().padding(bottom = if (arcLeft) 0.dp else clearArc),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1019,7 +1021,7 @@ fun BoardScreen(
                             },
                         )
                         AnimatedVisibility(
-                            visible = rightOpen,
+                            visibleState = rightState,
                             // The full panel grows out of the rail on the rail's spring and shrinks back without a bounce.
                             enter = expandHorizontally(androidx.compose.animation.core.spring(PANEL_DAMPING, PANEL_STIFFNESS, androidx.compose.ui.unit.IntSize.VisibilityThreshold), expandFrom = Alignment.End) +
                                 androidx.compose.animation.fadeIn(tween(150, delayMillis = 80)),
