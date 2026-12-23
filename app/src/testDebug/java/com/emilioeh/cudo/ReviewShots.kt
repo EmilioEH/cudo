@@ -1600,6 +1600,7 @@ class ReviewShots {
         repeat(40) {
             compose.mainClock.advanceTimeBy(100)
             Thread.sleep(25)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         }
         compose.mainClock.advanceTimeBy(400)
         captureScreenRoboImage("$OUT/hp-names-$screen.png")
