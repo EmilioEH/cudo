@@ -975,14 +975,6 @@ class ReviewShots {
         shot("mp-board-cover")
         tap("Board menu")
         shot("mp-burger-cover")
-        back()
-        tap("Mode: Cudo, tap to change")
-        shot("mp-mode-cover")
-        back()
-        tap("Hide map")
-        shot("mp-pill-cover")
-        compose.onNodeWithContentDescription("Show map", substring = true).performClick()
-        compose.waitForIdle()
     }
 
     private fun still(name: String) { compose.mainClock.advanceTimeBy(700); captureScreenRoboImage("$OUT/$name.png") }
@@ -1039,5 +1031,17 @@ class ReviewShots {
         }
         bars(keyboard = 0)
         shot("mp-boards-cover")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun motionPassModeCover() {
+        board()
+        tap("Mode: Cudo, tap to change")
+        shot("mp-mode-cover")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun motionPassPillCover() {
+        board()
+        tap("Hide map")
+        shot("mp-pill-cover")
     }
 }
