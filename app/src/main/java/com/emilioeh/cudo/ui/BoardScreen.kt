@@ -1086,10 +1086,11 @@ fun BoardScreen(
                 editing = collageAsk.editing != null,
             )
         }
+        val slideIn = with(androidx.compose.ui.platform.LocalDensity.current) { 30.dp.roundToPx() }
         AnimatedVisibility(
             visible = settingsOpen,
-            enter = androidx.compose.animation.fadeIn(tween(180, delayMillis = 60)) + androidx.compose.animation.slideInHorizontally(tween(300, easing = EmphasizedDecelerate)) { with(androidx.compose.ui.platform.LocalDensity.current) { 30.dp.roundToPx() } },
-            exit = androidx.compose.animation.fadeOut(tween(90)) + androidx.compose.animation.slideOutHorizontally(tween(300, easing = EmphasizedDecelerate)) { with(androidx.compose.ui.platform.LocalDensity.current) { 30.dp.roundToPx() } },
+            enter = androidx.compose.animation.fadeIn(tween(180, delayMillis = 60)) + androidx.compose.animation.slideInHorizontally(tween(300, easing = EmphasizedDecelerate)) { slideIn },
+            exit = androidx.compose.animation.fadeOut(tween(90)) + androidx.compose.animation.slideOutHorizontally(tween(300, easing = EmphasizedDecelerate)) { slideIn },
         ) { SettingsScreen(settings, onClose = { settingsOpen = false }) }
     }
 
