@@ -20,6 +20,10 @@ interface HelperEngine {
     /** The model's whole answer to [prompt], looking at [images] (JPEG bytes) when there are any. */
     suspend fun ask(prompt: String, images: List<ByteArray> = emptyList()): String
 
+    /** One conversation of several turns; the images go with the first. Returns each answer. */
+    suspend fun chat(images: List<ByteArray>, turns: List<String>): List<String> =
+        turns.mapIndexed { k, t -> ask(t, if (k == 0) images else emptyList()) }
+
     fun close() {}
 }
 
@@ -197,6 +201,14 @@ object Helper {
 
     fun loadProblem(context: Context) {
         if (lastProblem == null) lastProblem = prefs(context).getString("last_problem", null)
+    }
+
+    suspend fun chat(context: Context, images: List<ByteArray>, turns: List<String>): List<String> {
+        engineOverride?.let { return it.chat(images, turns) }
+        val e = lock.withLock {
+            engine ?: withContext(Dispatchers.IO) { GemmaEngine.open(context.applicationContext, HelperModel.file(context)) }.also { engine = it }
+        }
+        return withContext(Dispatchers.Default) { e.chat(images, turns) }
     }
 
     suspend fun ask(context: Context, prompt: String, images: List<ByteArray> = emptyList()): String {

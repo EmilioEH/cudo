@@ -310,23 +310,38 @@ fun BoardScreen(
     val helperMeasurer = rememberTextMeasurer(cacheSize = 8)
     val helperPainter = remember(helperMeasurer) { ItemPainter(helperMeasurer) }
     val helperPhotos = androidx.compose.runtime.rememberUpdatedState(photoSource ?: library)
-    val framePicture: suspend (com.emilioeh.cudo.model.Item, Int) -> ByteArray? = { frame, edge ->
+    val framePictures: suspend (com.emilioeh.cudo.model.Item) -> List<ByteArray> = { frame ->
         withContext(Dispatchers.IO) {
             runCatching {
                 val job = Exporter.frameJob(editor.items, frame)
-                val scale = edge / maxOf(job.area.width, job.area.height).coerceAtLeast(1f)
+                val longest = maxOf(job.area.width, job.area.height).coerceAtLeast(1f)
+                val scale = 2048f / longest
                 val source = ExportPhotos(photosDir, helperPhotos.value)
                 source.load(job, scale)
                 helperPainter.photos = source
-                val image = Exporter.render(helperPainter, job, scale).asAndroidBitmap()
-                java.io.ByteArrayOutputStream().use { out ->
-                    image.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
-                    out.toByteArray()
+                val full = Exporter.render(helperPainter, job, scale).asAndroidBitmap()
+                fun jpeg(b: android.graphics.Bitmap, edge: Int): ByteArray {
+                    val s = edge / maxOf(b.width, b.height).toFloat()
+                    val small = if (s < 1f) android.graphics.Bitmap.createScaledBitmap(b, (b.width * s).toInt().coerceAtLeast(1), (b.height * s).toInt().coerceAtLeast(1), true) else b
+                    return java.io.ByteArrayOutputStream().use { out -> small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out); out.toByteArray() }
                 }
-            }.getOrNull()
+                val out = mutableListOf(jpeg(full, 1024))
+                // Each photo up close, with any marks drawn over it, the biggest first.
+                val photos = com.emilioeh.cudo.model.insideFrame(frame, editor.items).filter { it.kind == com.emilioeh.cudo.model.ItemKind.Photo }
+                    .sortedByDescending { it.w * it.h }.take(3)
+                if (photos.size >= 1 && !(photos.size == 1 && photos[0].w * photos[0].h > job.area.width * job.area.height * 0.6f)) for (p in photos) {
+                    val b = p.bounds()
+                    val l = ((b[0] - job.area.left) * scale).toInt().coerceIn(0, full.width - 1)
+                    val t = ((b[1] - job.area.top) * scale).toInt().coerceIn(0, full.height - 1)
+                    val r = ((b[2] - job.area.left) * scale).toInt().coerceIn(l + 1, full.width)
+                    val bt = ((b[3] - job.area.top) * scale).toInt().coerceIn(t + 1, full.height)
+                    out += jpeg(android.graphics.Bitmap.createBitmap(full, l, t, r - l, bt - t), 1024)
+                }
+                out.toList()
+            }.getOrDefault(emptyList())
         }
     }
-    val helper = remember(editor) { BoardHelper(context, editor, scope, { photosDir }, ::tellAction, framePicture) }
+    val helper = remember(editor) { BoardHelper(context, editor, scope, { photosDir }, ::tellAction, framePictures) }
     var helperOpen by remember { mutableStateOf(false) }
     LaunchedEffect(editor.selectedIds) { helperOpen = false }
     // Keeps up with the helper's download, and carries on with what was asked once it lands.

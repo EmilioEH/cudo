@@ -40,8 +40,8 @@ class BoardHelper(
     private val photosDir: () -> File?,
     /** Shows a message; with an action label, the callback runs if the action is tapped. */
     private val tell: (String, String?, (() -> Unit)?) -> Unit,
-    /** A picture of a frame as it shows on the board, its longest side [Int] pixels. */
-    private val framePicture: suspend (Item, Int) -> ByteArray? = { _, _ -> null },
+    /** Pictures of a frame as it shows on the board: the whole frame, then each photo in it up close. */
+    private val framePictures: suspend (Item) -> List<ByteArray> = { emptyList() },
 ) {
     /** What the helper is busy with, like "Sorting 9 notes…", or null. */
     var busy by mutableStateOf<String?>(null)
@@ -215,34 +215,44 @@ class BoardHelper(
     }
 
     /** Three name ideas for a frame, from what's written in it and, when it has no words, its photos. */
+    /** Names already offered for each frame, so a refresh brings new ones. */
+    private val offered = HashMap<String, MutableList<String>>()
+
     /** Name ideas for a frame, or why there are none. Never quietly empty. */
     suspend fun nameIdeas(frameId: String): NameResult {
         val f = editor.items.firstOrNull { it.id == frameId } ?: return NameResult.Problem("This frame is gone")
         val inside = insideFrame(f, editor.items)
         if (inside.isEmpty()) return NameResult.Problem("Put something in the frame first, like notes or photos")
         val words = inside.mapNotNull { it.text.takeIf { t -> it.kind.hasText && t.isNotBlank() } ?: it.title.takeIf { t -> it.kind == ItemKind.Frame && t.isNotBlank() } }.take(30)
-        val looks = HelperPrompts.counted(inside.filter { !(it.kind.hasText && it.text.isNotBlank()) }.map { kindWord(it.kind) })
-        // The helper looks at the whole frame as one picture, unless it is only words.
-        val needsLook = inside.any { it.kind == ItemKind.Photo || it.kind == ItemKind.Draw || it.kind == ItemKind.Icon } || words.size < 2
-        val picture = if (needsLook) framePicture(f, 896) else null
+        val holds = HelperPrompts.counted(inside.filter { !(it.kind.hasText && it.text.isNotBlank()) }.map { kindWord(it.kind) })
+        val avoid = offered.getOrPut(frameId) { ArrayList() }.takeLast(9)
+        // Frames with pictures or drawings are looked at; frames of words are read.
+        val looks = inside.any { it.kind == ItemKind.Photo || it.kind == ItemKind.Draw || it.kind == ItemKind.Icon } || words.size < 2
+        val pictures = if (looks) framePictures(f) else emptyList()
+        var about = ""
         var problem: Throwable? = null
-        var answer = runCatching { Helper.ask(context, HelperPrompts.names(words, f.title, picture != null, looks), listOfNotNull(picture)) }
-            .onFailure { if (it is CancellationException) throw it; problem = it }.getOrNull()
-        // If the picture tripped it up, ask again from words alone, and keep a note for Settings.
-        if (answer == null && picture != null) {
-            answer = runCatching { Helper.ask(context, HelperPrompts.names(words, f.title, false, looks), emptyList()) }
-                .onFailure { if (it is CancellationException) throw it; problem = it }.getOrNull()
-            if (answer != null) Helper.noteProblem(context, problem, "Name ideas couldn't look at the frame")
+        val answer = runCatching {
+            if (pictures.isNotEmpty()) {
+                val marks = inside.any { it.kind == ItemKind.Draw }
+                val got = Helper.chat(context, pictures, listOf(HelperPrompts.namesLook(pictures.size - 1, holds, marks), HelperPrompts.namesAsk(words, holds, f.title, avoid, alone = false)))
+                about = got.first()
+                got.last()
+            } else Helper.ask(context, HelperPrompts.namesAsk(words, holds, f.title, avoid, alone = true))
+        }.onFailure { if (it is CancellationException) throw it; problem = it }.getOrNull()
+        var names = answer?.let { HelperPrompts.parseNames(it) }.orEmpty()
+        // One more, plainer try when the answer held fewer than two usable names.
+        if (names.size < 2) {
+            val again = runCatching { Helper.ask(context, HelperPrompts.namesRetry(about, words, avoid)) }
+                .onFailure { if (it is CancellationException) throw it; problem = problem ?: it }.getOrNull()
+            val more = again?.let { HelperPrompts.parseNames(it) }.orEmpty()
+            names = (names + more).distinctBy { it.lowercase() }.take(3)
+            if (names.size < 2) {
+                Helper.noteProblem(context, problem, if (answer == null && again == null) "Name ideas" else "Name ideas got no names back: " + (again ?: answer ?: "").replace('\n', ' ').take(80))
+                return if (answer == null && again == null) NameResult.Problem("The helper couldn't run just now. Tap refresh to try again.")
+                else NameResult.Problem("No names came back this time. Tap refresh to try again.")
+            }
         }
-        if (answer == null) {
-            Helper.noteProblem(context, problem, "Name ideas")
-            return NameResult.Problem("The helper couldn't run just now. Tap refresh to try again.")
-        }
-        val names = HelperPrompts.parseNames(answer)
-        if (names.isEmpty()) {
-            Helper.noteProblem(context, null, "Name ideas got no names back: " + answer.replace('\n', ' ').take(60))
-            return NameResult.Problem("No names came back this time. Tap refresh to try again.")
-        }
+        offered.getValue(frameId).addAll(names)
         return NameResult.Ideas(names)
     }
 

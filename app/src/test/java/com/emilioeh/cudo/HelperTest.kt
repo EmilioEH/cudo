@@ -82,4 +82,33 @@ class HelperTest {
         val got = com.emilioeh.cudo.helper.HelperPrompts.parseNames("{\"about\":\"Undo button notes\",\"names\":[\"Visual collection\",\"Undo button feedback\",\"Toolbar fixes\",\"Creative space\"]}")
         org.junit.Assert.assertEquals(listOf("Undo button feedback", "Toolbar fixes", "Visual collection"), got)
     }
+
+    // Raw answers from the real Gemma 4 E2B (see cudo-review/helper-probe), and what the chips must show.
+    @org.junit.Test fun realAnswersFencedObject() {
+        val raw = "```json\n{\n  \"about\": \"This frame seems to be a sketch or wireframe for an application interface, possibly showing a flow or interaction.\",\n  \"names\": [\n    \"App navigation flow\",\n    \"User interaction path\",\n    \"Screen transition sketch\"\n  ]\n}\n```"
+        org.junit.Assert.assertEquals(listOf("App navigation flow", "User interaction path", "Screen transition sketch"), com.emilioeh.cudo.helper.HelperPrompts.parseNames(raw))
+    }
+
+    @org.junit.Test fun realAnswersFencedArray() {
+        val raw = "```json\n[\n  \"App interface screens\",\n  \"Hand drawn connection\",\n  \"Interaction flow diagram\"\n]\n```"
+        org.junit.Assert.assertEquals(listOf("App interface screens", "Hand drawn connection", "Interaction flow diagram"), com.emilioeh.cudo.helper.HelperPrompts.parseNames(raw))
+    }
+
+    @org.junit.Test fun realAnswersLines() {
+        val raw = "Screen issue fix\nApp error message\nImage dropping failure"
+        org.junit.Assert.assertEquals(listOf("Screen issue fix", "App error message", "Image dropping failure"), com.emilioeh.cudo.helper.HelperPrompts.parseNames(raw))
+    }
+
+    // What the phone showed in 0.1.86: never "json" or a brace again.
+    @org.junit.Test fun brokenJsonGivesNoJunk() {
+        val raw = "```json\n{\n  \"about\": \"Two app screenshots with red circles around the undo button and an arrow to a message.\",\n  \"names\": [\"Undo button feedback\", \"Drop error notes\",\n}\n```"
+        val got = com.emilioeh.cudo.helper.HelperPrompts.parseNames(raw)
+        org.junit.Assert.assertFalse(got.any { it.equals("json", true) || it.any { c -> c in "{}[]" } })
+        org.junit.Assert.assertEquals(listOf("Undo button feedback", "Drop error notes"), got)
+    }
+
+    @org.junit.Test fun onlyAboutGivesNothing() {
+        val raw = "```json\n{\n  \"about\": \"Two app screenshots with red marks.\"\n}\n```"
+        org.junit.Assert.assertEquals(emptyList<String>(), com.emilioeh.cudo.helper.HelperPrompts.parseNames(raw))
+    }
 }
