@@ -104,7 +104,7 @@ internal fun ColorSliders(editor: BoardEditor, name: String, current: Long, appl
         if (live) editor.restyleLive { apply(it, c) } else editor.restyle { apply(it, c) }
     }
     val opaque = Color(ColorParts.solid(current))
-    Column(modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
         SliderRow(
             "Opacity", a, "%",
             track = { size -> Brush.horizontalGradient(listOf(opaque.copy(alpha = 0f), opaque), endX = size.width) },
@@ -151,14 +151,14 @@ private fun SliderRow(
     val latestLive by rememberUpdatedState(onLive)
     val latestDone by rememberUpdatedState(onDone)
     Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
-        Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             NumberBox(label, shown, suffix) { n -> onTyped(n / 100f) }
         }
         Canvas(
             Modifier
                 .fillMaxWidth()
-                .height(30.dp)
+                .height(26.dp)
                 .semantics {
                     contentDescription = "$label slider"
                     progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f)
@@ -235,7 +235,7 @@ private fun NumberBox(label: String, value: Int, suffix: String, onTyped: (Int) 
         }),
         modifier = Modifier
             .width(58.dp)
-            .height(28.dp)
+            .height(26.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(scheme.surfaceContainerHigh)
             .then(if (editing) Modifier.border(2.dp, scheme.primary, RoundedCornerShape(8.dp)) else Modifier)
