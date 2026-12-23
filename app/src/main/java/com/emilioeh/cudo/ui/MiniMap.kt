@@ -37,6 +37,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.emilioeh.cudo.edit.BoardEditor
 import com.emilioeh.cudo.model.ItemKind
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.using
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.max
 import kotlin.math.min
 
@@ -54,11 +58,41 @@ fun MiniMap(
     onCollapse: (Boolean) -> Unit = {},
     framesOpen: Boolean = false,
     onFrames: (() -> Unit)? = null,
+    alignEnd: Boolean = false,
 ) {
-    if (collapsed) {
-        MapPill(editor, onOpen = { onCollapse(false) }, framesOpen = framesOpen, onFrames = onFrames, modifier = modifier)
-        return
+    // Folding: the map's box shrinks into the pill on the rail's spring; the map fades out early
+    // and the pill's buttons fade in at the end. Unfolding is the same, backwards.
+    androidx.compose.animation.AnimatedContent(
+        targetState = collapsed,
+        modifier = modifier,
+        transitionSpec = {
+            androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(150, delayMillis = 90)) togetherWith
+                androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90)) using
+                androidx.compose.animation.SizeTransform(clip = true) { _, _ ->
+                    androidx.compose.animation.core.spring(PANEL_DAMPING, PANEL_STIFFNESS, androidx.compose.ui.unit.IntSize.VisibilityThreshold)
+                }
+        },
+        contentAlignment = if (alignEnd) Alignment.BottomEnd else Alignment.BottomStart,
+        label = "map",
+    ) { folded ->
+        if (folded) {
+            MapPill(editor, onOpen = { onCollapse(false) }, framesOpen = framesOpen, onFrames = onFrames)
+        } else {
+            FullMap(editor, Modifier, mapW, mapH, onCollapse, framesOpen, onFrames)
+        }
     }
+}
+
+@Composable
+private fun FullMap(
+    editor: BoardEditor,
+    modifier: Modifier,
+    mapW: Dp,
+    mapH: Dp,
+    onCollapse: (Boolean) -> Unit,
+    framesOpen: Boolean,
+    onFrames: (() -> Unit)?,
+) {
     val scheme = MaterialTheme.colorScheme
     val colors = LocalCanvasColors.current
     // Read the camera so the map follows the view.
@@ -339,24 +373,40 @@ private fun ModeButton(editor: BoardEditor) {
             contentAlignment = Alignment.Center,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(modeIcon(editor.mode), contentDescription = null, modifier = Modifier.size(22.dp), tint = scheme.onSecondaryContainer)
+                // The picked mode's icon swaps with a fade and a small scale, like the rail's icons.
+                androidx.compose.animation.AnimatedContent(
+                    targetState = editor.mode,
+                    transitionSpec = {
+                        (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(150, delayMillis = 75)) +
+                            androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(150, delayMillis = 75), initialScale = 0.8f)) togetherWith
+                            (androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(75)) +
+                                androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(75), targetScale = 0.8f))
+                    },
+                    label = "mode icon",
+                ) { m -> Icon(modeIcon(m), contentDescription = null, modifier = Modifier.size(22.dp), tint = scheme.onSecondaryContainer) }
                 Icon(ToolIcons.ChevronUp, contentDescription = null, modifier = Modifier.size(12.dp), tint = scheme.onSecondaryContainer)
             }
         }
-        if (open) {
+        // The three choices grow up out of the button; the one nearest the thumb fades in first.
+        var lingering by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+        val reveal = rememberReveal(open) { lingering = false }
+        androidx.compose.runtime.LaunchedEffect(open) { if (open) lingering = true }
+        if (open || lingering) {
             val d = androidx.compose.ui.platform.LocalDensity.current
             androidx.compose.ui.window.Popup(
                 alignment = Alignment.BottomStart,
                 offset = androidx.compose.ui.unit.IntOffset(with(d) { (-4).dp.roundToPx() }, with(d) { (-52).dp.roundToPx() }),
                 onDismissRequest = { open = false },
-                properties = androidx.compose.ui.window.PopupProperties(focusable = true),
+                properties = androidx.compose.ui.window.PopupProperties(focusable = open),
             ) {
-                Chrome(Modifier, shape = RoundedCornerShape(20.dp)) {
+                Chrome(Modifier.reveal(reveal, { 0.08f }, { 1f }, corner = 20.dp), shape = RoundedCornerShape(20.dp)) {
                     Column(Modifier.padding(6.dp).width(IntrinsicSize.Max)) {
-                        for (m in com.emilioeh.cudo.edit.BoardMode.entries) {
+                        val modes = com.emilioeh.cudo.edit.BoardMode.entries
+                        for ((k, m) in modes.withIndex()) {
                             val on = m == editor.mode
                             Row(
                                 Modifier
+                                    .graphicsLayer { alpha = reveal.row(modes.size - 1 - k) }
                                     .fillMaxWidth()
                                     .height(52.dp)
                                     .clip(RoundedCornerShape(16.dp))

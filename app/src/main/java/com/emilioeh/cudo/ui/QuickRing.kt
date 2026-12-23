@@ -16,6 +16,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalDensity
@@ -47,6 +49,20 @@ private val QUICK_RADIUS = 74.dp
 fun QuickRing(at: Pair<Float, Float>, items: List<ArcItem>, canGoBack: Boolean, onHub: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val colors = LocalCanvasColors.current
+    // The back button appears under the finger, then each choice springs out of it, 30 ms apart.
+    val reduce = rememberReduceMotion()
+    val hubIn = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(if (reduce) 1f else 0f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { hubIn.animateTo(1f, androidx.compose.animation.core.spring(PANEL_DAMPING, PANEL_STIFFNESS)) }
+    val ringKey = items.map { it.description }
+    val outs = androidx.compose.runtime.remember(ringKey) { List(items.size) { androidx.compose.animation.core.Animatable(if (reduce) 1f else 0f) } }
+    androidx.compose.runtime.LaunchedEffect(ringKey) {
+        outs.forEachIndexed { i, a ->
+            launch {
+                kotlinx.coroutines.delay(40L + 30L * i)
+                a.animateTo(1f, androidx.compose.animation.core.spring(PANEL_DAMPING, PANEL_STIFFNESS))
+            }
+        }
+    }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val d = LocalDensity.current
         val reach = QUICK_RADIUS + QUICK_CHOICE / 2 + 8.dp
@@ -64,10 +80,19 @@ fun QuickRing(at: Pair<Float, Float>, items: List<ArcItem>, canGoBack: Boolean, 
                 item.on -> scheme.primary
                 else -> colors.chromeContent
             }
+            val reachPx = with(d) { QUICK_RADIUS.toPx() }
             Box(
                 Modifier
                     .offset(x, y)
                     .size(QUICK_CHOICE)
+                    .graphicsLayer {
+                        val p = outs.getOrNull(i)?.value ?: 1f
+                        translationX = -reachPx * cos(a).toFloat() * (1f - p)
+                        translationY = -reachPx * sin(a).toFloat() * (1f - p)
+                        scaleX = 0.4f + 0.6f * p
+                        scaleY = 0.4f + 0.6f * p
+                        alpha = (p * 2.5f).coerceIn(0f, 1f)
+                    }
                     .shadow(4.dp, CircleShape)
                     .clip(CircleShape)
                     .background(colors.chrome)
@@ -88,6 +113,11 @@ fun QuickRing(at: Pair<Float, Float>, items: List<ArcItem>, canGoBack: Boolean, 
             Modifier
                 .offset(cx - QUICK_HUB / 2, cy - QUICK_HUB / 2)
                 .size(QUICK_HUB)
+                .graphicsLayer {
+                    scaleX = 0.6f + 0.4f * hubIn.value
+                    scaleY = 0.6f + 0.4f * hubIn.value
+                    alpha = (hubIn.value * 2f).coerceIn(0f, 1f)
+                }
                 .shadow(4.dp, CircleShape)
                 .clip(CircleShape)
                 .background(scheme.primary)

@@ -45,6 +45,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.clipToBounds
 import com.emilioeh.cudo.model.Camera
 import com.emilioeh.cudo.model.itemsBounds
@@ -84,6 +86,7 @@ fun BoardsScreen(
     onBackup: (Uri) -> Unit = {},
     onRestore: (Uri) -> Unit = {},
     today: () -> String = { java.time.LocalDate.now().toString() },
+    onCardPlaced: (String, androidx.compose.ui.geometry.Rect) -> Unit = { _, _ -> },
 ) {
     var renaming by remember { mutableStateOf<Board?>(null) }
     var confirmRestore by remember { mutableStateOf<Uri?>(null) }
@@ -97,7 +100,7 @@ fun BoardsScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbar) { CudoMessage(it) } },
+        snackbarHost = { CudoMessageHost(snackbar, fromTop = false) },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onCreate,
@@ -155,7 +158,7 @@ fun BoardsScreen(
                     onRename = { renaming = board },
                     onDuplicate = { onDuplicate(board) },
                     onDelete = { onDelete(board) },
-                    modifier = Modifier.animateItem(),
+                    modifier = Modifier.animateItem().onGloballyPositioned { onCardPlaced(board.id, it.boundsInRoot()) },
                 )
             }
         }
@@ -163,6 +166,7 @@ fun BoardsScreen(
 
     confirmRestore?.let { uri ->
         AlertDialog(
+            modifier = Modifier.windowEnter(),
             onDismissRequest = { confirmRestore = null },
             title = { Text("Restore boards?") },
             text = {
@@ -200,7 +204,7 @@ private fun BackupMenu(canBackUp: Boolean, onBackup: () -> Unit, onRestore: () -
         IconButton(onClick = { open = true }) {
             Icon(Icons.Filled.MoreVert, contentDescription = "Backup options")
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        GrowMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
                 text = {
                     Column {
@@ -298,7 +302,7 @@ private fun BoardCard(
                 IconButton(onClick = { menu = true }) {
                     Icon(Icons.Filled.MoreVert, contentDescription = "Options for ${board.name}")
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                GrowMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
                         text = { Text("Rename") },
                         leadingIcon = { Icon(Icons.Filled.Edit, null) },

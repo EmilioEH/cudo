@@ -1044,4 +1044,115 @@ class ReviewShots {
         tap("Hide map")
         shot("mp-pill-cover")
     }
+
+    // ---- motion pass, built: picture sequences from the real app on both screens
+
+    private fun mframes(tag: String, screen: String, times: List<Long>) {
+        var at = 0L
+        for (ms in times) {
+            compose.mainClock.advanceTimeBy(ms - at)
+            at = ms
+            captureScreenRoboImage("$OUT/mo-$tag-${ms.toString().padStart(4, '0')}-$screen.png")
+        }
+        compose.mainClock.advanceTimeBy(1200)
+    }
+
+    private val openTimes = listOf(16L, 50L, 100L, 150L, 200L, 300L, 450L)
+
+    private fun moMenu(screen: String) {
+        board()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Board menu").performClick()
+        mframes("menu", screen, openTimes)
+        compose.onNodeWithText("Settings").performClick()
+        mframes("settings", screen, listOf(16L, 50L, 100L, 150L, 220L, 300L, 450L))
+    }
+
+    private fun moMode(screen: String) {
+        board()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Mode: Cudo, tap to change").performClick()
+        mframes("mode", screen, openTimes)
+        compose.onNodeWithContentDescription("Pan: Move the board only").performClick()
+        mframes("mode-pick", screen, listOf(16L, 50L, 100L, 150L, 200L, 300L))
+    }
+
+    private fun moMap(screen: String) {
+        board()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Hide map").performClick()
+        mframes("fold", screen, openTimes)
+        compose.onNodeWithContentDescription("Show map", substring = true).performClick()
+        mframes("unfold", screen, openTimes)
+    }
+
+    private fun moRing(screen: String) {
+        board()
+        compose.mainClock.autoAdvance = false
+        val d = compose.activity.resources.displayMetrics.density
+        compose.onNodeWithContentDescription("Board").performTouchInput {
+            longClick(androidx.compose.ui.geometry.Offset(width * 0.8f, 200f * d))
+        }
+        mframes("ring", screen, listOf(0L, 30L, 60L, 100L, 150L, 220L, 350L))
+    }
+
+    private fun moWindow(screen: String) {
+        board()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Board menu").performClick()
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithText("Rename").performClick()
+        mframes("window", screen, listOf(16L, 50L, 100L, 150L, 250L, 400L))
+    }
+
+    private fun moMessage(screen: String) {
+        board()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Board menu").performClick()
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithText("Duplicate board").performClick()
+        mframes("message", screen, listOf(16L, 50L, 100L, 150L, 300L))
+    }
+
+    private fun moPanel(screen: String) {
+        board(selected = "s1")
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Style rail").performTouchInput { longClick() }
+        mframes("panel", screen, openTimes)
+    }
+
+    private fun moOpenBoard(screen: String) {
+        val dir = java.io.File(compose.activity.cacheDir, "mo-boards").apply { deleteRecursively() }
+        val store = com.emilioeh.cudo.data.BoardStore(dir)
+        val b = store.create()
+        store.save(b.copy(name = "Vox Motif player", camera = Camera(60f, 70f, 1f), items = items))
+        store.create()
+        compose.activity.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
+        compose.setContent { CudoTheme(dark = true) { com.emilioeh.cudo.ui.CudoApp(store) } }
+        bars(keyboard = 0)
+        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Vox Motif player")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Vox Motif player").performClick()
+        mframes("open-board", screen, listOf(16L, 50L, 100L, 150L, 220L, 300L, 450L))
+        compose.onNodeWithContentDescription("Back to boards").performClick()
+        mframes("close-board", screen, listOf(16L, 60L, 120L, 180L, 260L))
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun moMenuCover() = moMenu("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun moMenuInner() = moMenu("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun moModeCover() = moMode("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun moModeInner() = moMode("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun moMapCover() = moMap("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun moMapInner() = moMap("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun moRingCover() = moRing("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun moRingInner() = moRing("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun moWindowCover() = moWindow("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun moWindowInner() = moWindow("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun moMessageCover() = moMessage("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun moMessageInner() = moMessage("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun moPanelCover() = moPanel("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun moPanelInner() = moPanel("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun moOpenBoardCover() = moOpenBoard("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun moOpenBoardInner() = moOpenBoard("inner")
 }

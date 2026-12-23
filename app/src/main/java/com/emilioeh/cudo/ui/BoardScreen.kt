@@ -8,6 +8,7 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.ui.geometry.Offset
 import com.emilioeh.cudo.model.itemsBounds
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.heightIn
@@ -728,7 +729,7 @@ fun BoardScreen(
         LaunchedEffect(pushPx, rightWidth, leftWidth, keyboardUp) {
             suspend fun slide(dx: Float) {
                 var done = 0f
-                animate(0f, 1f, animationSpec = tween(220)) { t, _ ->
+                animate(0f, 1f, animationSpec = androidx.compose.animation.core.spring(PANEL_DAMPING, PANEL_STIFFNESS)) { t, _ ->
                     val now = dx * t
                     editor.camera.value = editor.camera.value.panBy(now - done, 0f, density.density)
                     done = now
@@ -766,7 +767,7 @@ fun BoardScreen(
             }
             if (dx != 0f || dy != 0f) {
                 var done = Offset.Zero
-                animate(0f, 1f, animationSpec = tween(220)) { f, _ ->
+                animate(0f, 1f, animationSpec = androidx.compose.animation.core.spring(PANEL_DAMPING, PANEL_STIFFNESS)) { f, _ ->
                     val now = Offset(dx, dy) * f
                     val step = now - done
                     editor.camera.value = editor.camera.value.panBy(step.x, step.y, density.density)
@@ -852,7 +853,7 @@ fun BoardScreen(
                         }
                     }
                     TopNotes(editor, importing, cuttingOut)
-                    SnackbarHost(snackbar, Modifier.padding(horizontal = 16.dp)) { CudoMessage(it) }
+                    CudoMessageHost(snackbar, Modifier.padding(horizontal = 16.dp))
                 }
                 if (chromeShown && !keyboardUp) {
                     // The mini map sits in the bottom corner away from the menu, over Select, Pan,
@@ -878,6 +879,7 @@ fun BoardScreen(
                         mapW = if (openScreen) 168.dp else 132.dp,
                         mapH = if (openScreen) 112.dp else 84.dp,
                         collapsed = mapFolded,
+                        alignEnd = arcLeft,
                         framesOpen = stripOpen,
                         onFrames = { stripOpen = !stripOpen },
                         onCollapse = {
@@ -1018,8 +1020,11 @@ fun BoardScreen(
                         )
                         AnimatedVisibility(
                             visible = rightOpen,
-                            enter = expandHorizontally(expandFrom = Alignment.End),
-                            exit = shrinkHorizontally(shrinkTowards = Alignment.End),
+                            // The full panel grows out of the rail on the rail's spring and shrinks back without a bounce.
+                            enter = expandHorizontally(androidx.compose.animation.core.spring(PANEL_DAMPING, PANEL_STIFFNESS, androidx.compose.ui.unit.IntSize.VisibilityThreshold), expandFrom = Alignment.End) +
+                                androidx.compose.animation.fadeIn(tween(150, delayMillis = 80)),
+                            exit = androidx.compose.animation.fadeOut(tween(100)) +
+                                shrinkHorizontally(tween(200, delayMillis = 50, easing = androidx.compose.animation.core.FastOutSlowInEasing), shrinkTowards = Alignment.End),
                         ) {
                             ItemPanel(
                                 editor = editor,
@@ -1042,7 +1047,7 @@ fun BoardScreen(
         }
         val ask = editor.stitchAsk
         val parts = stitchParts
-        if (ask != null && parts != null) {
+        if (ask != null && parts != null) Box(Modifier.fillMaxSize().screenEnter()) {
             StitchScreen(
                 parts = parts,
                 photos = photoSource ?: library,
@@ -1063,7 +1068,7 @@ fun BoardScreen(
         }
         val collageAsk = editor.collageAsk
         val shown = collage
-        if (collageAsk != null && shown != null) {
+        if (collageAsk != null && shown != null) Box(Modifier.fillMaxSize().screenEnter()) {
             CollageScreen(
                 collage = shown,
                 photos = photoSource ?: library,
@@ -1081,7 +1086,11 @@ fun BoardScreen(
                 editing = collageAsk.editing != null,
             )
         }
-        if (settingsOpen) SettingsScreen(settings, onClose = { settingsOpen = false })
+        AnimatedVisibility(
+            visible = settingsOpen,
+            enter = androidx.compose.animation.fadeIn(tween(180, delayMillis = 60)) + androidx.compose.animation.slideInHorizontally(tween(300, easing = EmphasizedDecelerate)) { with(androidx.compose.ui.platform.LocalDensity.current) { 30.dp.roundToPx() } },
+            exit = androidx.compose.animation.fadeOut(tween(90)) + androidx.compose.animation.slideOutHorizontally(tween(300, easing = EmphasizedDecelerate)) { with(androidx.compose.ui.platform.LocalDensity.current) { 30.dp.roundToPx() } },
+        ) { SettingsScreen(settings, onClose = { settingsOpen = false }) }
     }
 
     ExportRunner(editor, board.name, photosDir, photoSource ?: library, exportRequest, ::tell) { exportRequest = null }
@@ -1322,7 +1331,7 @@ private fun TopPill(
                 IconButton(onClick = { menu = true }) {
                     Icon(ToolIcons.Burger, contentDescription = "Board menu")
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(16.dp)) {
+                GrowMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(16.dp)) {
                     Text(
                         name,
                         style = MaterialTheme.typography.titleMedium,
@@ -1547,6 +1556,7 @@ private fun ExportDialog(target: String, editor: BoardEditor, onDismiss: () -> U
     val pages = format == ExportFormat.PDF && frameCount > 0 && perFrame
     fun go(share: Boolean) = onGo(ExportRequest(target, format, pages, share))
     AlertDialog(
+        modifier = Modifier.windowEnter(),
         onDismissRequest = onDismiss,
         title = {
             Text(

@@ -417,7 +417,7 @@ private fun HeaderRow(header: PanelHeader, openScreen: Boolean) {
                     Icon(ToolIcons.ChevronDown, contentDescription = null, modifier = Modifier.padding(start = 4.dp).size(16.dp), tint = scheme.onSurfaceVariant)
                 }
             }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = RoundedCornerShape(16.dp)) {
+            GrowMenu(expanded = open, onDismissRequest = { open = false }, shape = RoundedCornerShape(16.dp)) {
                 for (k in header.kinds) {
                     DropdownMenuItem(
                         text = { Text(k.label) },

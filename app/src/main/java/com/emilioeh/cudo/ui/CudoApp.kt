@@ -1,5 +1,9 @@
 package com.emilioeh.cudo.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -174,7 +178,71 @@ fun CudoApp(store: BoardStore, clock: () -> Long = System::currentTimeMillis) {
     val settings = remember(context) { com.emilioeh.cudo.data.AppSettings.from(context) }
     androidx.compose.runtime.CompositionLocalProvider(LocalSettings provides settings) {
     val board = state.open
-    if (openId != null && board != null && board.id == openId) {
+    // Opening a board: its card grows to fill the screen on the rail's spring while the board
+    // fades in inside it; back shrinks the board into its card. The list stays underneath.
+    val cards = remember { HashMap<String, androidx.compose.ui.geometry.Rect>() }
+    var leaving by remember { mutableStateOf(false) }
+    val grow = remember { androidx.compose.animation.core.Animatable(0f) }
+    val reduce = rememberReduceMotion()
+    val showing = openId != null && board != null && board.id == openId
+    LaunchedEffect(if (showing) board?.id else null, leaving) {
+        if (leaving) {
+            if (reduce) grow.snapTo(0f) else grow.animateTo(0f, androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            leaving = false
+            openId = null
+            state.close()
+        } else if (showing) {
+            if (reduce) grow.snapTo(1f) else grow.animateTo(1f, androidx.compose.animation.core.spring(PANEL_DAMPING, PANEL_STIFFNESS))
+        }
+    }
+    val covered by remember { androidx.compose.runtime.derivedStateOf { grow.value >= 0.999f } }
+    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+    if (!showing || leaving || !covered) {
+        BoardsScreen(
+            boards = state.boards.orEmpty(),
+            now = state.now,
+            snackbar = state.snackbar,
+            onOpen = { openId = it.id },
+            onCreate = { state.create { openId = it.id } },
+            onRename = state::rename,
+            onDuplicate = state::duplicate,
+            onDelete = state::delete,
+            onBackup = { uri -> state.backup { context.contentResolver.openOutputStream(uri, "wt") } },
+            onRestore = { uri -> state.restore { context.contentResolver.openInputStream(uri) } },
+            onCardPlaced = { id, r -> cards[id] = r },
+        )
+    }
+    if (showing && board != null) {
+        if (!covered) {
+            androidx.compose.foundation.layout.Box(
+                androidx.compose.ui.Modifier.fillMaxSize()
+                    .graphicsLayer { alpha = (grow.value * 0.4f).coerceIn(0f, 0.4f) }
+                    .background(androidx.compose.ui.graphics.Color.Black),
+            )
+        }
+        val radius = with(androidx.compose.ui.platform.LocalDensity.current) { 20.dp.toPx() }
+        androidx.compose.foundation.layout.Box(
+            androidx.compose.ui.Modifier.fillMaxSize().graphicsLayer {
+                val p = grow.value
+                if (p >= 0.999f) return@graphicsLayer
+                val w = size.width
+                val h = size.height
+                val card = cards[board.id] ?: androidx.compose.ui.geometry.Rect(w * 0.2f, h * 0.25f, w * 0.8f, h * 0.6f)
+                val s0 = (card.width / w).coerceIn(0.05f, 1f)
+                val sc = s0 + (1f - s0) * p
+                val hv0 = (card.height / s0).coerceAtMost(h)
+                val hv = hv0 + (h - hv0) * p
+                val top = (h - hv) / 2f
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+                scaleX = sc
+                scaleY = sc
+                translationX = card.left * (1f - p)
+                translationY = card.top * (1f - p) - sc * top
+                shape = RoundedRectIn(top, hv, (radius / sc) * (1f - p).coerceIn(0f, 1f))
+                clip = true
+                alpha = ((p - 0.05f) / 0.35f).coerceIn(0f, 1f)
+            },
+        ) {
         BoardScreen(
             board = board,
             onSaveCamera = { camera -> state.saveCamera(board.id, camera) },
@@ -187,24 +255,18 @@ fun CudoApp(store: BoardStore, clock: () -> Long = System::currentTimeMillis) {
                 state.delete(board)
             },
             photosDir = remember(board.id) { state.photosDir(board.id) },
-            onBack = {
-                openId = null
-                state.close()
-            },
+            onBack = { leaving = true },
         )
-    } else if (openId == null) {
-        BoardsScreen(
-            boards = state.boards.orEmpty(),
-            now = state.now,
-            snackbar = state.snackbar,
-            onOpen = { openId = it.id },
-            onCreate = { state.create { openId = it.id } },
-            onRename = state::rename,
-            onDuplicate = state::duplicate,
-            onDelete = state::delete,
-            onBackup = { uri -> state.backup { context.contentResolver.openOutputStream(uri, "wt") } },
-            onRestore = { uri -> state.restore { context.contentResolver.openInputStream(uri) } },
-        )
+        }
     }
     }
+    }
+}
+
+/** The part of the opening board that shows: a rounded band [height] tall, [top] down the layer. */
+private class RoundedRectIn(val top: Float, val height: Float, val radius: Float) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: androidx.compose.ui.unit.LayoutDirection, density: androidx.compose.ui.unit.Density) =
+        androidx.compose.ui.graphics.Outline.Rounded(
+            androidx.compose.ui.geometry.RoundRect(0f, top, size.width, top + height, androidx.compose.ui.geometry.CornerRadius(radius)),
+        )
 }
