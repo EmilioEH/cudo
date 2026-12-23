@@ -66,6 +66,91 @@ object HelperGlyphs {
     const val REFRESH = 0xE5D5
     const val CHECK = 0xE5CA
     const val BACK = 0xE5C4
+    const val FRAME = 0xE3C2
+    const val TITLE = 0xE264
+    const val PHOTOS = 0xE413
+}
+
+/** The helper's sparkle in the bottom bar: a Set up pill before the download, a filling ring during it, then the plain sparkle. */
+@Composable
+fun HelperSparkle(state: com.emilioeh.cudo.helper.HelperState, open: Boolean, onClick: () -> Unit) {
+    val colors = LocalCanvasColors.current
+    val scheme = MaterialTheme.colorScheme
+    when (state) {
+        is com.emilioeh.cudo.helper.HelperState.Downloading -> Box(
+            Modifier
+                .size(width = 48.dp, height = 40.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = "Cudo helper, downloading" },
+            contentAlignment = Alignment.Center,
+        ) {
+            androidx.compose.material3.CircularProgressIndicator(
+                progress = { state.fraction },
+                modifier = Modifier.size(32.dp),
+                color = scheme.primary,
+                trackColor = colors.chromeBorder,
+                strokeWidth = 2.5.dp,
+            )
+            Glyph(HelperGlyphs.SPARKLE, 17.dp, scheme.primary)
+        }
+        com.emilioeh.cudo.helper.HelperState.Ready -> Box(
+            Modifier
+                .size(width = 48.dp, height = 40.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(if (open) scheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(20.dp))
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics {
+                    contentDescription = "Cudo helper"
+                    selected = open
+                },
+            contentAlignment = Alignment.Center,
+        ) { Glyph(HelperGlyphs.SPARKLE, 22.dp, if (open) scheme.onSecondaryContainer else scheme.primary) }
+        else -> Row(
+            Modifier
+                .padding(horizontal = 2.dp)
+                .height(36.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(scheme.secondaryContainer, RoundedCornerShape(18.dp))
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics(mergeDescendants = true) { contentDescription = "Set up Cudo helper" }
+                .padding(start = 12.dp, end = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Glyph(HelperGlyphs.SPARKLE, 19.dp, scheme.onSecondaryContainer)
+            Text("Set up", style = MaterialTheme.typography.labelLarge, color = scheme.onSecondaryContainer, modifier = Modifier.padding(start = 6.dp))
+        }
+    }
+}
+
+/** What to pick for each kind of help, when nothing picked fits. */
+@Composable
+fun HelperPickCard(modifier: Modifier = Modifier) {
+    val colors = LocalCanvasColors.current
+    val scheme = MaterialTheme.colorScheme
+    val rows = listOf(
+        Triple(HelperGlyphs.SORT, "Two or more stickies", "Sort into groups, sum up"),
+        Triple(HelperGlyphs.FRAME, "A frame", "Sum up, sort inside, name ideas"),
+        Triple(HelperGlyphs.TITLE, "Text boxes", "Fill with names, places, copy"),
+        Triple(HelperGlyphs.PHOTOS, "Photos in a collage", "Suggest a layout"),
+    )
+    Chrome(modifier.width(280.dp), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.padding(vertical = 8.dp).semantics(mergeDescendants = false) { contentDescription = "What the helper works on" }) {
+            Row(Modifier.padding(start = 16.dp, top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Glyph(HelperGlyphs.SPARKLE, 18.dp, scheme.primary)
+                Text("Pick one of these to start", style = MaterialTheme.typography.labelLarge, color = colors.chromeContent, modifier = Modifier.padding(start = 8.dp))
+            }
+            for ((g, t, sub) in rows) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(g, 22.dp, colors.chromeContent.copy(alpha = 0.7f))
+                    Column(Modifier.padding(start = 14.dp)) {
+                        Text(t, style = MaterialTheme.typography.labelLarge, color = colors.chromeContent)
+                        Text(sub, style = MaterialTheme.typography.bodySmall, color = colors.chromeContent.copy(alpha = 0.65f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** One icon from the bundled icon font. */

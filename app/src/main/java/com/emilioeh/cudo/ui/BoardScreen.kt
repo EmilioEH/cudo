@@ -943,11 +943,18 @@ fun BoardScreen(
                             prefs.edit().putBoolean(PREF_MAP_FOLDED, it).apply()
                         },
                     )
-                    val helperActions = if (settings.helperSparkle && editor.selectedIds.isNotEmpty()) helper.actions() else emptyList()
+                    val helperState = com.emilioeh.cudo.helper.Helper.state
                     ToolDock(
                         editor,
                         helperOpen = helperOpen,
-                        onHelper = if (helperActions.isNotEmpty()) ({ helperOpen = !helperOpen }) else null,
+                        helperState = helperState,
+                        onHelper = if (settings.helperSparkle) ({
+                            when (helperState) {
+                                com.emilioeh.cudo.helper.HelperState.Ready -> helperOpen = !helperOpen
+                                is com.emilioeh.cudo.helper.HelperState.Downloading -> tellAction("The helper is still downloading", "Stop") { com.emilioeh.cudo.helper.Helper.stop(context) }
+                                else -> helper.whenReady { helperOpen = true }
+                            }
+                        }) else null,
                     )
                     }
                 }
@@ -962,7 +969,11 @@ fun BoardScreen(
                                 indication = null,
                             ) { helperOpen = false },
                     )
-                    HelperCard(
+                    if (actions.isEmpty()) HelperPickCard(
+                        Modifier
+                            .align(if (arcLeft) Alignment.BottomEnd else Alignment.BottomStart)
+                            .padding(start = 12.dp, end = 12.dp, bottom = 12.dp + 48.dp + 10.dp),
+                    ) else HelperCard(
                         actions,
                         textCount = helper.fillCount(),
                         onAction = { id ->

@@ -1550,6 +1550,7 @@ class ReviewShots {
     }
 
     @org.junit.After fun noHelper() {
+        com.emilioeh.cudo.helper.Helper.hold = null
         com.emilioeh.cudo.helper.Helper.engineOverride = null
     }
 
@@ -1610,12 +1611,31 @@ class ReviewShots {
 
     private fun hdownload(screen: String) {
         withHelper(false)
-        board(selected = "n0", list = pile)
-        tap("Cudo helper")
-        tap("Sort into groups")
+        board(selected = null, list = pile)
+        compose.onNodeWithContentDescription("Set up Cudo helper").assertExists()
+        shot("hp-setup-$screen")
+        tap("Set up Cudo helper")
         compose.onNodeWithText("Download Cudo’s helper?").assertExists()
         shot("hp-download-$screen")
     }
+
+    private fun hdownloading(screen: String) {
+        com.emilioeh.cudo.helper.Helper.hold = com.emilioeh.cudo.helper.HelperState.Downloading(1_000_000_000L, 2_386_877_044L)
+        board(selected = null, list = pile)
+        compose.onNodeWithContentDescription("Cudo helper, downloading").assertExists()
+        shot("hp-downloading-$screen")
+    }
+
+    private fun hpick(screen: String, picked: String?) {
+        withHelper()
+        board(selected = picked, list = pile + iconItem)
+        shot("hp-ready-${picked ?: "none"}-$screen")
+        tap("Cudo helper")
+        compose.onNodeWithText("Pick one of these to start").assertExists()
+        shot("hp-pick-${picked ?: "none"}-$screen")
+    }
+
+    private val iconItem = Item("ic", ItemKind.Icon, 30f, 330f, 64f, 64f, text = "\uE86C", glyph = "check_circle")
 
     private fun hcollage(screen: String) {
         compose.activity.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
@@ -1671,6 +1691,11 @@ class ReviewShots {
     @Config(qualifiers = REAL_INNER) @Test fun hpFillInner() = hfill("inner")
     @Config(qualifiers = REAL_COVER) @Test fun hpNamesCover() = hnames("cover")
     @Config(qualifiers = REAL_INNER) @Test fun hpNamesInner() = hnames("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun hpDownloadingCover() = hdownloading("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun hpDownloadingInner() = hdownloading("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun hpPickNoneCover() = hpick("cover", null)
+    @Config(qualifiers = REAL_INNER) @Test fun hpPickNoneInner() = hpick("inner", null)
+    @Config(qualifiers = REAL_COVER) @Test fun hpPickIconCover() = hpick("cover", "ic")
     @Config(qualifiers = REAL_COVER) @Test fun hpDownloadCover() = hdownload("cover")
     @Config(qualifiers = REAL_INNER) @Test fun hpDownloadInner() = hdownload("inner")
     @Config(qualifiers = REAL_COVER) @Test fun hpCollageCover() = hcollage("cover")

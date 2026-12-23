@@ -74,7 +74,15 @@ object Helper {
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /** Reads where the download stands; call it now and then while something shows the helper. */
+    /** Holds the helper in one state, for pictures of the bottom bar. */
+    internal var hold: HelperState? = null
+        set(v) {
+            field = v
+            if (v != null) state = v
+        }
+
     fun refresh(context: Context) {
+        hold?.let { state = it; return }
         if (engineOverride != null) {
             state = HelperState.Ready
             return
