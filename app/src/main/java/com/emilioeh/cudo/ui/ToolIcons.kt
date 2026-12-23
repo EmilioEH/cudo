@@ -626,6 +626,17 @@ object ToolIcons {
         }
     }
 
+    /** A bent line with a dot on each corner, for moving a shape's corners one at a time. */
+    val Points = icon("Points") {
+        line(width = 1.6f) { moveTo(5f, 18f); lineTo(9f, 6f); lineTo(19f, 9f); lineTo(16f, 18f) }
+        solid {
+            dot(5f, 18f, 2.2f)
+            dot(9f, 6f, 2.2f)
+            dot(19f, 9f, 2.2f)
+            dot(16f, 18f, 2.2f)
+        }
+    }
+
     /** Scissors, for Cut out: cutting a subject out of its photo. */
     val CutOut = icon("CutOut") {
         line(width = 1.8f) {

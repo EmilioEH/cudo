@@ -1364,6 +1364,27 @@ private fun buildSections(editor: BoardEditor, hooks: PanelHooks): List<PropSect
         )
     }
 
+    // Points: a dot on each corner, to move it or round it on its own.
+    if (item != null && item.hasPoints && !item.locked) {
+        val i = editor.pickedVertex
+        val most = min(Defaults.MAX_CORNER, min(item.w, item.h) / 2f)
+        sections += PropSection(
+            "Points",
+            buildList {
+                if (i >= 0) {
+                    val r = item.roundAt(i).roundToInt().toFloat()
+                    add(NumberRow(NumberProp(null, ToolIcons.Corners, "This corner", r, low = 0f, high = most, step = 1f) { it, v -> if (it.id == item.id) it.withRoundAt(i, v) else it }))
+                    add(PresetRow(presets("This corner", r, listOf("0" to 0f, "4" to 4f, "8" to 8f, "16" to 16f)) { v -> editor.setVertexRound(i, min(v, most)) }))
+                } else {
+                    val corner = item.cornerRadius().roundToInt().toFloat()
+                    add(NumberRow(NumberProp(null, ToolIcons.Corners, "All corners", corner, low = 0f, high = most, step = 1f) { it, v -> if (it.id == item.id) it.copy(corner = v, vertexRound = emptyList()) else it }))
+                }
+                if (item.customPoly) add(ButtonRow(ArcItem("Reset corners", ToolIcons.Undo, "Put the corners back") { editor.resetPoints() }))
+            },
+            summary = if (i >= 0) "Corner ${i + 1} of ${item.polygon().size}" else "Drag a dot to move a corner, tap one to round it",
+        )
+    }
+
     // Fill: the item's own color.
     when (kind) {
         ItemKind.Photo -> Unit

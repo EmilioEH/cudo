@@ -206,6 +206,15 @@ class ItemPainter(private var measurer: TextMeasurer) : TextHeight {
 
     /** A circle or diamond filling the item's box, pulled in by [inset] on every side. */
     private fun shapePath(item: Item, left: Float, top: Float, inset: Float): Path = Path().apply {
+        if (item.customPoly) {
+            // Moved or one-by-one rounded corners: the corners as they are, pulled in toward the middle.
+            val cx = left + item.w / 2
+            val cy = top + item.h / 2
+            val sx = max(0f, item.w - 2 * inset)
+            val sy = max(0f, item.h - 2 * inset)
+            roundedPolygon(item.polygon().map { (u, v) -> Offset(cx + u * sx, cy + v * sy) }, item.polygonRounds())
+            return@apply
+        }
         val l = left + inset
         val t = top + inset
         val r = left + item.w - inset
@@ -229,9 +238,13 @@ class ItemPainter(private var measurer: TextMeasurer) : TextHeight {
     }
 
     /** Joins the points into a closed shape, each corner rounded to [radius] where the sides are long enough. */
-    private fun Path.roundedPolygon(points: List<Offset>, radius: Float) {
+    private fun Path.roundedPolygon(points: List<Offset>, radius: Float) = roundedPolygon(points, List(points.size) { radius })
+
+    /** Joins the points into a closed shape, each corner rounded to its own radius in [radii]. */
+    private fun Path.roundedPolygon(points: List<Offset>, radii: List<Float>) {
         val n = points.size
         for (i in 0 until n) {
+            val radius = radii.getOrElse(i) { 0f }
             val v = points[i]
             val p = points[(i + n - 1) % n]
             val q = points[(i + 1) % n]
@@ -254,7 +267,7 @@ class ItemPainter(private var measurer: TextMeasurer) : TextHeight {
     }
 
     private fun DrawScope.fillAndBorder(item: Item, left: Float, top: Float) {
-        if (item.kind == ItemKind.Box && item.shape.curvy) {
+        if (item.kind == ItemKind.Box && (item.shape.curvy || item.customPoly)) {
             fillAndBorderShape(item, left, top)
             return
         }
@@ -642,6 +655,29 @@ fun DrawScope.drawSelection(item: Item, corners: List<Pair<Float, Float>>, handl
         drawLine(Color.White, Offset(x - a, y + a), Offset(x - a + a * 0.9f, y + a), strokeWidth = w, cap = StrokeCap.Round)
         drawLine(Color.White, Offset(x + a, y - a), Offset(x + a, y - a + a * 0.9f), strokeWidth = w, cap = StrokeCap.Round)
         drawLine(Color.White, Offset(x + a, y - a), Offset(x + a - a * 0.9f, y - a), strokeWidth = w, cap = StrokeCap.Round)
+    }
+}
+
+/** Small + dots outside each side of the picked item: drag one to join it to another with an arrow. */
+fun DrawScope.drawConnectDots(dots: List<Pair<Float, Float>>) {
+    val r = 6.dp.toPx()
+    val a = 2.6.dp.toPx()
+    val w = 1.5.dp.toPx()
+    for ((x, y) in dots) {
+        drawCircle(Color.White, r + 1.dp.toPx(), Offset(x, y))
+        drawCircle(SelectionColor, r, Offset(x, y))
+        drawLine(Color.White, Offset(x - a, y), Offset(x + a, y), strokeWidth = w, cap = StrokeCap.Round)
+        drawLine(Color.White, Offset(x, y - a), Offset(x, y + a), strokeWidth = w, cap = StrokeCap.Round)
+    }
+}
+
+/** A dot on each corner of a shape whose corners move one at a time; the picked corner gets a ring. */
+fun DrawScope.drawVertexDots(dots: List<Pair<Float, Float>>, picked: Int) {
+    val r = 8.dp.toPx()
+    dots.forEachIndexed { i, (x, y) ->
+        if (i == picked) drawCircle(SelectionColor, r + 5.dp.toPx(), Offset(x, y), style = Stroke(2.dp.toPx()))
+        drawCircle(SelectionColor, r, Offset(x, y))
+        drawCircle(Color.White, r, Offset(x, y), style = Stroke(2.dp.toPx()))
     }
 }
 

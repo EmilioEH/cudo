@@ -289,6 +289,8 @@ fun BoardScreen(
         editor.newColors = settings.newColors
         editor.gridStep = settings.gridSpacing.step
         editor.snapping = settings.snapping
+        // Points on the rail shows a dot on each corner of the picked shape.
+        editor.pointsOn = railFocus == "Points"
         importer.maxEdge = settings.photoSharpness.edge
         Exporter.jpgQuality = settings.jpgQuality.value
     }

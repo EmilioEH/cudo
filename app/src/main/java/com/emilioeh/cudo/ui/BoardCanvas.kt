@@ -263,10 +263,11 @@ private fun DrawScope.drawScene(editor: BoardEditor, painter: ItemPainter, backg
     } else if (picks) {
         val picked = editor.picked
         val handles = editor.handles()
+        val vertexDots = editor.vertexDots()
         // A group shows one box around it, not an outline per item.
         val grouped = editor.pickedGroup != null
         for (item in picked) {
-            if (grouped) break
+            if (grouped || vertexDots.isNotEmpty()) break
             val shape = if (item.isLine) item.lineSamples() else item.corners()
             val corners = shape.map { (x, y) -> editor.screenX(x) to editor.screenY(y) }
             drawSelection(
@@ -276,6 +277,8 @@ private fun DrawScope.drawScene(editor: BoardEditor, painter: ItemPainter, backg
                 fitCorner = picked.size == 1 && item.kind == com.emilioeh.cudo.model.ItemKind.Frame,
             )
         }
+        if (vertexDots.isNotEmpty()) drawVertexDots(vertexDots, editor.pickedVertex)
+        drawConnectDots(editor.connectDots())
         if (picked.size > 1) {
             com.emilioeh.cudo.model.itemsBounds(picked)?.let { b ->
                 drawGroupBox(

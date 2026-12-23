@@ -192,6 +192,7 @@ internal fun RailIcon(s: PropSection, tint: Color) {
         // A size mark, not a dashed box: the dashed box is the Select mode's icon.
         "Layout" -> Text("W×H", color = tint, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
         "Appearance" -> RailGlyph(ToolIcons.Corners, tint)
+        "Points" -> RailGlyph(ToolIcons.Points, tint)
         "Fill", "Color" -> Box(
             Modifier.size(24.dp).drawBehind {
                 val r = size.minDimension / 2f
@@ -225,10 +226,12 @@ internal fun RailIcon(s: PropSection, tint: Color) {
         "Locked" -> RailGlyph(ToolIcons.Lock, tint)
         STOP_DRAWING -> Box(
             Modifier.size(24.dp).drawBehind {
+                // Light red, so it reads as the way out of drawing.
+                val red = Color(0xFFFF8A80)
                 val r = size.minDimension / 2f
-                drawCircle(tint, r - 1.dp.toPx(), style = Stroke(2.dp.toPx()))
+                drawCircle(red, r - 1.dp.toPx(), style = Stroke(2.dp.toPx()))
                 val q = r * 0.42f
-                drawRoundRect(tint, Offset(center.x - q, center.y - q), Size(q * 2, q * 2), CornerRadius(2.dp.toPx()))
+                drawRoundRect(red, Offset(center.x - q, center.y - q), Size(q * 2, q * 2), CornerRadius(2.dp.toPx()))
             },
         )
         else -> Text(s.title.take(1), color = tint, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -241,6 +244,7 @@ private fun RailGlyph(icon: ImageVector, tint: Color) = Icon(icon, contentDescri
 /** The name of the icon a section gets in a focused panel's top row. */
 private fun headerIcon(title: String): ImageVector? = when (title) {
     "Appearance" -> ToolIcons.Corners
+    "Points" -> ToolIcons.Points
     "Photo" -> ToolIcons.Crop
     "Frame" -> ToolIcons.Frame
     "Tool" -> ToolIcons.Draw
