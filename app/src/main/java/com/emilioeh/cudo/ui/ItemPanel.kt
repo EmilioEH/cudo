@@ -779,10 +779,9 @@ private fun ColorRowView(editor: BoardEditor, prop: ColorProp, openScreen: Boole
             } else {
                 Dot(prop.current, false, false, 28.dp, square = true)
             }
-            // A partly clear color still goes by its swatch's name, with its opacity beside the hex.
-    val solidCur = prop.current?.let { if (it == Look.NONE || it == Look.AUTO) it else ColorParts.solid(it) }
-    val clear = prop.current?.let { it != Look.NONE && it != Look.AUTO && ColorParts.alpha(it) < 1f } == true
-    val named = prop.choices.firstOrNull { it.swatch != null && it.swatch == solidCur }?.label?.let { if (it == "Yours") "Your color" else it }
+            // A partly clear color still goes by its swatch's name.
+            val solidCur = prop.current?.let { if (it == Look.NONE || it == Look.AUTO) it else ColorParts.solid(it) }
+            val named = prop.choices.firstOrNull { it.swatch != null && it.swatch == solidCur }?.label?.let { if (it == "Yours") "Your color" else it }
             Text(
                 when {
                     prop.current == null -> "Mixed"
@@ -873,7 +872,10 @@ private fun ColorInline(editor: BoardEditor, prop: ColorProp, openScreen: Boolea
     if (more) DisposableEffect(prop.name) { onDispose { editor.restyleDone() } }
     val picking = apply != null && editor.colorPick != null
     val recent = if (apply != null) editor.recentColors else emptyList()
-    val named = prop.choices.firstOrNull { it.swatch != null && it.swatch == prop.current }?.label?.let { if (it == "Yours") "Your color" else it }
+    // A partly clear color still goes by its swatch's name, with its opacity beside the hex.
+    val solidCur = prop.current?.let { if (it == Look.NONE || it == Look.AUTO) it else ColorParts.solid(it) }
+    val clear = prop.current?.let { it != Look.NONE && it != Look.AUTO && ColorParts.alpha(it) < 1f } == true
+    val named = prop.choices.firstOrNull { it.swatch != null && it.swatch == solidCur }?.label?.let { if (it == "Yours") "Your color" else it }
     val nowName = when {
         prop.current == null -> "Mixed"
         prop.current == Look.AUTO -> "Automatic"
