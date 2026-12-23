@@ -1413,4 +1413,95 @@ class ReviewShots {
 
     @Config(qualifiers = REAL_COVER) @Test fun csCover() = colorBase("cover")
     @Config(qualifiers = REAL_INNER) @Test fun csInner() = colorBase("inner")
+
+    // ---- bases for drawing the on-device helper
+
+    private val pile: List<Item> by lazy {
+        val notes = listOf(
+            "Faster checkout", "Dark mode", "Offline maps", "Price too high", "Onboarding is long",
+            "Widgets", "Share to friends", "Login fails", "Cheaper plan",
+        )
+        val spots = listOf(-120f to -110f, 30f to -130f, 170f to -90f, -90f to 30f, 70f to 10f, 200f to 60f, -140f to 170f, 10f to 160f, 160f to 200f)
+        val colors = listOf(Palette.YELLOW, Palette.BLUE, Palette.YELLOW, Palette.RED, Palette.YELLOW, Palette.BLUE, Palette.PURPLE, Palette.RED, Palette.YELLOW)
+        val stickies = notes.mapIndexed { k, t ->
+            val (x, y) = spots[k]
+            Item("n$k", ItemKind.Sticky, x, y, 110f, 110f, rotation = listOf(-3f, 2f, -1f, 3f, -2f, 1f, 2f, -3f, 1f)[k], color = colors[k], text = t, group = "pile")
+        }
+        listOf(
+            Item("kick", ItemKind.Frame, 35f, 40f, 460f, 470f, title = "Kickoff brainstorm"),
+            Item("t", ItemKind.Text, 35f, -250f, 360f, 40f, fontSize = 30f, bold = true, text = "App review"),
+        ) + stickies
+    }
+
+    private val phone: List<Item> by lazy {
+        listOf(
+            Item("ph1", ItemKind.Frame, 60f, 60f, 260f, 520f, title = "Profile", clip = true),
+            Item("av", ItemKind.Box, 60f, -110f, 90f, 90f, filled = true, color = Palette.PURPLE, shape = com.emilioeh.cudo.model.Shape.Circle),
+            Item("tn", ItemKind.Text, 60f, -40f, 200f, 30f, fontSize = 22f, bold = true, text = "Name", group = "fill"),
+            Item("tp", ItemKind.Text, 60f, -5f, 200f, 24f, fontSize = 16f, text = "Place", group = "fill"),
+            Item("tb", ItemKind.Text, 60f, 70f, 220f, 90f, fontSize = 14f, text = "Bio goes here", group = "fill"),
+            Item("bt", ItemKind.Box, 60f, 230f, 200f, 44f, filled = true, color = Palette.BLUE, text = ""),
+        )
+    }
+
+    private fun aiBase(screen: String) {
+        board(selected = "n0", list = pile)
+        shot("ai-pile-$screen")
+    }
+
+    private fun aiFrame(screen: String) {
+        board(selected = "kick", list = pile)
+        shot("ai-frame-$screen")
+        tap("Frame")
+        shot("ai-frame-name-$screen")
+    }
+
+    private fun aiText(screen: String) {
+        board(selected = "tn", list = phone)
+        shot("ai-text-$screen")
+    }
+
+    private val collagePhotos = object : com.emilioeh.cudo.ui.PhotoSource {
+        override val version = 0
+        private fun make(kind: Int): androidx.compose.ui.graphics.ImageBitmap {
+            val w = if (kind == 1) 560 else 800
+            val h = if (kind == 1) 800 else 560
+            val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(bmp)
+            val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            when (kind) {
+                0 -> { c.drawColor(0xFF7EC0EE.toInt()); p.color = 0xFF2F7D4E.toInt(); c.drawRect(0f, 380f, 800f, 560f, p); p.color = 0xFFFFD43B.toInt(); c.drawCircle(620f, 150f, 60f, p) }
+                1 -> { c.drawColor(0xFFF2C6A0.toInt()); p.color = 0xFFD9534F.toInt(); c.drawRect(140f, 470f, 420f, 800f, p); p.color = 0xFF8D5A3B.toInt(); c.drawCircle(280f, 330f, 110f, p); p.color = 0xFF3B2A20.toInt(); c.drawArc(170f, 200f, 390f, 380f, 180f, 180f, true, p) }
+                2 -> { c.drawColor(0xFFF6E3B4.toInt()); p.color = 0xFF3FA9D8.toInt(); c.drawRect(0f, 0f, 800f, 260f, p); p.color = 0xFFFFFFFF.toInt(); c.drawRect(0f, 250f, 800f, 280f, p) }
+                else -> { c.drawColor(0xFF2B2F45.toInt()); p.color = 0xFFFFC857.toInt(); for (k in 0 until 7) c.drawRect(60f + k * 100f, 560f - (120 + (k * 53) % 260), 130f + k * 100f, 560f, p) }
+            }
+            return bmp.asImageBitmap()
+        }
+        private val made = HashMap<String, androidx.compose.ui.graphics.ImageBitmap>()
+        override fun bitmap(src: String, need: Int) = made.getOrPut(src) {
+            make(when (src) { "land.jpg" -> 0; "kid.jpg" -> 1; "beach.jpg" -> 2; else -> 3 })
+        }
+    }
+
+    private fun aiCollage(screen: String) {
+        compose.activity.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
+        compose.setContent {
+            CudoTheme(dark = true) {
+                var c by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(com.emilioeh.cudo.model.Collage.of(listOf("land.jpg", "kid.jpg", "beach.jpg", "city.jpg"))) }
+                com.emilioeh.cudo.ui.CollageScreen(c, collagePhotos, { c = it }, {}, {}, onAdd = {}, onReplace = {}, working = false)
+            }
+        }
+        bars(keyboard = 0)
+        shot("ai-collage-$screen")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun aiPileCover() = aiBase("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun aiPileInner() = aiBase("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun aiFrameCover() = aiFrame("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun aiFrameInner() = aiFrame("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun aiTextCover() = aiText("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun aiTextInner() = aiText("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun aiCollageCover() = aiCollage("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun aiCollageInner() = aiCollage("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun aiSettingsCover() = settingsBase("cover")
 }
