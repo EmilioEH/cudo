@@ -983,21 +983,18 @@ class ReviewShots {
         shot("mp-pill-cover")
         compose.onNodeWithContentDescription("Show map", substring = true).performClick()
         compose.waitForIdle()
-        menuLine("Rename")
-        shot("mp-rename-cover")
-        back()
-        menuLine("Export")
-        shot("mp-export-cover")
-        back()
-        menuLine("Settings")
-        shot("mp-settings-cover")
-        back()
-        shot("mp-after-settings-cover")
+        compose.mainClock.autoAdvance = false
+        fun still(name: String) { compose.mainClock.advanceTimeBy(700); captureScreenRoboImage("$OUT/$name.png") }
+        fun line(l: String) { compose.onNodeWithContentDescription("Board menu").performClick(); compose.mainClock.advanceTimeBy(400); compose.onNodeWithText(l).performClick() }
+        fun backNow() { compose.activity.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }; compose.mainClock.advanceTimeBy(700) }
+        line("Rename"); still("mp-rename-cover"); backNow()
+        line("Export"); still("mp-export-cover"); backNow()
+        line("Settings"); still("mp-settings-cover"); backNow()
+        still("mp-after-settings-cover")
         compose.onNodeWithContentDescription("Board").performTouchInput {
             longClick(androidx.compose.ui.geometry.Offset(400f * compose.activity.resources.displayMetrics.density, 200f * compose.activity.resources.displayMetrics.density))
         }
-        compose.waitForIdle()
-        shot("mp-ring-cover")
+        still("mp-ring-cover")
     }
 
     @Config(qualifiers = REAL_COVER) @Test fun motionPassMessageCover() {
