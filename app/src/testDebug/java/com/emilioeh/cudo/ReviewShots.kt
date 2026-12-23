@@ -1195,4 +1195,143 @@ class ReviewShots {
     @Config(qualifiers = REAL_INNER) @Test fun dzPencilInner() = base("inner", "pencil", pencil = true)
     @Config(qualifiers = REAL_COVER) @Test fun dzSettingsCover() = settingsBase("cover")
     @Config(qualifiers = REAL_INNER) @Test fun dzSettingsInner() = settingsBase("inner")
+
+    // ---- round 8 as built: renders to check against the drawings
+
+    /** The board with a triangle where the blue note was, so it shows on both screens. */
+    private val r8list: List<Item> by lazy {
+        items.filterNot { it.id == "s2" } + Item("tr", ItemKind.Box, -10f, 330f, 130f, 120f, color = Palette.RED, shape = com.emilioeh.cudo.model.Shape.Triangle)
+    }
+
+    /** Drags on the board from one board point to another, slowly, as a finger would. */
+    private fun boardDrag(ax: Float, ay: Float, bx: Float, by: Float, steps: Int = 20) {
+        val d = compose.activity.resources.displayMetrics.density
+        compose.onNodeWithContentDescription("Board").performTouchInput {
+            fun at(x: Float, y: Float) = androidx.compose.ui.geometry.Offset((x - 60f) * d + width / 2f, (y - 70f) * d + height / 2f)
+            down(at(ax, ay))
+            for (k in 1..steps) {
+                advanceEventTime(16L)
+                moveTo(at(ax + (bx - ax) * k / steps, ay + (by - ay) * k / steps))
+            }
+            advanceEventTime(16L)
+            up()
+        }
+        compose.waitForIdle()
+    }
+
+    private fun r8Draw(screen: String) {
+        board()
+        tap("Open menu")
+        tap("Draw with the pencil")
+        shot("r8-3-draw-rail-$screen")
+        tap("Tool")
+        shot("r8-3-draw-tool-$screen")
+    }
+
+    private fun r8Fill(screen: String) {
+        board(selected = "f2", list = framed)
+        tap("Fill")
+        shot("r8-4-frame-fill-$screen")
+        tap("None")
+        shot("r8-4-frame-fill-none-$screen")
+    }
+
+    private fun r8Points(screen: String) {
+        board(selected = "tr", list = r8list)
+        tap("Points")
+        shot("r8-5-points-on-$screen")
+        // The top corner dragged over the bottom-left one: it catches at a right angle.
+        boardDrag(-10f, 270f, -72f, 262f)
+        shot("r8-5-points-moved-$screen")
+        val d = compose.activity.resources.displayMetrics.density
+        compose.onNodeWithContentDescription("Board").performTouchInput {
+            click(androidx.compose.ui.geometry.Offset((55f - 60f) * d + width / 2f, (390f - 70f) * d + height / 2f))
+        }
+        compose.waitForIdle()
+        tap("Set this corner to 16")
+        shot("r8-5-points-rounded-$screen")
+    }
+
+    private fun r8Connect(screen: String) {
+        board(selected = "s1", list = r8list)
+        shot("r8-6-connect-dots-$screen")
+        boardDrag(110f, 241f, -10f, 330f)
+        shot("r8-6-connect-joined-$screen")
+    }
+
+    private fun r8Press(screen: String, x: Float, y: Float) {
+        board(list = r8list)
+        val d = compose.activity.resources.displayMetrics.density
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Board").performTouchInput {
+            longClick(androidx.compose.ui.geometry.Offset((x - 60f) * d + width / 2f, (y - 70f) * d + height / 2f))
+        }
+        for (t in listOf(16L, 80L, 160L, 240L, 400L)) {
+            compose.mainClock.advanceTimeBy(if (t == 16L) 16L else t - listOf(16L, 80L, 160L, 240L, 400L)[listOf(16L, 80L, 160L, 240L, 400L).indexOf(t) - 1])
+            captureScreenRoboImage("$OUT/r8-7-press-${t}ms-$screen.png")
+        }
+        compose.onNodeWithContentDescription("Shapes").performClick()
+        compose.mainClock.advanceTimeBy(600)
+        captureScreenRoboImage("$OUT/r8-7-press-shapes-$screen.png")
+    }
+
+    private fun r8Cut(screen: String) {
+        val bmp = android.graphics.Bitmap.createBitmap(800, 560, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        c.drawColor(0xFF7EC0EE.toInt())
+        p.color = 0xFFFFD43B.toInt(); c.drawCircle(620f, 150f, 70f, p)
+        p.color = 0xFF3E8E4E.toInt()
+        c.drawPath(android.graphics.Path().apply { moveTo(0f, 560f); lineTo(0f, 380f); quadTo(260f, 240f, 520f, 400f); quadTo(680f, 330f, 800f, 360f); lineTo(800f, 560f); close() }, p)
+        val px = IntArray(800 * 560)
+        bmp.getPixels(px, 0, 800, 0, 0, 800, 560)
+        val mask = com.emilioeh.cudo.model.CutMask(800, 560, px)
+        compose.activity.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
+        compose.setContent { CudoTheme(dark = true) { com.emilioeh.cudo.ui.CutOutScreen(bmp, mask, saving = false, onClose = {}, onDone = {}) } }
+        bars(keyboard = 0)
+        shot("r8-8-cut-start-$screen")
+        val photo = compose.onNodeWithContentDescription("Photo to cut out")
+        photo.performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.15f, height * 0.15f)) }
+        shot("r8-8-cut-sky-gone-$screen")
+        tap("Circle")
+        photo.performTouchInput {
+            val cx = width * 0.775f
+            val cy = height * 0.268f
+            val r = width * 0.13f
+            down(androidx.compose.ui.geometry.Offset(cx + r, cy))
+            for (k in 1..36) {
+                advanceEventTime(16L)
+                val a = k * 10.0 * kotlin.math.PI / 180.0
+                moveTo(androidx.compose.ui.geometry.Offset(cx + r * kotlin.math.cos(a).toFloat(), cy + r * kotlin.math.sin(a).toFloat()))
+            }
+            up()
+        }
+        shot("r8-8-cut-sun-gone-$screen")
+        tap("Brush")
+        photo.performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(width * 0.05f, height * 0.85f))
+            for (k in 1..20) {
+                advanceEventTime(16L)
+                moveTo(androidx.compose.ui.geometry.Offset(width * (0.05f + 0.015f * k), height * (0.85f + 0.04f * kotlin.math.sin(k / 3f))))
+            }
+            up()
+        }
+        shot("r8-8-cut-brushed-$screen")
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun r8BoardCover() { board(list = r8list); shot("r8-1-board-cover") }
+    @Config(qualifiers = REAL_INNER) @Test fun r8BoardInner() { board(list = r8list); shot("r8-1-board-inner") }
+    @Config(qualifiers = REAL_COVER) @Test fun r8SettingsCover() = settingsBase("cover")
+    @Config(qualifiers = REAL_COVER) @Test fun r8DrawCover() = r8Draw("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun r8DrawInner() = r8Draw("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun r8FillCover() = r8Fill("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun r8FillInner() = r8Fill("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun r8PointsCover() = r8Points("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun r8PointsInner() = r8Points("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun r8ConnectCover() = r8Connect("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun r8ConnectInner() = r8Connect("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun r8PressCover() = r8Press("cover", 220f, -100f)
+    @Config(qualifiers = REAL_INNER) @Test fun r8PressInner() = r8Press("inner", 300f, -60f)
+    @Config(qualifiers = REAL_COVER) @Test fun r8CutCover() = r8Cut("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun r8CutInner() = r8Cut("inner")
 }

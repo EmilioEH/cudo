@@ -136,7 +136,7 @@ fun arcItems(arc: ArcState, editor: BoardEditor, hooks: ArcHooks, ring: Ring = a
                 close()
                 editor.collageFromPhone()
             },
-            ArcItem("Cut out", ToolIcons.CutOut, "Add a photo without its background") {
+            ArcItem("Cut out", ToolIcons.CutOut, "Cut parts out of a photo") {
                 close()
                 hooks.cutOut()
             },

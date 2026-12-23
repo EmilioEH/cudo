@@ -637,6 +637,48 @@ object ToolIcons {
         }
     }
 
+    /** A finger tapping, for Cut out's Tap. */
+    val TapFinger = icon("TapFinger") {
+        line(width = 1.6f) {
+            moveTo(10f, 13.5f); lineTo(10f, 5.5f); curveTo(10f, 4.4f, 11.8f, 4.4f, 11.8f, 5.5f); lineTo(11.8f, 11f)
+            lineTo(17f, 12f); curveTo(18.4f, 12.3f, 19.1f, 13.4f, 18.8f, 14.8f); lineTo(18f, 18.5f); curveTo(17.7f, 20f, 16.6f, 21f, 15f, 21f)
+            lineTo(12.5f, 21f); curveTo(11.4f, 21f, 10.5f, 20.5f, 9.9f, 19.6f); lineTo(7f, 15.5f); curveTo(6.4f, 14.6f, 7.6f, 13.6f, 8.5f, 14.4f); lineTo(10f, 15.5f)
+            moveTo(6.5f, 7.5f); curveTo(6.5f, 4.5f, 8.7f, 2.5f, 10.9f, 2.5f); curveTo(13.1f, 2.5f, 15.3f, 4.5f, 15.3f, 7.5f)
+        }
+    }
+
+    /** A dashed loop, for Cut out's Circle. */
+    val Lasso = icon("Lasso") {
+        line(width = 1.8f) {
+            for (k in 0 until 8) {
+                val a0 = Math.toRadians(k * 45.0 + 8.0)
+                val a1 = Math.toRadians(k * 45.0 + 34.0)
+                moveTo(12f + 8f * kotlin.math.cos(a0).toFloat(), 12f + 8f * kotlin.math.sin(a0).toFloat())
+                lineTo(12f + 8f * kotlin.math.cos(a1).toFloat(), 12f + 8f * kotlin.math.sin(a1).toFloat())
+            }
+        }
+    }
+
+    /** A paint brush, for Cut out's Brush. */
+    val Brush = icon("Brush") {
+        line(width = 1.6f) {
+            moveTo(20f, 4f); lineTo(11f, 13f)
+            moveTo(11.5f, 15.5f); curveTo(10.5f, 14.5f, 8.5f, 14.5f, 7.5f, 15.5f); curveTo(6f, 17f, 7f, 18.5f, 4f, 20f)
+            curveTo(8f, 20.5f, 10.5f, 19.5f, 11.5f, 18.5f); curveTo(12.5f, 17.5f, 12.5f, 16.5f, 11.5f, 15.5f); close()
+        }
+    }
+
+    /** A bandage, for Cut out's Bring back. */
+    val BringBack = icon("BringBack") {
+        line(width = 1.6f) {
+            moveTo(4.5f, 14.5f); lineTo(14.5f, 4.5f); curveTo(16f, 3f, 18.2f, 3f, 19.6f, 4.4f); curveTo(21f, 5.8f, 21f, 8f, 19.5f, 9.5f)
+            lineTo(9.5f, 19.5f); curveTo(8f, 21f, 5.8f, 21f, 4.4f, 19.6f); curveTo(3f, 18.2f, 3f, 16f, 4.5f, 14.5f); close()
+        }
+        solid {
+            dot(10.6f, 12f, 0.9f); dot(12f, 10.6f, 0.9f); dot(13.4f, 12f, 0.9f); dot(12f, 13.4f, 0.9f)
+        }
+    }
+
     /** Scissors, for Cut out: cutting a subject out of its photo. */
     val CutOut = icon("CutOut") {
         line(width = 1.8f) {

@@ -1556,7 +1556,7 @@ private fun buildSections(editor: BoardEditor, hooks: PanelHooks): List<PropSect
                         listOf(
                             buildList {
                                 add(ArcItem("Crop", ToolIcons.Crop, "Crop photo") { editor.startCrop() })
-                                add(ArcItem("Cut out", ToolIcons.CutOut, "Remove background") { hooks.cutOut(item) })
+                                add(ArcItem("Cut out", ToolIcons.CutOut, "Cut parts out of this photo") { hooks.cutOut(item) })
                                 if (item.isStitch) add(ArcItem("Stitch", ToolIcons.Stitch, "Edit stitch") { editor.editStitch() })
                                 if (item.isCollage) add(ArcItem("Collage", ToolIcons.Collage, "Edit collage") { editor.editCollage() })
                             },

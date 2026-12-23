@@ -66,6 +66,103 @@ object CutOut {
         }
     }
 
+    /** A photo opened in Cut out: a working copy to edit on, and the parts the finder saw in it. */
+    class Prepared(val work: Bitmap, val mask: com.emilioeh.cudo.model.CutMask, val src: String, val crop: Crop)
+
+    /** The working copy's longest side: quick to change under a finger, sharp enough to judge. */
+    private const val WORK_EDGE = 1280
+
+    /**
+     * Opens the [crop] part of the photo [src] for Cut out, with nothing taken out yet. The finder
+     * tells its people, pets and objects apart from the background where it can; without it a tap
+     * takes the patch of like colors instead. Null when the photo can't be read.
+     */
+    suspend fun prepare(context: Context, dir: File, src: String, crop: Crop = Crop.FULL): Prepared? {
+        val picture = withContext(Dispatchers.IO) { load(Stitcher.sourceFile(dir, src), crop) } ?: return null
+        val work = try {
+            val scale = min(1f, WORK_EDGE / max(picture.width, picture.height).toFloat())
+            if (scale < 1f) {
+                Bitmap.createScaledBitmap(picture, max(1, (picture.width * scale).roundToInt()), max(1, (picture.height * scale).roundToInt()), true)
+                    .also { picture.recycle() }
+            } else {
+                picture
+            }
+        } catch (e: OutOfMemoryError) {
+            picture.recycle()
+            return null
+        }
+        val w = work.width
+        val h = work.height
+        val px = IntArray(w * h)
+        work.getPixels(px, 0, w, 0, 0, w, h)
+        val parts = findParts(context, work)
+        return Prepared(work, com.emilioeh.cudo.model.CutMask(w, h, px, parts), src, crop)
+    }
+
+    /** Each pixel's part: 0 for the background, 1 and up for each subject found. Null without the finder. */
+    private suspend fun findParts(context: Context, work: Bitmap): IntArray? {
+        val options = SubjectSegmenterOptions.Builder()
+            .enableMultipleSubjects(SubjectSegmenterOptions.SubjectResultOptions.Builder().enableConfidenceMask().build())
+            .build()
+        val segmenter = SubjectSegmentation.getClient(options)
+        return try {
+            if (!ready(context, segmenter)) return null
+            val result = segmenter.process(InputImage.fromBitmap(work, 0)).await()
+            val w = work.width
+            val parts = IntArray(w * work.height)
+            result.subjects.forEachIndexed { k, subject ->
+                val mask = subject.confidenceMask ?: return@forEachIndexed
+                mask.rewind()
+                for (y in 0 until subject.height) for (x in 0 until subject.width) {
+                    val c = mask.get()
+                    val gx = subject.startX + x
+                    val gy = subject.startY + y
+                    if (c > 0.5f && gx in 0 until w && gy in 0 until work.height) parts[gy * w + gx] = k + 1
+                }
+            }
+            parts
+        } catch (e: Exception) {
+            null
+        } finally {
+            segmenter.close()
+        }
+    }
+
+    /**
+     * Saves what's left after Cut out at full sharpness: the photo again at its best size, with
+     * the mask from the working copy stretched over it.
+     */
+    suspend fun finish(dir: File, prepared: Prepared, shownEdge: Int = SHOWN_EDGE): Result {
+        val mask = prepared.mask
+        if (mask.everythingRemoved) return Result.NoSubject
+        val picture = withContext(Dispatchers.IO) { load(Stitcher.sourceFile(dir, prepared.src), prepared.crop) } ?: return Result.Failed
+        return withContext(Dispatchers.Default) {
+            try {
+                val w = picture.width
+                val h = picture.height
+                val px = IntArray(w * h)
+                picture.getPixels(px, 0, w, 0, 0, w, h)
+                val removed = mask.removed
+                val mw = mask.w
+                val mh = mask.h
+                for (y in 0 until h) {
+                    val my = min(mh - 1, y * mh / h)
+                    for (x in 0 until w) {
+                        val mx = min(mw - 1, x * mw / w)
+                        if (removed[my * mw + mx]) px[y * w + x] = 0
+                    }
+                }
+                val cut = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                cut.setPixels(px, 0, w, 0, 0, w, h)
+                save(dir, cut, w, h, shownEdge)
+            } catch (e: OutOfMemoryError) {
+                Result.Failed
+            } finally {
+                picture.recycle()
+            }
+        }
+    }
+
     /** Whether the finder is on the phone, downloading it first if it isn't. */
     private suspend fun ready(context: Context, segmenter: com.google.android.gms.common.api.OptionalModuleApi): Boolean {
         val installer = ModuleInstall.getClient(context)

@@ -345,8 +345,11 @@ fun BoardScreen(
         }
     }
 
-    // Remove background: the cutout comes in as a new photo, beside the photo it came from.
+    // Cut out: the photo opens with nothing removed; Done brings what's left in as a new photo,
+    // beside the photo it came from.
     var cuttingOut by remember { mutableStateOf(false) }
+    var cutSession by remember { mutableStateOf<Pair<Item?, CutOut.Prepared>?>(null) }
+    var cutSaving by remember { mutableStateOf(false) }
     fun cutOut(from: Item?, src: String, crop: com.emilioeh.cudo.model.Crop) {
         val dir = photosDir
         if (dir == null) {
@@ -356,13 +359,31 @@ fun BoardScreen(
         if (cuttingOut) return
         cuttingOut = true
         scope.launch {
-            val result = CutOut.cut(context, dir, src, crop, settings.photoSharpness.edge)
+            val prepared = CutOut.prepare(context, dir, src, crop)
             cuttingOut = false
+            if (prepared == null) tell("That photo couldn't be opened for Cut out.") else cutSession = from to prepared
+        }
+    }
+    fun finishCutOut() {
+        val (from, prepared) = cutSession ?: return
+        val dir = photosDir ?: return
+        if (cutSaving) return
+        if (!prepared.mask.anythingRemoved) {
+            // Nothing taken out: the photo stays as it was.
+            cutSession = null
+            return
+        }
+        cutSaving = true
+        scope.launch {
+            val result = CutOut.finish(dir, prepared, settings.photoSharpness.edge)
+            cutSaving = false
             when (result) {
-                is CutOut.Result.Done -> editor.addCutOut(from, result.photo, result.trim)
-                CutOut.Result.NoSubject -> tell("No person, pet or object stood out in that photo, so nothing was cut out.")
-                CutOut.Result.NotReady -> tell("The background remover couldn't download. Check your connection and try again.")
-                CutOut.Result.Failed -> tell("The background couldn't be removed from that photo.")
+                is CutOut.Result.Done -> {
+                    cutSession = null
+                    editor.addCutOut(from, result.photo, result.trim)
+                }
+                CutOut.Result.NoSubject -> tell("Everything was removed, so there's nothing to add.")
+                else -> tell("The cutout couldn't be saved.")
             }
         }
     }
@@ -788,6 +809,8 @@ fun BoardScreen(
                     editor.quickAdd != null -> { closeQuick(forget = true); true }
                     layersOpen -> { layersOpen = false; true }
                     rightOpen -> { closeWide(); rightOpen = false; true }
+                    // With Points on, taps go to the corner dots.
+                    railFocus == "Points" -> false
                     railFocus != null -> { railFocus = null; true }
                     arc.open && (arc.ring != Ring.Item || arc.depth > 1) -> { arc.close(); true }
                     else -> false
@@ -1067,6 +1090,12 @@ fun BoardScreen(
                 },
             )
         }
+        cutSession?.let { (_, prepared) ->
+            BackHandler(enabled = !cutSaving) { cutSession = null }
+            Box(Modifier.fillMaxSize().screenEnter()) {
+                CutOutScreen(prepared.work, prepared.mask, saving = cutSaving, onClose = { cutSession = null }, onDone = { finishCutOut() })
+            }
+        }
         val collageAsk = editor.collageAsk
         val shown = collage
         if (collageAsk != null && shown != null) Box(Modifier.fillMaxSize().screenEnter()) {
@@ -1229,7 +1258,7 @@ private fun EmptyHint(modifier: Modifier = Modifier) {
 @Composable
 private fun TopNotes(editor: BoardEditor, importing: Int, cuttingOut: Boolean, modifier: Modifier = Modifier) {
     val text = when {
-        cuttingOut -> "Removing the background…"
+        cuttingOut -> "Finding the parts of the photo…"
         importing > 0 -> if (importing == 1) "Adding your photo…" else "Adding $importing photos…"
         editor.croppingId != null -> "Drag a corner or edge to crop. Drag inside to move it."
         editor.addMode -> "Tap items to add or remove them"

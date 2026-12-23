@@ -596,7 +596,7 @@ class ScreenshotTest {
         tap("Pictures")
         compose.onNodeWithContentDescription("Stitch screenshots").assertExists()
         compose.onNodeWithContentDescription("Collage").assertExists()
-        compose.onNodeWithContentDescription("Add a photo without its background").assertExists()
+        compose.onNodeWithContentDescription("Cut parts out of a photo").assertExists()
         shot("80-picture-ring-cover")
     }
 
