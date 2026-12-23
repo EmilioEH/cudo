@@ -25,7 +25,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import org.junit.Rule
@@ -1247,9 +1246,13 @@ class ReviewShots {
      */
     private fun cornerDots(): List<androidx.compose.ui.geometry.Offset> {
         compose.waitForIdle()
-        val img = compose.onRoot().captureToImage()
+        compose.mainClock.advanceTimeBy(600)
+        val file = "$OUT/tmp-corner-dots.png"
+        captureScreenRoboImage(file)
+        val bmp = android.graphics.BitmapFactory.decodeFile(java.io.File(file).absolutePath)
+        val img = object { val width = bmp.width; val height = bmp.height }
         val px = IntArray(img.width * img.height)
-        img.readPixels(px)
+        bmp.getPixels(px, 0, img.width, 0, 0, img.width, img.height)
         val hits = ArrayList<Pair<Int, Int>>()
         for (y in 0 until img.height) for (x in 0 until (img.width * 0.62f).toInt()) {
             val c = px[y * img.width + x]
