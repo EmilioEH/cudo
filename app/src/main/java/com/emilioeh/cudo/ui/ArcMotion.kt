@@ -26,6 +26,12 @@ internal val inOut: (Float) -> Float = { p -> if (p < 0.5f) 4f * p * p * p else 
 internal val easeIn: (Float) -> Float = { p -> p * p * p }
 internal val easeOut: (Float) -> Float = { p -> 1f - (1f - p).pow(3) }
 internal val popCurve: (Float) -> Float = { p -> sin(PI.toFloat() * p) }
+/** The lab's soft(): half a cosine, for the eased springs' glide. */
+internal val soft: (Float) -> Float = { p -> 0.5f - 0.5f * cos(PI.toFloat() * p) }
+internal val linear: (Float) -> Float = { p -> p }
+/** Wind up a little, then rush in faster and faster: the dots crashing into one ring. */
+internal val rush: (Float) -> Float = { p -> if (p < 0.38f) -0.09f * sin(PI.toFloat() * p / 0.38f) else ((p - 0.38f) / 0.62f).pow(2.1f) }
+internal fun smooth(t: Float): Float { val x = cl(t); return x * x * (3f - 2f * x) }
 
 internal fun lerpF(a: Float, b: Float, t: Float) = a + (b - a) * t
 internal fun cl(x: Float, a: Float = 0f, b: Float = 1f) = min(b, max(a, x))
@@ -50,6 +56,9 @@ internal class ArcMotion {
     /** True while anything moves; the menu runs frames only then. */
     var running by mutableStateOf(false)
         private set
+
+    /** True while any move is still under way (not counting what [keepAlive] keeps going). */
+    val moving get() = anims.isNotEmpty()
     /** When set, every move jumps straight to its end (the phone's "Remove animations"). */
     var instant = false
 
@@ -63,6 +72,10 @@ internal class ArcMotion {
         val stiff: Float = 1f,
         val zf: Float = 1f,
         val zmin: Float = 0f,
+        /** An eased spring: the goal glides over [durMs] with a soft start, the value follows on a spring. */
+        val eased: Boolean = false,
+        /** A kick: a push of speed at the start, then a spring back to [to]. */
+        val push: Float = 0f,
     ) {
         var t0 = -1f
         var from = Float.NaN
@@ -99,6 +112,17 @@ internal class ArcMotion {
     fun sp(key: String, to: Float, delay: Float = 0f, stiff: Float = 1f, zf: Float = 1f, zmin: Float = 0f) =
         add(Anim(key, to, delay * k, spring = true, stiff = stiff, zf = zf, zmin = zmin))
 
+    /** An eased spring, as the lab's ces(): times in ms as seen at the corner icon speed 0.8. */
+    fun ces(key: String, to: Float, dur: Float, delay: Float = 0f) =
+        add(Anim(key, to, delay * k, spring = true, durMs = dur * k, eased = true))
+
+    /** A kick, as the lab's kick(): a sudden push, then a spring back to 0. */
+    fun kick(key: String, push: Float, delay: Float = 0f, stiff: Float = 1.6f) =
+        add(Anim(key, 0f, delay * k, spring = true, stiff = stiff, push = push))
+
+    /** Keeps frames running while it says so, for motion worked out from other values (squash from speed). */
+    var keepAlive: (() -> Boolean)? = null
+
     /** The corner mark's spring and tween: at the corner icon speed. */
     fun msp(key: String, to: Float, delay: Float = 0f, stiff: Float = 1f, zf: Float = 1f, zmin: Float = 0f) =
         sp(key, to, delay / ArcFeel.CORNER_SPEED, stiff * ArcFeel.CORNER_SPEED, zf, zmin)
@@ -116,17 +140,24 @@ internal class ArcMotion {
             if (t < 0f) continue
             val s = state(a.key)
             if (a.spring) {
-                val w = 2f * PI.toFloat() / (0.42f / (ArcFeel.SPEED * a.stiff))
-                val z = max(lerpF(1f, 0.32f, ArcFeel.BOUNCE) * a.zf, a.zmin)
+                if (a.from.isNaN()) {
+                    a.from = s.floatValue
+                    if (a.push != 0f) velocity[a.key] = (velocity[a.key] ?: 0f) + a.push * ArcFeel.SPEED
+                }
+                val w = if (a.eased) 2f * PI.toFloat() / (max(1f, a.durMs) * 0.00078f) else 2f * PI.toFloat() / (0.42f / (ArcFeel.SPEED * a.stiff))
+                val z = if (a.eased) lerpF(1f, 0.38f, ArcFeel.BOUNCE) else max(lerpF(1f, 0.32f, ArcFeel.BOUNCE) * a.zf, a.zmin)
+                val goal = if (a.eased) lerpF(a.from, a.to, soft(cl(t / max(1f, a.durMs)))) else a.to
                 var x = s.floatValue
                 var v = velocity[a.key] ?: 0f
-                val h = dt / 4f
-                repeat(4) {
-                    val acc = -w * w * (x - a.to) - 2f * z * w * v
+                val n = if (a.eased || a.push != 0f) 6 else 4
+                val h = dt / n
+                repeat(n) {
+                    val acc = -w * w * (x - goal) - 2f * z * w * v
                     v += acc * h
                     x += v * h
                 }
-                if (abs(x - a.to) < 0.0008f && abs(v) < 0.01f) {
+                val settled = if (a.eased || a.push != 0f) abs(x - a.to) < 0.0015f && abs(v) < 0.03f else abs(x - a.to) < 0.0008f && abs(v) < 0.01f
+                if ((!a.eased || t > a.durMs) && settled) {
                     s.floatValue = a.to
                     velocity[a.key] = 0f
                     done += a
@@ -150,78 +181,9 @@ internal class ArcMotion {
             moved[key] = if (dt > 0f) (now - (prev[key] ?: now)) / dt else 0f
             prev[key] = now
         }
-        if (anims.isEmpty()) {
+        if (anims.isEmpty() && keepAlive?.invoke() != true) {
             for (key in values.keys) moved[key] = 0f
             running = false
         }
     }
-}
-
-/**
- * The rope that becomes the back arrow: a trail the tip travels (the circle, a swing right, the
- * shaft leftward, then up to the head's tip); the rope is the stretch of trail between its tail
- * and its tip. In the lab's units, centred on the corner mark.
- */
-internal object Rope {
-    val trail: List<FloatArray>
-    val lengths: FloatArray
-    val circle: Float
-    val end: Float
-    val arrow: Float
-
-    private fun bez(ctrl: List<FloatArray>, n: Int = 30): List<FloatArray> = (0..n).map { i ->
-        val t = i / n.toFloat()
-        var p = ctrl.map { it.copyOf() }
-        while (p.size > 1) p = p.drop(1).mapIndexed { j, c -> floatArrayOf(lerpF(p[j][0], c[0], t), lerpF(p[j][1], c[1], t)) }
-        p[0]
-    }
-
-    init {
-        val tr = ArrayList<FloatArray>()
-        val r = 8.4f
-        for (i in 0..72) {
-            val a = (-58f - 360f + i * 5f) * PI.toFloat() / 180f
-            tr += floatArrayOf(r * cos(a), r * sin(a))
-        }
-        val p0 = tr.last()
-        bez(listOf(p0, floatArrayOf(10f, -3.6f), floatArrayOf(18.5f, -0.8f), floatArrayOf(14f, -0.5f))).drop(1).forEach { tr += it }
-        bez(listOf(floatArrayOf(14f, -0.5f), floatArrayOf(6f, -0.3f), floatArrayOf(-1f, 0f), floatArrayOf(-7f, 0.3f))).drop(1).forEach { tr += it }
-        bez(listOf(floatArrayOf(-7f, 0.3f), floatArrayOf(-3f, -2.2f), floatArrayOf(1f, -5.2f), floatArrayOf(4.5f, -8.5f))).drop(1).forEach { tr += it }
-        trail = tr
-        val l = FloatArray(tr.size)
-        for (i in 1 until tr.size) l[i] = l[i - 1] + hypot(tr[i][0] - tr[i - 1][0], tr[i][1] - tr[i - 1][1])
-        lengths = l
-        circle = l[72]
-        end = l.last()
-        arrow = end - l[72 + 30]
-    }
-
-    /** The point [d] along the trail; past the end it carries on straight. */
-    fun at(d0: Float): FloatArray {
-        if (d0 >= end) {
-            val a = trail[trail.size - 2]
-            val b = trail.last()
-            val len = hypot(b[0] - a[0], b[1] - a[1])
-            val e = d0 - end
-            return floatArrayOf(b[0] + (b[0] - a[0]) / len * e, b[1] + (b[1] - a[1]) / len * e)
-        }
-        val d = max(0f, d0)
-        var lo = 0
-        var hi = lengths.size - 1
-        while (hi - lo > 1) {
-            val m = (lo + hi) ushr 1
-            if (lengths[m] <= d) lo = m else hi = m
-        }
-        val span = lengths[hi] - lengths[lo]
-        val f = if (span == 0f) 0f else (d - lengths[lo]) / span
-        return floatArrayOf(lerpF(trail[lo][0], trail[hi][0], f), lerpF(trail[lo][1], trail[hi][1], f))
-    }
-
-    /** The rope's length limits: it stretches to 1.1 times the circle and squashes to 0.7 times the arrow. */
-    fun ends(tl: Float, tp0: Float): Pair<Float, Float> {
-        val tp = min(tp0, end + 2.5f)
-        return cl(tl, tp - circle * 1.1f, tp - arrow * 0.7f) to tp
-    }
-
-    const val POINTS = 48
 }

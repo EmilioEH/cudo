@@ -54,6 +54,14 @@ class ArcState {
     }
 }
 
+/** Which choice of the ring before opens [ring], for the circle on the band; -1 when none does. */
+fun pickedInParent(ring: Ring): Int = when (ring) {
+    Ring.Add -> 0
+    Ring.Picture -> 0
+    Ring.Shape -> 1
+    else -> -1
+}
+
 /** What the corner menu needs from the screen around it. */
 class ArcHooks(
     val addPhotos: () -> Unit,

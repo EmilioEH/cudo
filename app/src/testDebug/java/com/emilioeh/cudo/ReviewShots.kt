@@ -35,6 +35,10 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performImeAction
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -1870,4 +1874,302 @@ class ReviewShots {
     @Config(qualifiers = REAL_INNER) @Test fun hpDownloadInner() = hdownload("inner")
     @Config(qualifiers = REAL_COVER) @Test fun hpCollageCover() = hcollage("cover")
     @Config(qualifiers = REAL_INNER) @Test fun hpCollageInner() = hcollage("inner")
+
+    // ---- the new corner and sparkle moves, cropped at real size for side by side with the motion lab
+
+    /** The screen around a node, [pad] dp past its bounds on the left and top, saved at real size. */
+    private fun cropAt(file: String, box: android.graphics.Rect) {
+        val tmp = java.io.File("build/tmp-motion/screen.png").apply { parentFile?.mkdirs() }
+        captureScreenRoboImage(tmp.path)
+        val all = android.graphics.BitmapFactory.decodeFile(tmp.path)
+        val r = android.graphics.Rect(box).apply { intersect(0, 0, all.width, all.height) }
+        val part = android.graphics.Bitmap.createBitmap(all, r.left, r.top, r.width(), r.height())
+        java.io.FileOutputStream("$OUT/$file.png").use { part.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun boxOf(description: String, left: Float, top: Float, right: Float, bottom: Float): android.graphics.Rect {
+        val b = compose.onNodeWithContentDescription(description).fetchSemanticsNode().boundsInRoot
+        val d = compose.activity.resources.displayMetrics.density
+        return android.graphics.Rect((b.left - left * d).toInt(), (b.top - top * d).toInt(), (b.right + right * d).toInt(), (b.bottom + bottom * d).toInt())
+    }
+
+    /** The corner mark: open, a ring deeper (crash and unspool), back, close, at the motion lab's frame times. */
+    private fun cornerMoves(screen: String) {
+        board()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(600)
+        val box = boxOf("Open menu", 26f, 26f, 0f, 0f)
+        compose.mainClock.autoAdvance = false
+        fun frames(tag: String, steps: List<Long>) {
+            // The first frame after the tap starts the move; lab times count from there.
+            compose.mainClock.advanceTimeBy(16)
+            // A capture can run a frame of its own, so each frame is timed from the start, not the last one.
+            val start = compose.mainClock.currentTime
+            for (ms in steps) {
+                val wait = start + ms - compose.mainClock.currentTime
+                if (wait > 0) compose.mainClock.advanceTimeBy(wait)
+                cropAt("mv-$tag-${ms.toString().padStart(4, '0')}-$screen", box)
+            }
+            compose.mainClock.advanceTimeBy(1500)
+        }
+        compose.onNodeWithContentDescription("Open menu").performClick()
+        frames("1open", listOf(0L, 70L, 100L, 140L, 170L, 200L, 240L, 270L, 300L, 340L, 400L, 470L))
+        compose.onNodeWithContentDescription("Add items").performClick()
+        frames("2deeper", listOf(15L, 55L, 85L, 115L, 155L, 185L, 215L, 255L, 285L, 315L, 355L, 385L, 415L, 455L, 485L, 515L, 555L, 585L, 615L, 655L, 685L, 715L, 755L, 855L))
+        compose.onNodeWithContentDescription("Back").performClick()
+        frames("3back", listOf(10L, 60L, 100L, 150L, 180L, 210L, 250L, 290L, 330L, 370L, 410L, 460L, 500L, 530L, 560L, 590L, 620L, 650L, 690L, 730L))
+        compose.onNodeWithContentDescription("Close menu").performClick()
+        frames("4close", listOf(0L, 50L, 120L, 180L, 230L, 270L, 300L, 330L, 370L, 400L, 420L, 480L))
+        compose.mainClock.autoAdvance = true
+    }
+
+    /** The sparkle in the bottom bar: jumping while the helper works, then landing when it's done. */
+    private fun sparkleMoves(screen: String) {
+        withHelper()
+        board()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(600)
+        val box = boxOf("Cudo helper", 8f, 8f, 8f, 8f)
+        compose.mainClock.autoAdvance = false
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        kotlinx.coroutines.MainScope().launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            com.emilioeh.cudo.helper.Helper.busy { gate.await() }
+        }
+        fun frames(tag: String, until: Long) {
+            compose.mainClock.advanceTimeBy(16)
+            val start = compose.mainClock.currentTime
+            for (ms in 0L..until step 50L) {
+                val wait = start + ms - compose.mainClock.currentTime
+                if (wait > 0) compose.mainClock.advanceTimeBy(wait)
+                cropAt("sp-$tag-${ms.toString().padStart(4, '0')}-$screen", box)
+            }
+        }
+        // One whole jump and the start of the next, while it works.
+        frames("1work", 1400L)
+        gate.complete(Unit)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        // The jump it is in runs on to a landing, then it rests.
+        frames("2done", 1500L)
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun mvCornerCover() = cornerMoves("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun mvCornerInner() = cornerMoves("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun mvSparkleCover() = sparkleMoves("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun mvSparkleInner() = sparkleMoves("inner")
+
+    // ---- the ten idle moves, each cued as the lab's buttons do, at the lab's frame times
+
+    @org.junit.After fun noIdles() {
+        com.emilioeh.cudo.ui.Idles.reset()
+        com.emilioeh.cudo.ui.Idles.allowed = false
+    }
+
+    private fun idleTimes(dur: Float) = (0 until 20).map { (it * dur * 1.02f / 19f * 1000f).toLong() }
+
+    /** Cues [name] on [who], waits for it to start, then crops it at the lab's 20 frame times. */
+    private fun idleFrames(who: Int, name: String, dur: Float, box: android.graphics.Rect, screen: String) {
+        com.emilioeh.cudo.ui.Idles.cue(who, name)
+        var n = 0
+        while (com.emilioeh.cudo.ui.Idles.owner != who && n++ < 600) compose.mainClock.advanceTimeBy(16)
+        val start = compose.mainClock.currentTime
+        for ((k, ms) in idleTimes(dur).withIndex()) {
+            val wait = start + ms - compose.mainClock.currentTime
+            if (wait > 0) compose.mainClock.advanceTimeBy(wait)
+            cropAt("id-$name-${k.toString().padStart(2, '0')}-$screen", box)
+        }
+        // Let it finish and settle before the next.
+        n = 0
+        while (com.emilioeh.cudo.ui.Idles.owner == who && n++ < 300) compose.mainClock.advanceTimeBy(16)
+        compose.mainClock.advanceTimeBy(400)
+    }
+
+    private fun cornerIdles(screen: String, level: Int) {
+        com.emilioeh.cudo.ui.Idles.reset()
+        com.emilioeh.cudo.ui.Idles.allowed = true
+        // Nothing else idles meanwhile: the sparkle needs the helper, which isn't set up here.
+        board()
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeBy(600)
+        val box = boxOf("Open menu", 26f, 26f, 0f, 0f)
+        if (level >= 1) {
+            compose.onNodeWithContentDescription("Open menu").performClick()
+            compose.mainClock.advanceTimeBy(1500)
+        }
+        if (level >= 2) {
+            compose.onNodeWithContentDescription("Add items").performClick()
+            compose.mainClock.advanceTimeBy(1500)
+        }
+        // The test's taps count as touches, and the test clock doesn't run the phone's clock, so forget them.
+        com.emilioeh.cudo.ui.Idles.reset()
+        for (name in com.emilioeh.cudo.ui.CornerIdle.pool(level)) idleFrames(com.emilioeh.cudo.ui.Idles.CORNER, name, com.emilioeh.cudo.ui.CornerIdle.DURS.getValue(name), box, screen)
+        compose.mainClock.autoAdvance = true
+    }
+
+    private fun sparkleIdles(screen: String) {
+        com.emilioeh.cudo.ui.Idles.reset()
+        com.emilioeh.cudo.ui.Idles.allowed = true
+        withHelper()
+        board()
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeBy(600)
+        val box = boxOf("Cudo helper", 8f, 8f, 8f, 8f)
+        // Keep the corner still, so only the sparkle idles.
+        com.emilioeh.cudo.ui.Idles.hold(com.emilioeh.cudo.ui.Idles.CORNER)
+        for (name in com.emilioeh.cudo.ui.StarIdle.POOL) idleFrames(com.emilioeh.cudo.ui.Idles.SPARKLE, name, com.emilioeh.cudo.ui.StarIdle.DURS.getValue(name), box, screen)
+        // The helper starting in the middle of a chase: the move melts into the jump, the small stars never cross.
+        com.emilioeh.cudo.ui.Idles.cue(com.emilioeh.cudo.ui.Idles.SPARKLE, "chase")
+        var n = 0
+        while (com.emilioeh.cudo.ui.Idles.owner != com.emilioeh.cudo.ui.Idles.SPARKLE && n++ < 600) compose.mainClock.advanceTimeBy(16)
+        compose.mainClock.advanceTimeBy((2.35f * 0.42f * 1000f).toLong())
+        cropAt("it-chase-00-$screen", box)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        kotlinx.coroutines.MainScope().launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            com.emilioeh.cudo.helper.Helper.busy { gate.await() }
+        }
+        val start = compose.mainClock.currentTime
+        for (k in 1 until 20) {
+            val ms = if (k < 12) k * 21L else 230L + (k - 11) * 50L
+            val wait = start + ms - compose.mainClock.currentTime
+            if (wait > 0) compose.mainClock.advanceTimeBy(wait)
+            cropAt("it-chase-${k.toString().padStart(2, '0')}-$screen", box)
+        }
+        gate.complete(Unit)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        compose.mainClock.advanceTimeBy(2000)
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun idDotsCover() = cornerIdles("cover", 0)
+    @Config(qualifiers = REAL_INNER) @Test fun idDotsInner() = cornerIdles("inner", 0)
+    @Config(qualifiers = REAL_COVER) @Test fun idRingsCover() = cornerIdles("cover", 1)
+    @Config(qualifiers = REAL_INNER) @Test fun idRingsInner() = cornerIdles("inner", 1)
+    @Config(qualifiers = REAL_COVER) @Test fun idArrowCover() = cornerIdles("cover", 2)
+    @Config(qualifiers = REAL_INNER) @Test fun idArrowInner() = cornerIdles("inner", 2)
+    @Config(qualifiers = REAL_COVER) @Test fun idSparkleCover() = sparkleIdles("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun idSparkleInner() = sparkleIdles("inner")
+
+    // ---- the picked L1 choice marked on the band while L2 (or L3) is open
+
+    @org.junit.After fun pickLook() { com.emilioeh.cudo.ui.PickLook.fill = com.emilioeh.cudo.ui.PickLook.BRIGHT }
+
+    private fun arcBox() = boxOf("Open menu", 236f, 236f, 0f, 0f)
+
+    private fun pickStill(screen: String) {
+        board()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(600)
+        val box = arcBox()
+        tap("Open menu")
+        tap("Add items")
+        for ((look, tag) in listOf(com.emilioeh.cudo.ui.PickLook.MOCK to "mock", com.emilioeh.cudo.ui.PickLook.BRIGHT to "bright")) {
+            com.emilioeh.cudo.ui.PickLook.fill = look
+            compose.mainClock.advanceTimeBy(1200)
+            compose.waitForIdle()
+            cropAt("l1-1-add-$tag-$screen", box)
+        }
+        tap("Pictures")
+        compose.mainClock.advanceTimeBy(1500)
+        cropAt("l1-2-pictures-$screen", box)
+        tap("Back")
+        tap("Shapes")
+        compose.mainClock.advanceTimeBy(1500)
+        cropAt("l1-3-shapes-$screen", box)
+    }
+
+    private fun pickMotion(screen: String) {
+        board()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(600)
+        val box = arcBox()
+        tap("Open menu")
+        compose.mainClock.advanceTimeBy(1500)
+        compose.mainClock.autoAdvance = false
+        fun frames(tag: String, steps: List<Long>) {
+            compose.mainClock.advanceTimeBy(16)
+            val start = compose.mainClock.currentTime
+            for (ms in steps) {
+                val wait = start + ms - compose.mainClock.currentTime
+                if (wait > 0) compose.mainClock.advanceTimeBy(wait)
+                cropAt("l1m-$tag-${ms.toString().padStart(4, '0')}-$screen", box)
+            }
+            compose.mainClock.advanceTimeBy(1500)
+        }
+        val steps = listOf(0L, 60L, 120L, 180L, 240L, 300L, 380L, 460L, 560L, 700L)
+        compose.onNodeWithContentDescription("Add items").performClick()
+        frames("1appear", steps)
+        compose.onNodeWithContentDescription("Pictures").performClick()
+        frames("2deeper", steps)
+        // On the band, from Pictures to Shapes: the circle glides.
+        compose.onNodeWithContentDescription("Shapes").performClick()
+        frames("3glide", listOf(0L, 30L, 60L, 90L, 120L, 150L, 180L, 220L, 270L, 330L, 420L, 560L))
+        compose.onNodeWithContentDescription("Back").performClick()
+        frames("4back-to-l2", steps)
+        compose.onNodeWithContentDescription("Back").performClick()
+        frames("5leave", steps)
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun l1PickCover() = pickStill("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun l1PickInner() = pickStill("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun l1MotionCover() = pickMotion("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun l1MotionInner() = pickMotion("inner")
+
+    // ---- the logo opening, at the lab's times, cropped round the logo at real size
+
+    private fun logoFrames(screen: String, kind: String) {
+        val film = com.emilioeh.cudo.ui.LogoOpening.load(compose.activity, com.emilioeh.cudo.ui.LogoOpening.asset(kind))
+        var t by androidx.compose.runtime.mutableFloatStateOf(0f)
+        compose.setContent {
+            androidx.compose.foundation.Canvas(androidx.compose.ui.Modifier.fillMaxSize()) {
+                with(com.emilioeh.cudo.ui.LogoOpening) { drawFrame(film, film.at(t), density) }
+            }
+        }
+        compose.waitForIdle()
+        val m = compose.activity.resources.displayMetrics
+        val half = (110 * m.density).toInt()
+        val box = android.graphics.Rect(m.widthPixels / 2 - half, m.heightPixels / 2 - half, m.widthPixels / 2 + half, m.heightPixels / 2 + half)
+        val n = Math.round(film.end * 10)
+        for (k in 0..n) {
+            t = k / 10f
+            compose.waitForIdle()
+            cropAt("lg-$kind-${(k * 100).toString().padStart(4, '0')}-$screen", box)
+        }
+    }
+
+    /** The opening over the app: it starts on the board color, then fades to the boards behind. */
+    private fun logoOverApp(screen: String) {
+        com.emilioeh.cudo.ui.LogoOpening.allowed = true
+        val dir = java.io.File(compose.activity.cacheDir, "lg-boards").apply { deleteRecursively() }
+        val store = com.emilioeh.cudo.data.BoardStore(dir)
+        store.save(store.create().copy(name = "Vox Motif player", camera = Camera(60f, 70f, 1f), items = items))
+        compose.activity.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CudoTheme(dark = true) {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                    com.emilioeh.cudo.ui.CudoApp(store)
+                    var on by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>("quick") }
+                    com.emilioeh.cudo.ui.LogoOpeningOverlay(on) { on = null }
+                }
+            }
+        }
+        val start = compose.mainClock.currentTime
+        for (ms in listOf(0L, 16L, 400L, 900L, 1700L, 1900L, 2000L, 2100L, 2300L)) {
+            val wait = start + ms - compose.mainClock.currentTime
+            if (wait > 0) compose.mainClock.advanceTimeBy(wait)
+            Thread.sleep(30)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            captureScreenRoboImage("$OUT/lgapp-${ms.toString().padStart(4, '0')}-$screen.png")
+        }
+        compose.mainClock.autoAdvance = true
+        com.emilioeh.cudo.ui.LogoOpening.allowed = false
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun lgFullCover() = logoFrames("cover", "full")
+    @Config(qualifiers = REAL_INNER) @Test fun lgFullInner() = logoFrames("inner", "full")
+    @Config(qualifiers = REAL_COVER) @Test fun lgQuickCover() = logoFrames("cover", "quick")
+    @Config(qualifiers = REAL_INNER) @Test fun lgQuickInner() = logoFrames("inner", "quick")
+    @Config(qualifiers = REAL_COVER) @Test fun lgAppCover() = logoOverApp("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun lgAppInner() = logoOverApp("inner")
 }

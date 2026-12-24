@@ -4,6 +4,7 @@ import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
@@ -209,22 +210,36 @@ object Helper {
         if (lastProblem == null) lastProblem = prefs(context).getString("last_problem", null)
     }
 
+    /** How many helper jobs are running now, model answers and photo work alike; the sparkle jumps while it is above 0. */
+    var working by mutableIntStateOf(0)
+        private set
+
+    /** Runs [block] as helper work, so the sparkle jumps until it ends, done or failed. */
+    suspend fun <T> busy(block: suspend () -> T): T {
+        working++
+        try {
+            return block()
+        } finally {
+            working--
+        }
+    }
+
     suspend fun chat(context: Context, images: List<ByteArray>, turns: List<String>): List<String> = talk(context, images, turns.map { t -> { _: List<String> -> t } })
 
     /** A conversation whose later questions are written from the earlier answers. */
-    suspend fun talk(context: Context, images: List<ByteArray>, turns: List<(List<String>) -> String>): List<String> {
-        engineOverride?.let { return it.chat(images, turns) }
+    suspend fun talk(context: Context, images: List<ByteArray>, turns: List<(List<String>) -> String>): List<String> = busy {
+        engineOverride?.let { return@busy it.chat(images, turns) }
         val e = lock.withLock {
             engine ?: withContext(Dispatchers.IO) { GemmaEngine.open(context.applicationContext, HelperModel.file(context)) }.also { engine = it }
         }
-        return withContext(Dispatchers.Default) { e.chat(images, turns) }
+        withContext(Dispatchers.Default) { e.chat(images, turns) }
     }
 
-    suspend fun ask(context: Context, prompt: String, images: List<ByteArray> = emptyList()): String {
-        engineOverride?.let { return it.ask(prompt, images) }
+    suspend fun ask(context: Context, prompt: String, images: List<ByteArray> = emptyList()): String = busy {
+        engineOverride?.let { return@busy it.ask(prompt, images) }
         val e = lock.withLock {
             engine ?: withContext(Dispatchers.IO) { GemmaEngine.open(context.applicationContext, HelperModel.file(context)) }.also { engine = it }
         }
-        return withContext(Dispatchers.Default) { e.ask(prompt, images) }
+        withContext(Dispatchers.Default) { e.ask(prompt, images) }
     }
 }
