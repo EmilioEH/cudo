@@ -36,6 +36,9 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performImeAction
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -2111,4 +2114,62 @@ class ReviewShots {
     @Config(qualifiers = REAL_INNER) @Test fun l1PickInner() = pickStill("inner")
     @Config(qualifiers = REAL_COVER) @Test fun l1MotionCover() = pickMotion("cover")
     @Config(qualifiers = REAL_INNER) @Test fun l1MotionInner() = pickMotion("inner")
+
+    // ---- the logo opening, at the lab's times, cropped round the logo at real size
+
+    private fun logoFrames(screen: String, kind: String) {
+        val film = com.emilioeh.cudo.ui.LogoOpening.load(compose.activity, com.emilioeh.cudo.ui.LogoOpening.asset(kind))
+        var t by androidx.compose.runtime.mutableFloatStateOf(0f)
+        compose.setContent {
+            androidx.compose.foundation.Canvas(androidx.compose.ui.Modifier.fillMaxSize()) {
+                with(com.emilioeh.cudo.ui.LogoOpening) { drawFrame(film, film.at(t), density) }
+            }
+        }
+        compose.waitForIdle()
+        val m = compose.activity.resources.displayMetrics
+        val half = (110 * m.density).toInt()
+        val box = android.graphics.Rect(m.widthPixels / 2 - half, m.heightPixels / 2 - half, m.widthPixels / 2 + half, m.heightPixels / 2 + half)
+        val n = Math.round(film.end * 10)
+        for (k in 0..n) {
+            t = k / 10f
+            compose.waitForIdle()
+            cropAt("lg-$kind-${(k * 100).toString().padStart(4, '0')}-$screen", box)
+        }
+    }
+
+    /** The opening over the app: it starts on the board color, then fades to the boards behind. */
+    private fun logoOverApp(screen: String) {
+        com.emilioeh.cudo.ui.LogoOpening.allowed = true
+        val dir = java.io.File(compose.activity.cacheDir, "lg-boards").apply { deleteRecursively() }
+        val store = com.emilioeh.cudo.data.BoardStore(dir)
+        store.save(store.create().copy(name = "Vox Motif player", camera = Camera(60f, 70f, 1f), items = items))
+        compose.activity.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CudoTheme(dark = true) {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                    com.emilioeh.cudo.ui.CudoApp(store)
+                    var on by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>("quick") }
+                    com.emilioeh.cudo.ui.LogoOpeningOverlay(on) { on = null }
+                }
+            }
+        }
+        val start = compose.mainClock.currentTime
+        for (ms in listOf(0L, 16L, 400L, 900L, 1700L, 1900L, 2000L, 2100L, 2300L)) {
+            val wait = start + ms - compose.mainClock.currentTime
+            if (wait > 0) compose.mainClock.advanceTimeBy(wait)
+            Thread.sleep(30)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            captureScreenRoboImage("$OUT/lgapp-${ms.toString().padStart(4, '0')}-$screen.png")
+        }
+        compose.mainClock.autoAdvance = true
+        com.emilioeh.cudo.ui.LogoOpening.allowed = false
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun lgFullCover() = logoFrames("cover", "full")
+    @Config(qualifiers = REAL_INNER) @Test fun lgFullInner() = logoFrames("inner", "full")
+    @Config(qualifiers = REAL_COVER) @Test fun lgQuickCover() = logoFrames("cover", "quick")
+    @Config(qualifiers = REAL_INNER) @Test fun lgQuickInner() = logoFrames("inner", "quick")
+    @Config(qualifiers = REAL_COVER) @Test fun lgAppCover() = logoOverApp("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun lgAppInner() = logoOverApp("inner")
 }

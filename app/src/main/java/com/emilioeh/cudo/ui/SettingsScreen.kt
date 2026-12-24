@@ -102,6 +102,18 @@ fun SettingsScreen(settings: AppSettings, onClose: () -> Unit) {
                 HelperSection(settings)
 
                 HorizontalDivider(Modifier.padding(vertical = 6.dp), color = scheme.outlineVariant)
+                Heading("Opening")
+                Text(
+                    "Cudo opens by making its logo: the long one after an update, the short one after that. A tap skips it.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    androidx.compose.material3.OutlinedButton(onClick = { LogoOpening.replay = "full" }) { Text("Play the long one") }
+                    androidx.compose.material3.OutlinedButton(onClick = { LogoOpening.replay = "quick" }) { Text("Play the short one") }
+                }
+
+                HorizontalDivider(Modifier.padding(vertical = 6.dp), color = scheme.outlineVariant)
                 Heading("Photos")
                 Choice(
                     "Photos on the board",
