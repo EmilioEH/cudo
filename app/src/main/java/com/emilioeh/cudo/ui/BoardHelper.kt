@@ -124,7 +124,7 @@ class BoardHelper(
         busy = label
         job = scope.launch {
             try {
-                work()
+                com.emilioeh.cudo.helper.Helper.busy { work() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {

@@ -35,6 +35,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performImeAction
+import kotlinx.coroutines.launch
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -1870,4 +1871,86 @@ class ReviewShots {
     @Config(qualifiers = REAL_INNER) @Test fun hpDownloadInner() = hdownload("inner")
     @Config(qualifiers = REAL_COVER) @Test fun hpCollageCover() = hcollage("cover")
     @Config(qualifiers = REAL_INNER) @Test fun hpCollageInner() = hcollage("inner")
+
+    // ---- the new corner and sparkle moves, cropped at real size for side by side with the motion lab
+
+    /** The screen around a node, [pad] dp past its bounds on the left and top, saved at real size. */
+    private fun cropAt(file: String, box: android.graphics.Rect) {
+        val tmp = java.io.File("build/tmp-motion/screen.png").apply { parentFile?.mkdirs() }
+        captureScreenRoboImage(tmp.path)
+        val all = android.graphics.BitmapFactory.decodeFile(tmp.path)
+        val r = android.graphics.Rect(box).apply { intersect(0, 0, all.width, all.height) }
+        val part = android.graphics.Bitmap.createBitmap(all, r.left, r.top, r.width(), r.height())
+        java.io.FileOutputStream("$OUT/$file.png").use { part.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun boxOf(description: String, left: Float, top: Float, right: Float, bottom: Float): android.graphics.Rect {
+        val b = compose.onNodeWithContentDescription(description).fetchSemanticsNode().boundsInRoot
+        val d = compose.activity.resources.displayMetrics.density
+        return android.graphics.Rect((b.left - left * d).toInt(), (b.top - top * d).toInt(), (b.right + right * d).toInt(), (b.bottom + bottom * d).toInt())
+    }
+
+    /** The corner mark: open, a ring deeper (crash and unspool), back, close, at the motion lab's frame times. */
+    private fun cornerMoves(screen: String) {
+        board()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(600)
+        val box = boxOf("Open menu", 26f, 26f, 0f, 0f)
+        compose.mainClock.autoAdvance = false
+        fun frames(tag: String, steps: List<Long>) {
+            // The first frame after the tap starts the move; lab times count from there.
+            compose.mainClock.advanceTimeBy(16)
+            var at = 0L
+            for (ms in steps) {
+                compose.mainClock.advanceTimeBy(ms - at)
+                at = ms
+                cropAt("mv-$tag-${ms.toString().padStart(4, '0')}-$screen", box)
+            }
+            compose.mainClock.advanceTimeBy(1500)
+        }
+        compose.onNodeWithContentDescription("Open menu").performClick()
+        frames("1open", listOf(0L, 70L, 100L, 140L, 170L, 200L, 240L, 270L, 300L, 340L, 400L, 470L))
+        compose.onNodeWithContentDescription("Add items").performClick()
+        frames("2deeper", listOf(15L, 55L, 85L, 115L, 155L, 185L, 215L, 255L, 285L, 315L, 355L, 385L, 415L, 455L, 485L, 515L, 555L, 585L, 615L, 655L, 685L, 715L, 755L, 855L))
+        compose.onNodeWithContentDescription("Back").performClick()
+        frames("3back", listOf(10L, 60L, 100L, 150L, 180L, 210L, 250L, 290L, 330L, 370L, 410L, 460L, 500L, 530L, 560L, 590L, 620L, 650L, 690L, 730L))
+        compose.onNodeWithContentDescription("Close menu").performClick()
+        frames("4close", listOf(0L, 50L, 120L, 180L, 230L, 270L, 300L, 330L, 370L, 400L, 420L, 480L))
+        compose.mainClock.autoAdvance = true
+    }
+
+    /** The sparkle in the bottom bar: jumping while the helper works, then landing when it's done. */
+    private fun sparkleMoves(screen: String) {
+        withHelper()
+        board()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(600)
+        val box = boxOf("Cudo helper", 8f, 8f, 8f, 8f)
+        compose.mainClock.autoAdvance = false
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        kotlinx.coroutines.MainScope().launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            com.emilioeh.cudo.helper.Helper.busy { gate.await() }
+        }
+        fun frames(tag: String, until: Long) {
+            compose.mainClock.advanceTimeBy(16)
+            var at = 0L
+            for (ms in 0L..until step 50L) {
+                compose.mainClock.advanceTimeBy(ms - at)
+                at = ms
+                cropAt("sp-$tag-${ms.toString().padStart(4, '0')}-$screen", box)
+            }
+        }
+        // One whole jump and the start of the next, while it works.
+        frames("1work", 1400L)
+        gate.complete(Unit)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        // The jump it is in runs on to a landing, then it rests.
+        frames("2done", 1500L)
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun mvCornerCover() = cornerMoves("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun mvCornerInner() = cornerMoves("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun mvSparkleCover() = sparkleMoves("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun mvSparkleInner() = sparkleMoves("inner")
 }

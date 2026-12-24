@@ -1,7 +1,9 @@
 package com.emilioeh.cudo.ui
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -73,7 +75,7 @@ internal object CornerMark {
     }
 
     /** A smooth curve through measured points, flat at the turning points (the lab's curve()). */
-    private class Curve(private val xs: FloatArray, private val ys: FloatArray) {
+    internal class Curve(private val xs: FloatArray, private val ys: FloatArray) {
         private val d = FloatArray(xs.size)
         init {
             val n = xs.size
@@ -139,7 +141,7 @@ internal object CornerMark {
         return pts to wd
     }
 
-    /** A brush line: an outline along the points at each width, round at both ends. */
+    /** A brush line's outline along the points at each width; [drawBrush] adds the round ends. */
     fun brush(pts: List<Offset>, wd: FloatArray, scale: Float, origin: Offset): Path {
         val n = pts.size
         val l = ArrayList<Offset>(n)
@@ -160,12 +162,6 @@ internal object CornerMark {
         for (i in 1 until n) path.lineTo(o(l[i]).x, o(l[i]).y)
         for (i in n - 1 downTo 0) path.lineTo(o(r[i]).x, o(r[i]).y)
         path.close()
-        // Round ends, as the lab's half circles.
-        for (i in intArrayOf(0, n - 1)) {
-            val h = max(0.05f, wd[i]) / 2f * scale
-            val c = o(pts[i])
-            path.addOval(androidx.compose.ui.geometry.Rect(c.x - h, c.y - h, c.x + h, c.y + h))
-        }
         return path
     }
 
@@ -317,16 +313,22 @@ internal fun DrawScope.drawCorner(mo: ArcMotion, mom: CornerMomentum, corner: Of
                 val bb = mo["bb"]
                 val (pts, wd) = CornerMark.strand(cl(un), bb)
                 val ink = lerp(CornerMark.LILAC, CornerMark.WHITE, smooth((un - 0.46f) / 0.46f))
-                drawPath(CornerMark.brush(pts, wd, u, origin), ink)
+                drawBrush(pts, wd, u, origin, SolidColor(ink))
                 if (bb > 0.02f) for (g in floatArrayOf(-1f, 1f)) {
                     val len = max(0f, bb)
                     val a = pts[0]
                     val b = Offset(a.x + 48f * CornerMark.M * len, a.y + g * lerpF(30f, 41f, cl(len)) * CornerMark.M * len)
                     val m = Offset(lerpF(a.x, b.x, 0.5f), lerpF(a.y, b.y, 0.5f))
                     val bw = floatArrayOf(lerpF(25f, 17f, cl(bb)) * CornerMark.M, lerpF(12f, 14f, cl(bb)) * CornerMark.M, lerpF(3f, 11.5f, cl(bb)) * CornerMark.M)
-                    drawPath(CornerMark.brush(listOf(a, m, b), bw, u, origin), ink)
+                    drawBrush(listOf(a, m, b), bw, u, origin, SolidColor(ink))
                 }
             }
         }
     }
+}
+
+/** A brush line, as the lab draws it: thick to thin along the points, with round ends. */
+internal fun DrawScope.drawBrush(pts: List<Offset>, wd: FloatArray, scale: Float, origin: Offset, paint: Brush) {
+    drawPath(CornerMark.brush(pts, wd, scale, origin), paint)
+    for (i in intArrayOf(0, pts.size - 1)) drawCircle(paint, max(0.05f, wd[i]) / 2f * scale, origin + pts[i] * scale)
 }

@@ -105,7 +105,7 @@ fun HelperSparkle(state: com.emilioeh.cudo.helper.HelperState, open: Boolean, on
                     selected = open
                 },
             contentAlignment = Alignment.Center,
-        ) { Glyph(HelperGlyphs.SPARKLE, 22.dp, if (open) scheme.onSecondaryContainer else scheme.primary) }
+        ) { JumpingSparkle(if (open) scheme.onSecondaryContainer else scheme.primary) }
         else -> Row(
             Modifier
                 .padding(horizontal = 2.dp)
@@ -120,6 +120,29 @@ fun HelperSparkle(state: com.emilioeh.cudo.helper.HelperState, open: Boolean, on
             Glyph(HelperGlyphs.SPARKLE, 19.dp, scheme.onSecondaryContainer)
             Text("Set up", style = MaterialTheme.typography.labelLarge, color = scheme.onSecondaryContainer, modifier = Modifier.padding(start = 6.dp))
         }
+    }
+}
+
+/**
+ * The ready sparkle, drawn as the motion lab draws it: it jumps again and again while the helper
+ * works and lands when the work is done or fails. It rests still for now; idle moves come later.
+ */
+@Composable
+private fun JumpingSparkle(rest: androidx.compose.ui.graphics.Color) {
+    val beat = remember { SparkleBeat() }
+    val working = com.emilioeh.cudo.helper.Helper.working > 0
+    LaunchedEffect(working) {
+        beat.work(working)
+        var last = 0L
+        while (!beat.resting) {
+            androidx.compose.runtime.withFrameNanos { now ->
+                if (last != 0L) beat.step((now - last) / 1e9f)
+                last = now
+            }
+        }
+    }
+    androidx.compose.foundation.Canvas(Modifier.size(width = 48.dp, height = 40.dp)) {
+        with(SparkleMotion) { drawSparkle(center, 1.dp.toPx(), beat.t, beat.lap, rest) }
     }
 }
 
