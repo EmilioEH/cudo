@@ -162,6 +162,7 @@ fun ArcMenu(
     // The picked choice's circle on the band stretches as it glides, as the corner's dots do.
     val pickMom = remember { PickMomentum() }
     remember { mo.keepAlive = { !mom.settled || !pickMom.settled }; 0 }
+    val bandCount = rememberUpdatedState(backItems.size)
     mo.instant = reduce
     val view = LocalView.current
     val d = LocalDensity.current
@@ -340,7 +341,7 @@ fun ArcMenu(
                 last = t
                 mo.step((t - base) / 1e6f, dt)
                 mom.step(mo, min(0.05f, dt), if (left) -1f else 1f)
-                pickMom.step(mo["pick"], min(0.05f, dt), latestBack.size, bandMid / d.density)
+                pickMom.step(mo["pick"], min(0.05f, dt), bandCount.value, bandMid / d.density)
             }
         }
     }
