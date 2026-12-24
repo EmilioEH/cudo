@@ -38,7 +38,7 @@ class LogoOpeningTest {
             assertEquals(end, f.end, 0.001f)
             assertEquals(120, f.fps)
             // 120 a second from 0 to the end, then the finished logo.
-            assertEquals(Math.round(end * 120) + 2, f.frames.size)
+            assertEquals(kotlin.math.floor(end * 120 + 1e-4).toInt() + 2, f.frames.size)
             assertEquals(7, f.at(99f).size)
         }
     }
