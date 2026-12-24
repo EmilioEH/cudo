@@ -1900,10 +1900,11 @@ class ReviewShots {
         fun frames(tag: String, steps: List<Long>) {
             // The first frame after the tap starts the move; lab times count from there.
             compose.mainClock.advanceTimeBy(16)
-            var at = 0L
+            // A capture can run a frame of its own, so each frame is timed from the start, not the last one.
+            val start = compose.mainClock.currentTime
             for (ms in steps) {
-                compose.mainClock.advanceTimeBy(ms - at)
-                at = ms
+                val wait = start + ms - compose.mainClock.currentTime
+                if (wait > 0) compose.mainClock.advanceTimeBy(wait)
                 cropAt("mv-$tag-${ms.toString().padStart(4, '0')}-$screen", box)
             }
             compose.mainClock.advanceTimeBy(1500)
@@ -1933,10 +1934,10 @@ class ReviewShots {
         }
         fun frames(tag: String, until: Long) {
             compose.mainClock.advanceTimeBy(16)
-            var at = 0L
+            val start = compose.mainClock.currentTime
             for (ms in 0L..until step 50L) {
-                compose.mainClock.advanceTimeBy(ms - at)
-                at = ms
+                val wait = start + ms - compose.mainClock.currentTime
+                if (wait > 0) compose.mainClock.advanceTimeBy(wait)
                 cropAt("sp-$tag-${ms.toString().padStart(4, '0')}-$screen", box)
             }
         }
@@ -1953,4 +1954,93 @@ class ReviewShots {
     @Config(qualifiers = REAL_INNER) @Test fun mvCornerInner() = cornerMoves("inner")
     @Config(qualifiers = REAL_COVER) @Test fun mvSparkleCover() = sparkleMoves("cover")
     @Config(qualifiers = REAL_INNER) @Test fun mvSparkleInner() = sparkleMoves("inner")
+
+    // ---- the ten idle moves, each cued as the lab's buttons do, at the lab's frame times
+
+    @org.junit.After fun noIdles() {
+        com.emilioeh.cudo.ui.Idles.reset()
+        com.emilioeh.cudo.ui.Idles.allowed = false
+    }
+
+    private fun idleTimes(dur: Float) = (0 until 20).map { (it * dur * 1.02f / 19f * 1000f).toLong() }
+
+    /** Cues [name] on [who], waits for it to start, then crops it at the lab's 20 frame times. */
+    private fun idleFrames(who: Int, name: String, dur: Float, box: android.graphics.Rect, screen: String) {
+        com.emilioeh.cudo.ui.Idles.cue(who, name)
+        var n = 0
+        while (com.emilioeh.cudo.ui.Idles.owner != who && n++ < 600) compose.mainClock.advanceTimeBy(16)
+        val start = compose.mainClock.currentTime
+        for ((k, ms) in idleTimes(dur).withIndex()) {
+            val wait = start + ms - compose.mainClock.currentTime
+            if (wait > 0) compose.mainClock.advanceTimeBy(wait)
+            cropAt("id-$name-${k.toString().padStart(2, '0')}-$screen", box)
+        }
+        // Let it finish and settle before the next.
+        n = 0
+        while (com.emilioeh.cudo.ui.Idles.owner == who && n++ < 300) compose.mainClock.advanceTimeBy(16)
+        compose.mainClock.advanceTimeBy(400)
+    }
+
+    private fun cornerIdles(screen: String, level: Int) {
+        com.emilioeh.cudo.ui.Idles.reset()
+        com.emilioeh.cudo.ui.Idles.allowed = true
+        // Nothing else idles meanwhile: the sparkle needs the helper, which isn't set up here.
+        board()
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeBy(600)
+        val box = boxOf("Open menu", 26f, 26f, 0f, 0f)
+        if (level >= 1) {
+            compose.onNodeWithContentDescription("Open menu").performClick()
+            compose.mainClock.advanceTimeBy(1500)
+        }
+        if (level >= 2) {
+            compose.onNodeWithContentDescription("Add items").performClick()
+            compose.mainClock.advanceTimeBy(1500)
+        }
+        for (name in com.emilioeh.cudo.ui.CornerIdle.pool(level)) idleFrames(com.emilioeh.cudo.ui.Idles.CORNER, name, com.emilioeh.cudo.ui.CornerIdle.DURS.getValue(name), box, screen)
+        compose.mainClock.autoAdvance = true
+    }
+
+    private fun sparkleIdles(screen: String) {
+        com.emilioeh.cudo.ui.Idles.reset()
+        com.emilioeh.cudo.ui.Idles.allowed = true
+        withHelper()
+        board()
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeBy(600)
+        val box = boxOf("Cudo helper", 8f, 8f, 8f, 8f)
+        // Keep the corner still, so only the sparkle idles.
+        com.emilioeh.cudo.ui.Idles.hold(com.emilioeh.cudo.ui.Idles.CORNER)
+        for (name in com.emilioeh.cudo.ui.StarIdle.POOL) idleFrames(com.emilioeh.cudo.ui.Idles.SPARKLE, name, com.emilioeh.cudo.ui.StarIdle.DURS.getValue(name), box, screen)
+        // The helper starting in the middle of a chase: the move melts into the jump, the small stars never cross.
+        com.emilioeh.cudo.ui.Idles.cue(com.emilioeh.cudo.ui.Idles.SPARKLE, "chase")
+        var n = 0
+        while (com.emilioeh.cudo.ui.Idles.owner != com.emilioeh.cudo.ui.Idles.SPARKLE && n++ < 600) compose.mainClock.advanceTimeBy(16)
+        compose.mainClock.advanceTimeBy((2.35f * 0.42f * 1000f).toLong())
+        cropAt("it-chase-00-$screen", box)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        kotlinx.coroutines.MainScope().launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            com.emilioeh.cudo.helper.Helper.busy { gate.await() }
+        }
+        val start = compose.mainClock.currentTime
+        for (k in 1 until 20) {
+            val ms = if (k < 12) k * 21L else 230L + (k - 11) * 50L
+            val wait = start + ms - compose.mainClock.currentTime
+            if (wait > 0) compose.mainClock.advanceTimeBy(wait)
+            cropAt("it-chase-${k.toString().padStart(2, '0')}-$screen", box)
+        }
+        gate.complete(Unit)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        compose.mainClock.advanceTimeBy(2000)
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun idDotsCover() = cornerIdles("cover", 0)
+    @Config(qualifiers = REAL_INNER) @Test fun idDotsInner() = cornerIdles("inner", 0)
+    @Config(qualifiers = REAL_COVER) @Test fun idRingsCover() = cornerIdles("cover", 1)
+    @Config(qualifiers = REAL_INNER) @Test fun idRingsInner() = cornerIdles("inner", 1)
+    @Config(qualifiers = REAL_COVER) @Test fun idArrowCover() = cornerIdles("cover", 2)
+    @Config(qualifiers = REAL_INNER) @Test fun idArrowInner() = cornerIdles("inner", 2)
+    @Config(qualifiers = REAL_COVER) @Test fun idSparkleCover() = sparkleIdles("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun idSparkleInner() = sparkleIdles("inner")
 }

@@ -917,7 +917,8 @@ fun BoardScreen(
             }
         }
         val topRoom = 76.dp
-        Box(Modifier.fillMaxSize()) {
+        // Idle moves wait while the board is touched (drawing, dragging), and for a moment after.
+        Box(Modifier.fillMaxSize().pointerInput(Unit) { with(Idles) { watchTouches() } }) {
             // A tap on the board closes what's open over it first: a side panel, or a menu ring.
             val closeOnTap: () -> Boolean = {
                 when {

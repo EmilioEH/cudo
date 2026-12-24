@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.lerp
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -79,14 +80,14 @@ internal object SparkleMotion {
      * Draws the sparkle at beat [t] with [lap] jumps done. [center] is the button's middle and [dp]
      * pixels per dp; [rest] is the color it rests in.
      */
-    fun DrawScope.drawSparkle(center: Offset, dp: Float, t: Float, lap: Int, rest: Color) {
-        val c = colorOf(t, lap)
-        val sx = WIDE(t)
-        val sy = TALL(t)
-        val foot = 61f + FOOT(t)
+    fun DrawScope.drawSparkle(center: Offset, dp: Float, t: Float, lap: Int, rest: Color, d: StarPose = StarPose.STILL) {
+        val c = max(colorOf(t, lap), d.c)
+        val sx = WIDE(t) * d.sx
+        val sy = TALL(t) * d.sy
+        val foot = 61f + FOOT(t) + d.foot
         fun at(x: Float, y: Float) = center + Offset(x, y) * dp
         // The glow: teal in the middle and pink at its edge.
-        val glow = cl(max(GLOW(t), if (lap > 0) 0.55f * (1f - smooth((t - LAP) / 0.6f)) else 0f))
+        val glow = cl(max(max(d.g, GLOW(t)), if (lap > 0) 0.55f * (1f - smooth((t - LAP) / 0.6f)) else 0f))
         if (glow > 0.003f) {
             val g = at(RX, RY)
             drawCircle(Brush.radialGradient(*GLOW_STOPS, center = g, radius = 18.7f * dp), 18.7f * dp, g, alpha = glow)
@@ -109,27 +110,51 @@ internal object SparkleMotion {
             val o = at(RX, RY)
             drawBrush(pts, wd, dp, o, Brush.linearGradient(listOf(Color(0xFF5CC8F2), Color(0xFFCF8FFF)), o + Offset(-10f, -8f) * dp, o + Offset(10f, 9f) * dp))
         }
+        // Comet tails while the small stars chase, under the stars: thick at the star, a hair at the end.
+        val smallInk = listOf(lerp(rest, Color(0xFF66C4F6), c), lerp(rest, Color(0xFFC695FF), c))
+        for (e in d.s) {
+            if (e.tail > 3f) {
+                val n = 12
+                val pts = (0..n).map { q ->
+                    val a = (e.at + e.tail * q / n) * PI.toFloat() / 180f
+                    Offset(SX + e.r * cos(a) * PX, SY + e.r * sin(a) * PX)
+                }
+                val wd = FloatArray(n + 1) { q -> lerpF(1.9f, 0.08f, (q / n.toFloat()).pow(0.8f)) }
+                drawBrush(pts, wd, dp, center, Brush.linearGradient(smallInk.map { it.copy(alpha = 0.85f) }, center + Offset(-1f, -2.3f) * dp, center + Offset(0.3f, 0.3f) * dp))
+            }
+        }
         // The big star: squashed and stretched by the measured pose, standing on its foot.
         val pivot = at(SX, SY + (foot - 61f * sy) * PX)
         withTransform({
             translate(pivot.x, pivot.y)
             scale(sx, sy, Offset.Zero)
-            rotate(LEAN(t), Offset.Zero)
+            rotate(LEAN(t) + d.lean, Offset.Zero)
         }) {
             drawPath(
-                spark(6.85f * dp, 0f),
+                spark(6.85f * dp, 0f, q = d.rot),
                 Brush.linearGradient(listOf(lerp(rest, Color(0xFF66C4F6), c), lerp(rest, Color(0xFFCC90FF), c)), Offset(-5f, -4.5f) * dp, Offset(3.6f, 3.6f) * dp),
                 style = Stroke(1.62f * dp, join = StrokeJoin.Round),
             )
         }
         // The two small stars follow a beat late.
-        for ((home, m) in SMALLS) {
+        for ((idx, pair) in SMALLS.withIndex()) {
+            val (home, m) = pair
             val (x, y, r) = home
-            val p = at(SX + (x + m.x(t)) * PX, SY + (y + m.y(t)) * PX)
-            drawPath(
-                spark(r * dp, r * 0.11f * dp, m.a(t), m.b(t), m.q(t), p),
-                Brush.linearGradient(listOf(lerp(rest, Color(0xFF66C4F6), c), lerp(rest, Color(0xFFC695FF), c)), p + Offset(-1f, -2.3f) * dp, p + Offset(0.3f, 0.3f) * dp),
-            )
+            val e = d.s[idx]
+            val p = at(SX + (x + m.x(t) + e.x) * PX, SY + (y + m.y(t) + e.y) * PX)
+            val k = exp(e.k)
+            withTransform({
+                if (e.k != 0f) {
+                    rotate(e.a, p)
+                    scale(k, 1f / k, p)
+                    rotate(-e.a, p)
+                }
+            }) {
+                drawPath(
+                    spark(r * dp, r * 0.11f * dp, m.a(t), m.b(t), m.q(t) + e.q, p),
+                    Brush.linearGradient(smallInk, p + Offset(-1f, -2.3f) * dp, p + Offset(0.3f, 0.3f) * dp),
+                )
+            }
         }
     }
 }

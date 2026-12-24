@@ -130,7 +130,9 @@ fun HelperSparkle(state: com.emilioeh.cudo.helper.HelperState, open: Boolean, on
 @Composable
 private fun JumpingSparkle(rest: androidx.compose.ui.graphics.Color) {
     val beat = remember { SparkleBeat() }
+    var pose by remember { mutableStateOf(StarPose.STILL) }
     val working = com.emilioeh.cudo.helper.Helper.working > 0
+    val workingNow = androidx.compose.runtime.rememberUpdatedState(working)
     LaunchedEffect(working) {
         beat.work(working)
         var last = 0L
@@ -141,8 +143,34 @@ private fun JumpingSparkle(rest: androidx.compose.ui.graphics.Color) {
             }
         }
     }
+    // Idle moves from the motion lab, now and then while it rests; timers only in between.
+    val reduce = rememberReduceMotion()
+    if (!reduce && Idles.allowed) {
+        LaunchedEffect(Unit) {
+            val calm = { beat.resting && !workingNow.value }
+            while (true) {
+                val name = Idles.awaitTurn(Idles.SPARKLE, on = { true }, ready = calm, pool = { StarIdle.POOL })
+                val run = StarIdle(name)
+                try {
+                    var last = 0L
+                    while (!run.done) {
+                        androidx.compose.runtime.withFrameNanos { now ->
+                            // The helper starting, or a touch on the board, melts the move into what comes next.
+                            if (!calm() || Idles.touching) run.melt()
+                            run.step(if (last == 0L) 0f else (now - last) / 1e9f)
+                            last = now
+                            pose = run.pose
+                        }
+                    }
+                } finally {
+                    pose = StarPose.STILL
+                    Idles.end(Idles.SPARKLE)
+                }
+            }
+        }
+    }
     androidx.compose.foundation.Canvas(Modifier.size(width = 48.dp, height = 40.dp)) {
-        with(SparkleMotion) { drawSparkle(center, 1.dp.toPx(), beat.t, beat.lap, rest) }
+        with(SparkleMotion) { drawSparkle(center, 1.dp.toPx(), beat.t, beat.lap, rest, pose) }
     }
 }
 

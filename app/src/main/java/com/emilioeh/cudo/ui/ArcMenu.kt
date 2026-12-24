@@ -341,20 +341,34 @@ fun ArcMenu(
             }
         }
     }
-    // Idle motion: the closed corner bobs and peeks, ring 1 sways, ring 2 nudges. Only drawing
-    // reads it, so it repaints and never rebuilds the menu.
-    val idleMs = remember { mutableFloatStateOf(0f) }
-    val idleOn = !reduce && android.os.Build.FINGERPRINT != "robolectric"
-    if (idleOn) {
+    val mode = if (!open) 0 else if (level >= 2) 2 else 1
+    // The corner's idle moves (from the motion lab): one now and then, on timers between, so the
+    // screen isn't redrawn while it waits. A tap melts a move away into the main one.
+    var cornerPose by remember { mutableStateOf(CornerPose.CALM) }
+    val idleMode = rememberUpdatedState(if (closedBack != null) -1 else mode)
+    if (!reduce && Idles.allowed) {
         LaunchedEffect(Unit) {
-            var base = -1L
-            while (true) withFrameNanos { t ->
-                if (base < 0L) base = t
-                idleMs.floatValue = (t - base) / 1e6f
+            while (true) {
+                val name = Idles.awaitTurn(Idles.CORNER, on = { idleMode.value >= 0 }, ready = { !mo.moving }, pool = { if (idleMode.value < 0) emptyList() else CornerIdle.pool(idleMode.value) })
+                val run = CornerIdle(name)
+                val startMode = idleMode.value
+                try {
+                    var last = 0L
+                    while (!run.done) {
+                        withFrameNanos { now ->
+                            if (mo.moving || Idles.touching || idleMode.value != startMode) run.melt()
+                            run.step(if (last == 0L) 0f else (now - last) / 1e9f)
+                            last = now
+                            cornerPose = run.pose
+                        }
+                    }
+                } finally {
+                    cornerPose = CornerPose.CALM
+                    Idles.end(Idles.CORNER)
+                }
             }
         }
     }
-    val mode = if (!open) 0 else if (level >= 2) 2 else 1
 
     val slotA = if (backing) items else if (shownLevel >= 2) backItems else items
     val slotB = if (backing) leaving else if (shownLevel >= 2) items else emptyList()
@@ -516,7 +530,6 @@ fun ArcMenu(
                     val starts = if (slot == 0) startsA else startsB
                     val prefix = if (slot == 0) "a" else "b"
                     val squeezed = if (slot == 0) cl(band) else 0f
-                    val idleShift = if (slot == 0) 0 else 2
                     list.forEachIndexed { k, item ->
                         key(prefix, item.description) {
                             val p = mo["$prefix$k"]
@@ -531,10 +544,6 @@ fun ArcMenu(
                                     scaleX = max(0f, sc)
                                     scaleY = max(0f, sc)
                                     alpha = op
-                                    val t = idleMs.floatValue
-                                    if (mode != 0 && t > 0f) {
-                                        translationY = sin(t / 800f + (k + idleShift) * 1.4f) * 0.9f * (1f - squeezed) * density
-                                    }
                                 }
                                 if (squeezed > 0.001f) {
                                     // In the band, as 0.1.60 draws it: the icon alone, faint white.
@@ -576,7 +585,7 @@ fun ArcMenu(
             }
         }
 
-        Hub(open, name, canGoBack, closedBack, onHub, left, size, mo, mom, mode, idleMs, Modifier.align(if (left) Alignment.BottomStart else Alignment.BottomEnd))
+        Hub(open, name, canGoBack, closedBack, onHub, left, size, mo, mom, { cornerPose }, Modifier.align(if (left) Alignment.BottomStart else Alignment.BottomEnd))
     }
 }
 
@@ -615,8 +624,7 @@ private fun Hub(
     size: ArcSize,
     mo: ArcMotion,
     mom: CornerMomentum,
-    mode: Int,
-    idleMs: androidx.compose.runtime.MutableFloatState,
+    pose: () -> CornerPose,
     modifier: Modifier,
 ) {
     val quarter = remember(left) {
@@ -660,7 +668,7 @@ private fun Hub(
             val cx = if (left) 0f else this.size.width
             // The corner: purple, turning dark as the menu opens, with the mark from Emilio's videos.
             // (Idle moves go here once Emilio picks them; for now the mark rests still.)
-            drawCorner(mo, mom, Offset(cx, r), r, r / CornerMark.HUB.dp.toPx(), if (left) -1f else 1f, markOn = !closedArrow)
+            drawCorner(mo, mom, Offset(cx, r), r, r / CornerMark.HUB, if (left) -1f else 1f, markOn = !closedArrow, pose = pose())
         }
         if (closedArrow) {
             Icon(

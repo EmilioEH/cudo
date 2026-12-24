@@ -261,7 +261,7 @@ internal class CornerMomentum {
  * Draws the corner: the quarter, darkening as it opens, and the mark. [corner] is the corner point
  * in pixels, [u] pixels per lab dp, [sign] 1 when the menu sits on the right and -1 on the left.
  */
-internal fun DrawScope.drawCorner(mo: ArcMotion, mom: CornerMomentum, corner: Offset, hubPx: Float, u: Float, sign: Float, markOn: Boolean) {
+internal fun DrawScope.drawCorner(mo: ArcMotion, mom: CornerMomentum, corner: Offset, hubPx: Float, u: Float, sign: Float, markOn: Boolean, pose: CornerPose = CornerPose.CALM) {
     val cd = cl(mo["cd"])
     val button = lerp(CornerMark.PUR, CornerMark.DARK, cd)
     val press = 1f + mo["pr"]
@@ -273,16 +273,18 @@ internal fun DrawScope.drawCorner(mo: ArcMotion, mom: CornerMomentum, corner: Of
         val un = mo["un"]
         val lineOn = un > 0.002f
         val hx = mo["hx"]
-        val nudge = cl(-hx, -4f, 6f)
+        val nudge = cl(-hx, -4f, 6f) - pose.ax
         val origin = corner + Offset((sign * CornerMark.HOME - nudge) * u, CornerMark.HOME * u)
         // Recoil: the arrow shoots a little too far left, stretched, then settles.
-        val rx = exp(cl(-hx * 0.022f, -0.06f, 0.1f) * ArcFeel.SQUASH / 1.4f)
+        val rx = exp(cl(-hx * 0.022f, -0.06f, 0.1f) * ArcFeel.SQUASH / 1.4f + pose.ak)
         withTransform({ scale(rx, 1f / rx, origin) }) {
             val rk = mo["rk"]
             val im = mo["im"]
             val bump = 1f + im * smooth((c1 - 0.7f) / 0.3f) * (1f - cl(un * 3f))
-            if (!lineOn) for (i in 0..2) {
-                val p = CornerMark.spot(i, mo["op"], c1, sign)
+            if (!lineOn) for (ch in pose.ord) {
+                val i = ch - '0'
+                // An idle move's offset, mirrored with the dots on the left.
+                val p = CornerMark.spot(i, mo["op"], c1, sign) + Offset(sign * pose.o[i].x, pose.o[i].y)
                 val at = origin + p * u
                 val kk = mom.k[i] * (1f - smooth((c1 - 0.9f) / 0.1f))
                 val e = exp(kk)
@@ -292,9 +294,20 @@ internal fun DrawScope.drawCorner(mo: ArcMotion, mom: CornerMomentum, corner: Of
                 // Thick at the front and thin behind while it moves.
                 val lag = cl(abs(kk) * 2.6f, 0f, 0.82f) * w * 0.5f * rk
                 val ang = mom.dir[i] * 180f / PI.toFloat()
+                // The idle stretch sits inside the main one, along its own way.
+                val ik = pose.k[i]
+                val ia = if (sign > 0f) pose.a[i] else PI.toFloat() - pose.a[i]
+                val turn = ia - mom.dir[i]
+                val ei = exp(ik)
+                val back = cl(abs(ik) * 3.4f, 0f, 0.82f) * w * 0.5f * rk
                 withTransform({
                     rotate(ang, at)
                     scale(e, 1f / e, at)
+                    if (ik != 0f) {
+                        rotate(turn * 180f / PI.toFloat(), at)
+                        scale(ei, 1f / ei, at)
+                        rotate(-turn * 180f / PI.toFloat(), at)
+                    }
                 }) {
                     val fill = cl(mo["fl"])
                     if (fill > 0.001f) drawCircle(CornerMark.DARK.copy(alpha = fill), lerpF(38f, 45f, rk) * CornerMark.M * u, at)
@@ -303,8 +316,9 @@ internal fun DrawScope.drawCorner(mo: ArcMotion, mom: CornerMomentum, corner: Of
                     val ring = Path().apply {
                         fillType = PathFillType.EvenOdd
                         addOval(androidx.compose.ui.geometry.Rect(at.x - outer, at.y - outer, at.x + outer, at.y + outer))
-                        val ix = at.x - lag * u
-                        addOval(androidx.compose.ui.geometry.Rect(ix - inner, at.y - inner, ix + inner, at.y + inner))
+                        val ix = at.x - (lag + back * cos(turn)) * u
+                        val iy = at.y - back * sin(turn) * u
+                        addOval(androidx.compose.ui.geometry.Rect(ix - inner, iy - inner, ix + inner, iy + inner))
                     }
                     drawPath(ring, lerp(lerp(button, lit, rk), CornerMark.WHITE, cl(im * 2.5f) * c1))
                 }
@@ -312,12 +326,14 @@ internal fun DrawScope.drawCorner(mo: ArcMotion, mom: CornerMomentum, corner: Of
             if (lineOn) {
                 val bb = mo["bb"]
                 val (pts, wd) = CornerMark.strand(cl(un), bb)
+                // A whip from an idle flick: thicker at the head, thinner at the tail.
+                if (pose.whip > 0f) for (k in wd.indices) wd[k] *= 1f + pose.whip * lerpF(0.35f, -0.82f, k / (wd.size - 1f))
                 val ink = lerp(CornerMark.LILAC, CornerMark.WHITE, smooth((un - 0.46f) / 0.46f))
                 drawBrush(pts, wd, u, origin, SolidColor(ink))
                 if (bb > 0.02f) for (g in floatArrayOf(-1f, 1f)) {
                     val len = max(0f, bb)
                     val a = pts[0]
-                    val b = Offset(a.x + 48f * CornerMark.M * len, a.y + g * lerpF(30f, 41f, cl(len)) * CornerMark.M * len)
+                    val b = Offset(a.x + 48f * CornerMark.M * len, a.y + g * lerpF(30f, 41f, cl(len)) * CornerMark.M * len * (1f - 0.3f * pose.whip))
                     val m = Offset(lerpF(a.x, b.x, 0.5f), lerpF(a.y, b.y, 0.5f))
                     val bw = floatArrayOf(lerpF(25f, 17f, cl(bb)) * CornerMark.M, lerpF(12f, 14f, cl(bb)) * CornerMark.M, lerpF(3f, 11.5f, cl(bb)) * CornerMark.M)
                     drawBrush(listOf(a, m, b), bw, u, origin, SolidColor(ink))
