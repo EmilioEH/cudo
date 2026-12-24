@@ -1730,19 +1730,21 @@ class ReviewShots {
         compose.onNodeWithText("Frame 5").assertExists()
     }
 
-    /** Settings > Helper with the new switch, the helper on the phone. */
+    /** Settings > Helper with the new switch: on and ready, or dimmed before the download. */
     private fun hautoSettings(screen: String, ready: Boolean) {
         com.emilioeh.cudo.helper.Helper.engineOverride = if (ready) FakeEngine else null
         com.emilioeh.cudo.helper.Helper.refresh(androidx.test.core.app.ApplicationProvider.getApplicationContext())
-        board()
-        compose.mainClock.autoAdvance = false
-        compose.onNodeWithContentDescription("Board menu").performClick()
-        compose.mainClock.advanceTimeBy(500)
-        compose.onNodeWithText("Settings").performClick()
-        compose.mainClock.advanceTimeBy(800)
+        compose.activity.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
+        compose.setContent {
+            CudoTheme(dark = true) {
+                com.emilioeh.cudo.ui.SettingsScreen(com.emilioeh.cudo.data.AppSettings.from(compose.activity), onClose = {})
+            }
+        }
+        bars(keyboard = 0)
         compose.onNodeWithText("Name frames and photos for me").performScrollTo()
-        compose.mainClock.advanceTimeBy(500)
-        captureScreenRoboImage("$OUT/hp-auto-settings-${if (ready) "ready" else "missing"}-$screen.png")
+        compose.waitForIdle()
+        shot("hp-auto-settings-${if (ready) "ready" else "missing"}-$screen")
+        compose.onNodeWithText(if (ready) "For ones still called Frame or Photo. Names you type stay." else "Starts once the helper is downloaded.").assertExists()
     }
 
     private fun hwrap(screen: String) {
