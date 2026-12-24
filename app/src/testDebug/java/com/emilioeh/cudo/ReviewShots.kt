@@ -1637,6 +1637,57 @@ class ReviewShots {
         )
     }
 
+    private val autoList: List<Item> by lazy {
+        listOf(
+            Item("fa", ItemKind.Frame, 0f, 0f, 520f, 380f, title = "Image import failure"),
+            Item("pa1", ItemKind.Photo, -130f, 0f, 200f, 300f, src = "kid.jpg"),
+            Item("pa2", ItemKind.Photo, 130f, 0f, 200f, 300f, src = "land.jpg"),
+            Item("da", ItemKind.Draw, -100f, -40f, 120f, 140f),
+            Item("fb", ItemKind.Frame, 640f, 0f, 520f, 380f, title = "User feature requests"),
+            Item("sb1", ItemKind.Sticky, 530f, -80f, 140f, 140f, text = "Dark mode", color = Palette.BLUE),
+            Item("sb2", ItemKind.Sticky, 700f, -80f, 140f, 140f, text = "Offline maps", color = Palette.YELLOW),
+            Item("sb3", ItemKind.Sticky, 530f, 90f, 140f, 140f, text = "Widgets", color = Palette.BLUE),
+            Item("fc", ItemKind.Frame, 0f, 560f, 300f, 300f, title = "Profile"),
+            Item("tc", ItemKind.Text, 0f, 560f, 200f, 30f, fontSize = 22f, text = "Name"),
+            Item("pd", ItemKind.Photo, 640f, 560f, 300f, 220f, src = "beach.jpg"),
+        )
+    }
+
+    /** Frames and layers with names the helper gave, plus where each row sits, for the auto-naming drawings. */
+    private fun hauto(screen: String) {
+        board(list = autoList)
+        compose.onNodeWithContentDescription("Frames and layers").performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(1500)
+        captureScreenRoboImage("$OUT/hp-auto-tree-$screen.png")
+        val lines = StringBuilder()
+        for (t in listOf("Image import failure", "User feature requests", "Profile", "Photo", "Note: Dark mode", "Drawing")) {
+            compose.onAllNodesWithText(t, substring = false).fetchSemanticsNodes(atLeastOneRootRequired = false).forEach { n ->
+                val b = n.boundsInRoot
+                lines.append("ROWBOUNDS $screen|$t|${b.left}|${b.top}|${b.right}|${b.bottom}\n")
+            }
+        }
+        java.io.File("$OUT/hp-auto-$screen.txt").apply { parentFile?.mkdirs() }.writeText(lines.toString())
+    }
+
+    private fun hwrap(screen: String) {
+        com.emilioeh.cudo.helper.Helper.engineOverride = object : com.emilioeh.cudo.helper.HelperEngine {
+            override suspend fun ask(prompt: String, images: List<ByteArray>): String =
+                if ("Write 3 different names" in prompt || prompt.startsWith("Name a frame")) "Red doodle app layout\nHand drawn figure sketch\nMobile drawing interface" else "Two app screenshots with red marks."
+        }
+        board(selected = "f5", list = photoFrame)
+        tap("Cudo helper")
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Name ideas").performClick()
+        repeat(40) {
+            compose.mainClock.advanceTimeBy(100)
+            Thread.sleep(25)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        compose.mainClock.advanceTimeBy(400)
+        captureScreenRoboImage("$OUT/hp-wrap-$screen.png")
+    }
+
     private fun hdownload(screen: String) {
         withHelper(false)
         board(selected = null, list = pile)
@@ -1719,6 +1770,10 @@ class ReviewShots {
     @Config(qualifiers = REAL_INNER) @Test fun hpFillInner() = hfill("inner")
     @Config(qualifiers = REAL_COVER) @Test fun hpNamesCover() = hnames("cover")
     @Config(qualifiers = REAL_INNER) @Test fun hpNamesInner() = hnames("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun hpAutoCover() = hauto("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun hpAutoInner() = hauto("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun hpWrapCover() = hwrap("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun hpWrapInner() = hwrap("inner")
     @Config(qualifiers = REAL_COVER) @Test fun hpNamesPhotosCover() = hnamesPhotos("cover", false)
     @Config(qualifiers = REAL_COVER) @Test fun hpNamesPhotosFailCover() = hnamesPhotos("cover", true)
     @Config(qualifiers = REAL_COVER) @Test fun hpDownloadingCover() = hdownloading("cover")
