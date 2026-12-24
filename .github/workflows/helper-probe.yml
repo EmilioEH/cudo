@@ -6,19 +6,23 @@ on:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [E2B, E4B]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: pip install -q litert-lm-api huggingface_hub
-      - name: Download Gemma 4 E2B
+      - name: Download Gemma 4 ${{ matrix.model }}
         run: |
           python - <<'PY'
           from huggingface_hub import hf_hub_download
-          for f in ["gemma-4-E2B-it.litertlm"]:
-              print(hf_hub_download("litert-community/gemma-4-E2B-it-litert-lm", f, local_dir="model"))
+          m = "${{ matrix.model }}"
+          print(hf_hub_download(f"litert-community/gemma-4-{m}-it-litert-lm", f"gemma-4-{m}-it.litertlm", local_dir="model"))
           PY
       - name: Fetch sample photos
         run: |
@@ -26,7 +30,5 @@ jobs:
           curl -sL -o dog.jpg https://picsum.photos/id/237/1024/768
           curl -sL -o valley.jpg https://picsum.photos/id/1018/1024/768
           curl -sL -o desk.jpg https://picsum.photos/id/0/1024/768
-          curl -sL -o city.jpg https://picsum.photos/id/1067/1024/768
-          for f in dog valley desk city; do python -c "import base64,sys;print('IMG-$f', base64.b64encode(open('$f.jpg','rb').read()[:400000]).decode())" | head -c 600000; echo; done
       - name: Run prompts
-        run: python tools/helper-probe/probe5.py model/gemma-4-E2B-it.litertlm
+        run: python tools/helper-probe/probe6.py model/gemma-4-${{ matrix.model }}-it.litertlm ${{ matrix.model }}
