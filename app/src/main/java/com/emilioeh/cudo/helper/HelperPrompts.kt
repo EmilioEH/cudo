@@ -119,6 +119,7 @@ ${numbered(texts)}
         if (alone && holds.isNotBlank()) sb.append("The $thing holds $holds.\n")
         if (current.isNotBlank() && !Regex("(Frame|Photo)( \\d+)?").matches(current)) sb.append("Its name now is \"$current\".\n")
         sb.append("Write 3 different names for this $thing, each 2 to 4 words, in sentence case, saying what the $thing ${if (thing == "frame") "is about" else "shows"}, the way someone would name a folder. ")
+        if (thing == "picture") sb.append("If the picture has words in it, say what those words are about. Don't name it by its colors or drawing style. ")
         sb.append("Never use vague words like collection, space, memories, visual, creative, ideas or board.\n")
         if (avoid.isNotEmpty()) sb.append("Don't repeat these names: ").append(avoid.joinToString(", ")).append(".\n")
         sb.append("Reply with exactly 3 lines, one name per line, and nothing else.")

@@ -1558,9 +1558,12 @@ class ReviewShots {
         if (!on) com.emilioeh.cudo.helper.Helper.refresh(androidx.test.core.app.ApplicationProvider.getApplicationContext())
     }
 
+    @org.junit.Before fun noAutoNames() = autoNames(false)
+
     @org.junit.After fun noHelper() {
         com.emilioeh.cudo.helper.Helper.hold = null
         com.emilioeh.cudo.helper.Helper.engineOverride = null
+        com.emilioeh.cudo.helper.Helper.refresh(androidx.test.core.app.ApplicationProvider.getApplicationContext())
     }
 
     private fun hcard(screen: String) {
