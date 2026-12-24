@@ -221,6 +221,7 @@ class BoardHelper(
     /** Name ideas for a frame, or why there are none. Never quietly empty. */
     suspend fun nameIdeas(frameId: String): NameResult {
         val f = editor.items.firstOrNull { it.id == frameId } ?: return NameResult.Problem("This frame is gone")
+        if (f.kind == ItemKind.Photo) return photoNames(f)
         val inside = insideFrame(f, editor.items)
         if (inside.isEmpty()) return NameResult.Problem("Put something in the frame first, like notes or photos")
         val words = inside.mapNotNull { it.text.takeIf { t -> it.kind.hasText && t.isNotBlank() } ?: it.title.takeIf { t -> it.kind == ItemKind.Frame && t.isNotBlank() } }.take(30)
@@ -254,6 +255,65 @@ class BoardHelper(
         }
         offered.getValue(frameId).addAll(names)
         return NameResult.Ideas(names)
+    }
+
+    /** Name ideas for one photo, from a picture of it as it shows on the board. */
+    private suspend fun photoNames(p: Item): NameResult {
+        val pictures = framePictures(p)
+        if (pictures.isEmpty()) return NameResult.Problem("This photo couldn't be read just now. Tap refresh to try again.")
+        val avoid = offered.getOrPut(p.id) { ArrayList() }.takeLast(9)
+        var about = ""
+        var problem: Throwable? = null
+        val answer = runCatching {
+            val got = Helper.chat(context, pictures.take(1), listOf(HelperPrompts.photoLook(), HelperPrompts.namesAsk(emptyList(), "", p.title, avoid, alone = false, thing = "picture")))
+            about = got.first()
+            got.last()
+        }.onFailure { if (it is CancellationException) throw it; problem = it }.getOrNull()
+        var names = answer?.let { HelperPrompts.parseNames(it) }.orEmpty()
+        if (names.size < 2) {
+            val again = runCatching { Helper.ask(context, HelperPrompts.namesRetry(about, emptyList(), avoid, thing = "picture")) }
+                .onFailure { if (it is CancellationException) throw it; problem = problem ?: it }.getOrNull()
+            names = (names + again?.let { HelperPrompts.parseNames(it) }.orEmpty()).distinctBy { it.lowercase() }.take(3)
+            if (names.isEmpty()) {
+                Helper.noteProblem(context, problem, if (answer == null && again == null) "Photo names" else "Photo names got no names back: " + (again ?: answer ?: "").replace('\n', ' ').take(80))
+                return if (answer == null && again == null) NameResult.Problem("The helper couldn't run just now. Tap refresh to try again.")
+                else NameResult.Problem("No names came back this time. Tap refresh to try again.")
+            }
+        }
+        offered.getValue(p.id).addAll(names)
+        return NameResult.Ideas(names)
+    }
+
+    /** Items the helper already tried to name on this board, so each gets one try. */
+    private val autoTried = HashSet<String>()
+
+    /** The id the layers list is renaming right now; the helper leaves it alone. */
+    var renamingId: String? = null
+
+    /** Frames and photos still called something like "Frame 5" or "Photo", in the order they were added. */
+    fun autoNameNext(): Item? {
+        val hid = com.emilioeh.cudo.model.hiddenIds(editor.items)
+        return editor.items.firstOrNull { it.hasStockName() && it.id !in autoTried && it.id !in hid && it.id != renamingId && it.id != editor.editingId && nameable(it) }
+    }
+
+    /** A frame needs something in it, and a photo needs its picture. */
+    private fun nameable(it: Item) = when (it.kind) {
+        ItemKind.Frame -> insideFrame(it, editor.items).isNotEmpty()
+        ItemKind.Photo -> it.src.isNotEmpty() || it.isStitch || it.isCollage
+        else -> false
+    }
+
+    /**
+     * Names the next frame or photo that still has a stock name, with the first of its name
+     * ideas. Each item gets one try per visit to the board. True when a name was given.
+     */
+    suspend fun autoName(): Boolean {
+        if (!ready || job?.isActive == true) return false
+        val item = autoNameNext() ?: return false
+        autoTried += item.id
+        val result = runCatching { nameIdeas(item.id) }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+        val name = (result as? NameResult.Ideas)?.names?.firstOrNull() ?: return false
+        return editor.autoName(item.id, name)
     }
 
     private fun kindWord(k: ItemKind) = when (k) {

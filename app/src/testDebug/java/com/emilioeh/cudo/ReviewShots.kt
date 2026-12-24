@@ -7,6 +7,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollToNode
@@ -1544,7 +1546,14 @@ class ReviewShots {
         }
     }
 
+    /** Turns the helper's auto-naming on or off, so shots of other things keep their stock names. */
+    private fun autoNames(on: Boolean) {
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<Context>()
+        app.getSharedPreferences("cudo_prefs", Context.MODE_PRIVATE).edit().putBoolean("helper_auto_name", on).commit()
+    }
+
     private fun withHelper(on: Boolean = true) {
+        autoNames(false)
         com.emilioeh.cudo.helper.Helper.engineOverride = if (on) FakeEngine else null
         if (!on) com.emilioeh.cudo.helper.Helper.refresh(androidx.test.core.app.ApplicationProvider.getApplicationContext())
     }
@@ -1610,6 +1619,7 @@ class ReviewShots {
     }
 
     private fun hnamesPhotos(screen: String, fail: Boolean) {
+        autoNames(false)
         com.emilioeh.cudo.helper.Helper.engineOverride = if (fail) object : com.emilioeh.cudo.helper.HelperEngine {
             override suspend fun ask(prompt: String, images: List<ByteArray>): String = error("GPU vision failed")
         } else FakeEngine
@@ -1638,39 +1648,102 @@ class ReviewShots {
     }
 
     private val autoList: List<Item> by lazy {
+        val h = com.emilioeh.cudo.model.NameBy.HELPER
         listOf(
-            Item("fa", ItemKind.Frame, 0f, 0f, 520f, 380f, title = "Image import failure"),
-            Item("pa1", ItemKind.Photo, -130f, 0f, 200f, 300f, src = "kid.jpg"),
-            Item("pa2", ItemKind.Photo, 130f, 0f, 200f, 300f, src = "land.jpg"),
+            Item("fa", ItemKind.Frame, 0f, 0f, 520f, 380f, title = "Image import failure", nameBy = h),
+            Item("pa1", ItemKind.Photo, -130f, 0f, 200f, 300f, src = "kid.jpg", title = "Undo button screen", nameBy = h),
+            Item("pa2", ItemKind.Photo, 130f, 0f, 200f, 300f, src = "land.jpg", title = "Drop error screen", nameBy = h),
             Item("da", ItemKind.Draw, -100f, -40f, 120f, 140f),
-            Item("fb", ItemKind.Frame, 640f, 0f, 520f, 380f, title = "User feature requests"),
+            Item("fb", ItemKind.Frame, 640f, 0f, 520f, 380f, title = "User feature requests", nameBy = h),
             Item("sb1", ItemKind.Sticky, 530f, -80f, 140f, 140f, text = "Dark mode", color = Palette.BLUE),
             Item("sb2", ItemKind.Sticky, 700f, -80f, 140f, 140f, text = "Offline maps", color = Palette.YELLOW),
             Item("sb3", ItemKind.Sticky, 530f, 90f, 140f, 140f, text = "Widgets", color = Palette.BLUE),
-            Item("fc", ItemKind.Frame, 0f, 560f, 300f, 300f, title = "Profile"),
+            Item("fc", ItemKind.Frame, 0f, 560f, 300f, 300f, title = "Profile", nameBy = com.emilioeh.cudo.model.NameBy.YOU),
             Item("tc", ItemKind.Text, 0f, 560f, 200f, 30f, fontSize = 22f, text = "Name"),
-            Item("pd", ItemKind.Photo, 640f, 560f, 300f, 220f, src = "beach.jpg"),
+            Item("pd", ItemKind.Photo, 640f, 560f, 300f, 220f, src = "beach.jpg", title = "Green hills and sun", nameBy = h),
         )
     }
 
-    /** Frames and layers with names the helper gave, plus where each row sits, for the auto-naming drawings. */
+    /** Steps the clock by hand: a blinking cursor keeps the test from ever settling. */
+    private fun step(ms: Int) {
+        repeat(ms / 100) {
+            compose.mainClock.advanceTimeBy(100)
+            Thread.sleep(20)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+    }
+
+    /** Frames and layers with names the helper gave: a sparkle at the end of each, none on Profile; then renaming one. */
     private fun hauto(screen: String) {
+        withHelper()
         board(list = autoList)
         compose.onNodeWithContentDescription("Frames and layers").performClick()
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(1500)
         captureScreenRoboImage("$OUT/hp-auto-tree-$screen.png")
-        val lines = StringBuilder()
-        for (t in listOf("Image import failure", "User feature requests", "Profile", "Photo", "Note: Dark mode", "Drawing")) {
-            compose.onAllNodesWithText(t, substring = false).fetchSemanticsNodes(atLeastOneRootRequired = false).forEach { n ->
-                val b = n.boundsInRoot
-                lines.append("ROWBOUNDS $screen|$t|${b.left}|${b.top}|${b.right}|${b.bottom}\n")
-            }
-        }
-        java.io.File("$OUT/hp-auto-$screen.txt").apply { parentFile?.mkdirs() }.writeText(lines.toString())
+        // Five helper names: two frames and three photos. Profile was typed, so it has none.
+        compose.onAllNodesWithContentDescription("Named by the helper").assertCountEquals(5)
+        compose.onNodeWithText("Undo button screen").assertExists()
+        compose.mainClock.autoAdvance = false
+        compose.onAllNodesWithContentDescription("Named by the helper")[1].performClick()
+        step(3000)
+        captureScreenRoboImage("$OUT/hp-auto-rename-$screen.png")
+        compose.onNodeWithContentDescription("Name idea: Wish list").assertExists()
+        compose.onNodeWithContentDescription("Name idea: Wish list").performClick()
+        step(1500)
+        compose.onNodeWithText("Wish list").assertExists()
+        // Your pick is your name: one sparkle fewer.
+        compose.onAllNodesWithContentDescription("Named by the helper").assertCountEquals(4)
+        captureScreenRoboImage("$OUT/hp-auto-picked-$screen.png")
+    }
+
+    /** The helper naming a stock frame and its photos on its own, a few seconds after the board goes still. */
+    private fun hautoLive(screen: String) {
+        com.emilioeh.cudo.helper.Helper.engineOverride = FakeEngine
+        autoNames(true)
+        board(list = photoFrame)
+        compose.mainClock.autoAdvance = false
+        step(4000)
+        // Nothing yet: the board has been still for under 5 seconds.
+        compose.onNodeWithText("App feedback").assertDoesNotExist()
+        step(30_000)
+        compose.onNodeWithContentDescription("Frames and layers").performClick()
+        step(1500)
+        captureScreenRoboImage("$OUT/hp-auto-live-$screen.png")
+        // The frame and both photos are named, one at a time.
+        compose.onAllNodesWithContentDescription("Named by the helper").assertCountEquals(3)
+    }
+
+    /** With auto-naming off, stock names stay. */
+    private fun hautoOff() {
+        com.emilioeh.cudo.helper.Helper.engineOverride = FakeEngine
+        autoNames(false)
+        board(list = photoFrame)
+        compose.mainClock.autoAdvance = false
+        step(20_000)
+        compose.onNodeWithContentDescription("Frames and layers").performClick()
+        step(1500)
+        compose.onAllNodesWithContentDescription("Named by the helper").assertCountEquals(0)
+        compose.onNodeWithText("Frame 5").assertExists()
+    }
+
+    /** Settings > Helper with the new switch, the helper on the phone. */
+    private fun hautoSettings(screen: String, ready: Boolean) {
+        com.emilioeh.cudo.helper.Helper.engineOverride = if (ready) FakeEngine else null
+        com.emilioeh.cudo.helper.Helper.refresh(androidx.test.core.app.ApplicationProvider.getApplicationContext())
+        board()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Board menu").performClick()
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText("Settings").performClick()
+        compose.mainClock.advanceTimeBy(800)
+        compose.onNodeWithText("Name frames and photos for me").performScrollTo()
+        compose.mainClock.advanceTimeBy(500)
+        captureScreenRoboImage("$OUT/hp-auto-settings-${if (ready) "ready" else "missing"}-$screen.png")
     }
 
     private fun hwrap(screen: String) {
+        autoNames(false)
         com.emilioeh.cudo.helper.Helper.engineOverride = object : com.emilioeh.cudo.helper.HelperEngine {
             override suspend fun ask(prompt: String, images: List<ByteArray>): String =
                 if ("Write 3 different names" in prompt || prompt.startsWith("Name a frame")) "Red doodle app layout\nHand drawn figure sketch\nMobile drawing interface" else "Two app screenshots with red marks."
@@ -1772,6 +1845,12 @@ class ReviewShots {
     @Config(qualifiers = REAL_INNER) @Test fun hpNamesInner() = hnames("inner")
     @Config(qualifiers = REAL_COVER) @Test fun hpAutoCover() = hauto("cover")
     @Config(qualifiers = REAL_INNER) @Test fun hpAutoInner() = hauto("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun hpAutoLiveCover() = hautoLive("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun hpAutoLiveInner() = hautoLive("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun hpAutoOff() = hautoOff()
+    @Config(qualifiers = REAL_COVER) @Test fun hpAutoSettingsReadyCover() = hautoSettings("cover", true)
+    @Config(qualifiers = REAL_INNER) @Test fun hpAutoSettingsReadyInner() = hautoSettings("inner", true)
+    @Config(qualifiers = REAL_COVER) @Test fun hpAutoSettingsMissingCover() = hautoSettings("cover", false)
     @Config(qualifiers = REAL_COVER) @Test fun hpWrapCover() = hwrap("cover")
     @Config(qualifiers = REAL_INNER) @Test fun hpWrapInner() = hwrap("inner")
     @Config(qualifiers = REAL_COVER) @Test fun hpNamesPhotosCover() = hnamesPhotos("cover", false)

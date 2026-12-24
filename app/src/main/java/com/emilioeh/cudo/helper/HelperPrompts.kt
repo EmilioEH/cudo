@@ -106,14 +106,19 @@ ${numbered(texts)}
         return "$intro$holding\n$ask"
     }
 
-    /** The ask for names, after [namesLook] or on its own ([alone]) for a frame of words. */
-    fun namesAsk(texts: List<String>, holds: String, current: String, avoid: List<String>, alone: Boolean): String {
+    /** The first turn for a photo: what the picture shows, with any words read out. */
+    fun photoLook(): String =
+        "This is one picture on a whiteboard app. It may be a photo, a screenshot or a drawing.\n" +
+            "First answer in one sentence: what does the picture show? Read any words in it, and if it's a screenshot, say which app or screen it is."
+
+    /** The ask for names, after [namesLook] or [photoLook], or on its own ([alone]) for a frame of words. */
+    fun namesAsk(texts: List<String>, holds: String, current: String, avoid: List<String>, alone: Boolean, thing: String = "frame"): String {
         val sb = StringBuilder()
-        if (alone) sb.append("You name frames on a whiteboard.\n")
-        if (texts.isNotEmpty()) sb.append("Text in the frame:\n").append(numbered(texts)).append("\n")
-        if (alone && holds.isNotBlank()) sb.append("The frame holds $holds.\n")
-        if (current.isNotBlank() && !Regex("Frame( \\d+)?").matches(current)) sb.append("Its name now is \"$current\".\n")
-        sb.append("Write 3 different names for this frame, each 2 to 4 words, in sentence case, saying what the frame is about, the way someone would name a folder. ")
+        if (alone) sb.append("You name ${thing}s on a whiteboard.\n")
+        if (texts.isNotEmpty()) sb.append("Text in the $thing:\n").append(numbered(texts)).append("\n")
+        if (alone && holds.isNotBlank()) sb.append("The $thing holds $holds.\n")
+        if (current.isNotBlank() && !Regex("(Frame|Photo)( \\d+)?").matches(current)) sb.append("Its name now is \"$current\".\n")
+        sb.append("Write 3 different names for this $thing, each 2 to 4 words, in sentence case, saying what the $thing ${if (thing == "frame") "is about" else "shows"}, the way someone would name a folder. ")
         sb.append("Never use vague words like collection, space, memories, visual, creative, ideas or board.\n")
         if (avoid.isNotEmpty()) sb.append("Don't repeat these names: ").append(avoid.joinToString(", ")).append(".\n")
         sb.append("Reply with exactly 3 lines, one name per line, and nothing else.")
@@ -121,10 +126,10 @@ ${numbered(texts)}
     }
 
     /** A last, plain try when the answer held no usable names. */
-    fun namesRetry(about: String, texts: List<String>, avoid: List<String>): String {
-        val sb = StringBuilder("Name a frame on a whiteboard in 2 to 4 words.\n")
-        if (about.isNotBlank()) sb.append("The frame shows: ").append(about.replace('\n', ' ').take(300)).append("\n")
-        if (texts.isNotEmpty()) sb.append("Text in the frame:\n").append(numbered(texts)).append("\n")
+    fun namesRetry(about: String, texts: List<String>, avoid: List<String>, thing: String = "frame"): String {
+        val sb = StringBuilder("Name a $thing on a whiteboard in 2 to 4 words.\n")
+        if (about.isNotBlank()) sb.append("The $thing shows: ").append(about.replace('\n', ' ').take(300)).append("\n")
+        if (texts.isNotEmpty()) sb.append("Text in the $thing:\n").append(numbered(texts)).append("\n")
         if (avoid.isNotEmpty()) sb.append("Don't repeat these names: ").append(avoid.joinToString(", ")).append(".\n")
         sb.append("Write 3 names, one per line. Write only the names: no numbers, no quotes, no code, no other words.")
         return sb.toString()

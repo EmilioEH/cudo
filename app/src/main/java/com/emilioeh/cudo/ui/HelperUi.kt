@@ -380,7 +380,7 @@ val LocalNameIdeas = compositionLocalOf<NameIdeasSource?> { null }
 
 /** A row of name ideas under a frame's name while you rename it; a tap uses one. */
 @Composable
-fun NameIdeas(frameId: String, onPick: (String) -> Unit, modifier: Modifier = Modifier) {
+fun NameIdeas(frameId: String, onPick: (String) -> Unit, modifier: Modifier = Modifier, compact: Boolean = false) {
     val source = LocalNameIdeas.current ?: return
     val scheme = MaterialTheme.colorScheme
     var round by remember { mutableIntStateOf(0) }
@@ -400,39 +400,54 @@ fun NameIdeas(frameId: String, onPick: (String) -> Unit, modifier: Modifier = Mo
         }
         loading = false
     }
-    Row(modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-        Glyph(HelperGlyphs.SPARKLE, 18.dp, scheme.primary)
-        Spacer(Modifier.width(8.dp))
+    // The ideas wrap onto more lines rather than running off the edge; refresh stays at the end of the first.
+    Row(modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.Top) {
+        if (!compact) {
+            Box(Modifier.height(40.dp), contentAlignment = Alignment.Center) { Glyph(HelperGlyphs.SPARKLE, 18.dp, scheme.primary) }
+            Spacer(Modifier.width(8.dp))
+        }
         val problem = (ideas as? NameResult.Problem)?.takeIf { source.ready && !loading }
-        if (problem != null) Text(problem.why, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 2, modifier = Modifier.weight(1f))
-        else Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        @Composable
+        fun Note(words: String) = Box(Modifier.heightIn(min = 40.dp), contentAlignment = Alignment.CenterStart) {
+            Text(words, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 2)
+        }
+        if (problem != null) Box(Modifier.weight(1f)) { Note(problem.why) }
+        else FlowRow(
+            Modifier.weight(1f).padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             @Composable
             fun Chip(label: String, onClick: () -> Unit) {
                 Box(
                     Modifier
-                        .height(32.dp)
+                        .heightIn(min = 32.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .border(1.dp, scheme.outlineVariant, RoundedCornerShape(16.dp))
                         .background(scheme.surfaceContainerHigh)
                         .clickable(role = Role.Button, onClick = onClick)
                         .semantics { contentDescription = "Name idea: $label" }
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text(label, style = MaterialTheme.typography.labelMedium, color = scheme.onSurface, maxLines = 1) }
+                ) { Text(label, style = MaterialTheme.typography.labelMedium, color = scheme.onSurface) }
             }
             when {
                 !source.ready -> Chip("Get name ideas", source.askDownload)
-                loading -> Text(if (warm) "Thinking of names…" else "Starting the helper…", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                loading -> Box(Modifier.height(32.dp), contentAlignment = Alignment.CenterStart) {
+                    Text(if (warm) "Thinking of names…" else "Starting the helper…", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                }
                 else -> when (val r = ideas) {
                     is NameResult.Ideas -> r.names.forEach { idea -> Chip(idea) { onPick(idea) } }
                     is NameResult.Problem -> {}
-                    null -> Text("Thinking of names…", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    null -> Box(Modifier.height(32.dp), contentAlignment = Alignment.CenterStart) {
+                        Text("Thinking of names…", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    }
                 }
             }
         }
         if (source.ready && !loading) {
             Box(
-                Modifier.size(36.dp).clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button) { round++ }.semantics { contentDescription = "More name ideas" },
+                Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).clickable(role = Role.Button) { round++ }.semantics { contentDescription = "More name ideas" },
                 contentAlignment = Alignment.Center,
             ) { Glyph(HelperGlyphs.REFRESH, 20.dp, scheme.onSurfaceVariant) }
         }

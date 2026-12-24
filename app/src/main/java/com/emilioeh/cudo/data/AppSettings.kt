@@ -60,6 +60,15 @@ class AppSettings(private val prefs: SharedPreferences) {
     private var snapState by mutableStateOf(prefs.getBoolean(K_SNAP, true))
     private var wifiOnlyState by mutableStateOf(prefs.getBoolean(K_HELPER_WIFI, true))
     private var sparkleState by mutableStateOf(prefs.getBoolean(K_HELPER_SPARKLE, true))
+    private var autoNameState by mutableStateOf(prefs.getBoolean(K_HELPER_AUTONAME, true))
+
+    /** The helper names frames and photos that still have a stock name. */
+    var helperAutoName: Boolean
+        get() = autoNameState
+        set(v) {
+            autoNameState = v
+            prefs.edit().putBoolean(K_HELPER_AUTONAME, v).apply()
+        }
 
     /** The helper downloads only over Wi-Fi. */
     var helperWifiOnly: Boolean
@@ -142,5 +151,6 @@ class AppSettings(private val prefs: SharedPreferences) {
         private const val K_ARC_LEFT = "arc_left"
         private const val K_HELPER_WIFI = "helper_wifi_only"
         private const val K_HELPER_SPARKLE = "helper_sparkle"
+        private const val K_HELPER_AUTONAME = "helper_auto_name"
     }
 }

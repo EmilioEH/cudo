@@ -31,6 +31,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -121,11 +122,12 @@ fun SettingsScreen(settings: AppSettings, onClose: () -> Unit) {
 
 /** An on/off setting: its name and what it does, with a switch at the end. */
 @Composable
-private fun Toggle(name: String, help: String, on: Boolean, onChange: (Boolean) -> Unit) {
+private fun Toggle(name: String, help: String, on: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Switch) { onChange(!on) }
+            .graphicsLayer { alpha = if (enabled) 1f else 0.38f }
+            .clickable(enabled = enabled, role = Role.Switch) { onChange(!on) }
             .semantics(mergeDescendants = true) {
                 contentDescription = name
                 stateDescription = if (on) "On" else "Off"
@@ -137,7 +139,7 @@ private fun Toggle(name: String, help: String, on: Boolean, onChange: (Boolean) 
             Text(name, style = MaterialTheme.typography.labelLarge)
             Text(help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        androidx.compose.material3.Switch(checked = on, onCheckedChange = null)
+        androidx.compose.material3.Switch(checked = on, onCheckedChange = null, enabled = enabled)
     }
 }
 
@@ -242,4 +244,11 @@ private fun HelperSection(settings: AppSettings) {
     }
     Toggle("Download only on Wi-Fi", "Waits for Wi-Fi to fetch the helper.", settings.helperWifiOnly) { settings.helperWifiOnly = it }
     Toggle("Show the sparkle button", "In the bottom bar of every board.", settings.helperSparkle) { settings.helperSparkle = it }
+    val helperReady = state == com.emilioeh.cudo.helper.HelperState.Ready
+    Toggle(
+        "Name frames and photos for me",
+        if (helperReady) "For ones still called Frame or Photo. Names you type stay." else "Starts once the helper is downloaded.",
+        settings.helperAutoName,
+        enabled = helperReady,
+    ) { settings.helperAutoName = it }
 }

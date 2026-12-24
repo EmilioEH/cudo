@@ -315,7 +315,7 @@ fun BoardScreen(
             runCatching {
                 val job = Exporter.frameJob(editor.items, frame)
                 val longest = maxOf(job.area.width, job.area.height).coerceAtLeast(1f)
-                val scale = 2048f / longest
+                val scale = (if (frame.kind == com.emilioeh.cudo.model.ItemKind.Photo) 1024f else 2048f) / longest
                 val source = ExportPhotos(photosDir, helperPhotos.value)
                 source.load(job, scale)
                 helperPainter.photos = source
@@ -326,6 +326,8 @@ fun BoardScreen(
                     return java.io.ByteArrayOutputStream().use { out -> small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out); out.toByteArray() }
                 }
                 val out = mutableListOf(jpeg(full, 1024))
+                // A photo is one picture: itself, with any marks drawn over it.
+                if (frame.kind != com.emilioeh.cudo.model.ItemKind.Frame) return@runCatching out.toList()
                 // Each photo up close, with any marks drawn over it, the biggest first.
                 val photos = com.emilioeh.cudo.model.insideFrame(frame, editor.items).filter { it.kind == com.emilioeh.cudo.model.ItemKind.Photo }
                     .sortedByDescending { it.w * it.h }.take(3)
@@ -357,6 +359,22 @@ fun BoardScreen(
         if (com.emilioeh.cudo.helper.Helper.state == com.emilioeh.cudo.helper.HelperState.Ready) helper.onReady()
     }
     val nameIdeas = NameIdeasSource(helper.ready, helper::nameIdeas) { helper.whenReady { } }
+    // Frames and photos still called something like "Frame 5" or "Photo" get the helper's name,
+    // one at a time, once the board has been still for a few seconds. Names you typed stay.
+    var autoNaming by remember { mutableStateOf(false) }
+    LaunchedEffect(editor.items, settings.helperAutoName, helper.ready, autoNaming, helper.busy) {
+        if (autoNaming || !settings.helperAutoName || !helper.ready || helper.busy != null) return@LaunchedEffect
+        if (helper.autoNameNext() == null) return@LaunchedEffect
+        kotlinx.coroutines.delay(AUTO_NAME_WAIT_MS)
+        autoNaming = true
+        scope.launch {
+            try {
+                helper.autoName()
+            } finally {
+                autoNaming = false
+            }
+        }
+    }
     var importing by remember { mutableStateOf(0) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS)) { uris ->
         val dir = photosDir
@@ -1803,3 +1821,6 @@ private fun ZoomReadout(editor: BoardEditor, modifier: Modifier = Modifier) {
 
 /** The rail's first icon while the pencil is out: it puts the pencil away. */
 internal const val STOP_DRAWING = "Stop drawing"
+
+/** How long the board stays still before the helper names a frame or photo. */
+const val AUTO_NAME_WAIT_MS = 5_000L

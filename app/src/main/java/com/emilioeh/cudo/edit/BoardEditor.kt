@@ -17,6 +17,7 @@ import com.emilioeh.cudo.model.Device
 import com.emilioeh.cudo.model.History
 import com.emilioeh.cudo.model.Item
 import com.emilioeh.cudo.model.ItemKind
+import com.emilioeh.cudo.model.NameBy
 import com.emilioeh.cudo.model.Look
 import com.emilioeh.cudo.model.Palette
 import com.emilioeh.cudo.model.Route
@@ -1930,7 +1931,7 @@ class BoardEditor(
     }
 
     /** Names the selected frame. */
-    fun setTitle(title: String) = restyle { if (it.kind == ItemKind.Frame) it.copy(title = title.trim()) else it }
+    fun setTitle(title: String) = restyle { if (it.kind == ItemKind.Frame) it.copy(title = title.trim(), nameBy = NameBy.YOU) else it }
 
     /** Changes the selected item's look as one undo step. Text is measured again. */
     fun restyle(block: (Item) -> Item) {
@@ -2024,8 +2025,28 @@ class BoardEditor(
     }
 
     /** Names a frame by its id, from the layers list. */
-    fun renameFrame(id: String, title: String) {
-        change { list -> list.map { if (it.id == id && it.kind == ItemKind.Frame) it.copy(title = title.trim()) else it } }
+    fun renameFrame(id: String, title: String) = rename(id, title)
+
+    /** Names a frame or photo as you typed or picked it; the helper's sparkle goes and it never renames it. */
+    fun rename(id: String, title: String) {
+        val name = title.trim()
+        // Leaving a name as it was keeps it as it was, helper's sparkle and all.
+        change { list -> list.map { if (it.id == id && (it.kind == ItemKind.Frame || it.kind == ItemKind.Photo) && name != it.title) it.copy(title = name, nameBy = NameBy.YOU) else it } }
+    }
+
+    /**
+     * The helper's name for a frame or photo that still has a stock name. It isn't an undo step,
+     * and undo and redo keep it. False when the item is gone, renamed meanwhile, or being dragged.
+     */
+    fun autoName(id: String, title: String): Boolean {
+        val name = title.trim()
+        if (liveBefore != null || name.isEmpty()) return false
+        val now = items.firstOrNull { it.id == id } ?: return false
+        if (!now.hasStockName()) return false
+        fun named(list: List<Item>) = list.map { if (it.id == id && it.hasStockName()) it.copy(title = name, nameBy = NameBy.HELPER) else it }
+        items = named(items)
+        history.patch(::named)
+        return true
     }
 
     /** Turns clipping on or off for the picked frames. */

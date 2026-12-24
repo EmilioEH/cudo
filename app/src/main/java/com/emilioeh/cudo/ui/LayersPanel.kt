@@ -112,6 +112,7 @@ private val inOutCubic = Easing { p -> if (p < 0.5f) 4f * p * p * p else 1f - (-
 internal fun layerName(item: Item): String {
     val words = when (item.kind) {
         ItemKind.Frame -> item.frameTitle()
+        ItemKind.Photo -> item.title.trim()
         ItemKind.Sticky, ItemKind.Text -> item.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
         ItemKind.Icon -> item.glyph.replace('_', ' ')
         else -> ""
@@ -119,7 +120,7 @@ internal fun layerName(item: Item): String {
     val kind = if (item.kind == ItemKind.Sticky) "Note" else kindName(item)
     return when {
         words.isEmpty() -> kind
-        item.kind == ItemKind.Frame -> words
+        item.kind == ItemKind.Frame || item.kind == ItemKind.Photo -> words
         else -> "$kind: ${words.take(40)}"
     }
 }
@@ -469,9 +470,10 @@ fun LayersPanel(
                     open = unfolded(node),
                     renaming = renaming == node.item.id,
                     onRename = { t ->
-                        if (t != null) editor.renameFrame(node.item.id, t)
+                        if (t != null) editor.rename(node.item.id, t)
                         renaming = null
                     },
+                    onStartRename = { renaming = node.item.id },
                     onToggle = { toggle(node.item.id) },
                     onTap = { onGo(node.item.id) },
                     onHide = { editor.setHidden(node.item.id, !node.item.hidden) },
@@ -505,7 +507,7 @@ fun LayersPanel(
                                     val to = landing()
                                     val at = rows.indexOfFirst { it.key == node.item.id }
                                     if (moved < 8.dp.toPx()) {
-                                        if (node.isFrame) renaming = node.item.id
+                                        if (node.isFrame || node.item.kind == ItemKind.Photo) renaming = node.item.id
                                     } else if (to >= 0 && at >= 0 && to != at) {
                                         val target = rows[to].node
                                         if (target != null) {
@@ -600,6 +602,7 @@ private fun LayerRowView(
     open: Boolean,
     renaming: Boolean,
     onRename: (String?) -> Unit,
+    onStartRename: () -> Unit,
     onToggle: () -> Unit,
     onTap: () -> Unit,
     onHide: () -> Unit,
@@ -611,7 +614,7 @@ private fun LayerRowView(
     val frame = node.isFrame
     val dim by animateFloatAsState(if (hidden) 0.5f else 1f, tween(150), label = "dim")
     val turn by animateFloatAsState(if (open) 90f else 0f, spring(PANEL_DAMPING, PANEL_STIFFNESS), label = "turn")
-    Box(modifier.padding(horizontal = 6.dp)) {
+    Column(modifier.padding(horizontal = 6.dp)) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -645,7 +648,7 @@ private fun LayerRowView(
             }
             Column(Modifier.padding(start = 10.dp).weight(1f).graphicsLayer { alpha = dim }) {
                 if (renaming) {
-                    RenameField(item.frameTitle(), onRename)
+                    RenameField(if (frame) item.frameTitle() else item.title.ifBlank { kindName(item) }, if (frame) "Frame name" else "Photo name", frame, onRename)
                 } else {
                     Text(
                         layerName(item),
@@ -667,6 +670,17 @@ private fun LayerRowView(
                     Text(sub, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1)
                 }
             }
+            if (item.helperNamed && !renaming) {
+                // The helper chose this name; tapping the sparkle renames it, and it goes once you do.
+                Box(
+                    Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(role = Role.Button, onClickLabel = "Rename", onClick = onStartRename)
+                        .semantics { contentDescription = "Named by the helper" },
+                    contentAlignment = Alignment.Center,
+                ) { Glyph(HelperGlyphs.SPARKLE, 15.dp, scheme.primary.copy(alpha = 0.85f)) }
+            }
             if (picked) {
                 // Hide and lock on the picked row; each icon swaps with the rail's fade and grow.
                 SwapButton(item.hidden, ToolIcons.EyeOff, ToolIcons.Eye, if (item.hidden) "Show" else "Hide", onHide)
@@ -676,6 +690,11 @@ private fun LayerRowView(
                 if (item.hidden) Icon(ToolIcons.EyeOff, contentDescription = "Hidden", tint = scheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp).size(16.dp))
                 if (item.locked) Icon(ToolIcons.Lock, contentDescription = "Locked", tint = scheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp).size(16.dp))
             }
+        }
+        if (renaming) {
+            // Name ideas under the name being changed, wrapped to the panel's width.
+            val th = if (frame) 40.dp else 26.dp
+            NameIdeas(item.id, onPick = { onRename(it) }, compact = true, modifier = Modifier.padding(start = 2.dp + 16.dp * depth + 28.dp + thumbWidth(item, th) + 10.dp, end = 4.dp, bottom = 4.dp))
         }
     }
 }
@@ -702,7 +721,7 @@ private fun SwapButton(on: Boolean, onIcon: ImageVector, offIcon: ImageVector, d
 }
 
 @Composable
-private fun RenameField(start: String, onDone: (String?) -> Unit) {
+private fun RenameField(start: String, label: String, frame: Boolean, onDone: (String?) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     var text by remember { mutableStateOf(start) }
     val focus = remember { FocusRequester() }
@@ -712,17 +731,17 @@ private fun RenameField(start: String, onDone: (String?) -> Unit) {
         value = text,
         onValueChange = { text = it },
         singleLine = true,
-        textStyle = MaterialTheme.typography.titleSmall.copy(color = scheme.onSurface, fontWeight = FontWeight.SemiBold),
+        textStyle = (if (frame) MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.bodyMedium).copy(color = scheme.onSurface),
         cursorBrush = SolidColor(scheme.primary),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { onDone(text) }),
+        keyboardActions = KeyboardActions(onDone = { onDone(text.takeIf { it != start }) }),
         modifier = Modifier
             .fillMaxWidth()
             .focusRequester(focus)
             .onFocusChanged {
-                if (it.isFocused) had = true else if (had) onDone(text)
+                if (it.isFocused) had = true else if (had) onDone(text.takeIf { t -> t != start })
             }
-            .semantics { contentDescription = "Frame name" },
+            .semantics { contentDescription = label },
     )
 }
 
