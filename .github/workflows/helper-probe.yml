@@ -31,4 +31,4 @@ jobs:
           curl -sL -o valley.jpg https://picsum.photos/id/1018/1024/768
           curl -sL -o desk.jpg https://picsum.photos/id/0/1024/768
       - name: Run prompts
-        run: python tools/helper-probe/probe7.py model/gemma-4-${{ matrix.model }}-it.litertlm ${{ matrix.model }}
+        run: python tools/helper-probe/probe7b.py model/gemma-4-${{ matrix.model }}-it.litertlm ${{ matrix.model }}
