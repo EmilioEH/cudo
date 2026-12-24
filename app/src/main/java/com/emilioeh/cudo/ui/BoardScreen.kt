@@ -319,7 +319,30 @@ fun BoardScreen(
                 val source = ExportPhotos(photosDir, helperPhotos.value)
                 source.load(job, scale)
                 helperPainter.photos = source
-                val full = Exporter.render(helperPainter, job, scale).asAndroidBitmap()
+                val full = Exporter.render(helperPainter, job, scale).asAndroidBitmap().copy(android.graphics.Bitmap.Config.ARGB_8888, true)
+                // Screenshots taken on this phone get their status bar painted over: the time and
+                // the weather there would otherwise end up in the name.
+                val screens = com.emilioeh.cudo.helper.PhoneScreens.known(context)
+                val dir = photosDir
+                if (screens.isNotEmpty() && dir != null) {
+                    val canvas = android.graphics.Canvas(full)
+                    val paint = android.graphics.Paint().apply { color = 0xFF1B1B1F.toInt() }
+                    val shots = if (frame.kind == com.emilioeh.cudo.model.ItemKind.Photo) listOf(frame)
+                        else com.emilioeh.cudo.model.insideFrame(frame, editor.items).filter { it.kind == com.emilioeh.cudo.model.ItemKind.Photo }
+                    for (p in shots) {
+                        if (p.isStitch || p.isCollage || p.rotation != 0f || p.src.isEmpty()) continue
+                        val file = com.emilioeh.cudo.data.Stitcher.sourceFile(dir, p.src)
+                        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        android.graphics.BitmapFactory.decodeFile(file.path, o)
+                        val share = com.emilioeh.cudo.helper.PhoneScreens.barShare(o.outWidth, o.outHeight, screens) ?: continue
+                        val hidden = statusBarStrip(share, p.crop.t, p.crop.height) ?: continue
+                        val b = p.bounds()
+                        val l = (b[0] - job.area.left) * scale
+                        val t = (b[1] - job.area.top) * scale
+                        val r = (b[2] - job.area.left) * scale
+                        canvas.drawRect(l, t, r, t + (b[3] - b[1]) * scale * hidden, paint)
+                    }
+                }
                 fun jpeg(b: android.graphics.Bitmap, edge: Int): ByteArray {
                     val s = edge / maxOf(b.width, b.height).toFloat()
                     val small = if (s < 1f) android.graphics.Bitmap.createScaledBitmap(b, (b.width * s).toInt().coerceAtLeast(1), (b.height * s).toInt().coerceAtLeast(1), true) else b
@@ -344,6 +367,17 @@ fun BoardScreen(
         }
     }
     val helper = remember(editor) { BoardHelper(context, editor, scope, { photosDir }, ::tellAction, framePictures) }
+    // Remembers this screen's size and status bar, so screenshots from it can be told apart.
+    val rootView = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(rootView) {
+        val bar = androidx.core.view.ViewCompat.getRootWindowInsets(rootView)
+            ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars())?.top ?: 0
+        val dm = context.resources.displayMetrics
+        val (w, h) = if (android.os.Build.VERSION.SDK_INT >= 30) {
+            (context as? android.app.Activity)?.windowManager?.maximumWindowMetrics?.bounds?.let { it.width() to it.height() } ?: (dm.widthPixels to dm.heightPixels)
+        } else dm.widthPixels to dm.heightPixels
+        com.emilioeh.cudo.helper.PhoneScreens.record(context, w, h, bar)
+    }
     var helperOpen by remember { mutableStateOf(false) }
     LaunchedEffect(editor.selectedIds) { helperOpen = false }
     // Keeps up with the helper's download, and carries on with what was asked once it lands.
@@ -1824,3 +1858,13 @@ internal const val STOP_DRAWING = "Stop drawing"
 
 /** How long the board stays still before the helper names a frame or photo. */
 const val AUTO_NAME_WAIT_MS = 5_000L
+
+/**
+ * How much of a photo's shown height, from its top, is the status bar of a screenshot: [share]
+ * of the whole picture is the bar, and the crop shows from [cropTop] for [cropHeight] of it.
+ * Null when the crop already hides the bar.
+ */
+internal fun statusBarStrip(share: Float, cropTop: Float, cropHeight: Float): Float? {
+    if (cropHeight <= 0f || share <= cropTop) return null
+    return ((share - cropTop) / cropHeight).coerceAtMost(1f)
+}

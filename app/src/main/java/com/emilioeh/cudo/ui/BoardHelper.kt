@@ -226,17 +226,24 @@ class BoardHelper(
         if (inside.isEmpty()) return NameResult.Problem("Put something in the frame first, like notes or photos")
         val words = inside.mapNotNull { it.text.takeIf { t -> it.kind.hasText && t.isNotBlank() } ?: it.title.takeIf { t -> it.kind == ItemKind.Frame && t.isNotBlank() } }.take(30)
         val holds = HelperPrompts.counted(inside.filter { !(it.kind.hasText && it.text.isNotBlank()) }.map { kindWord(it.kind) })
-        val avoid = offered.getOrPut(frameId) { ArrayList() }.takeLast(9)
+        val avoid = (offered.getOrPut(frameId) { ArrayList() }.takeLast(9) + usedNames(frameId)).distinctBy { it.lowercase() }
         // Frames with pictures or drawings are looked at; frames of words are read.
         val looks = inside.any { it.kind == ItemKind.Photo || it.kind == ItemKind.Draw || it.kind == ItemKind.Icon } || words.size < 2
         val pictures = if (looks) framePictures(f) else emptyList()
         var about = ""
+        var circled = ""
         var problem: Throwable? = null
         val answer = runCatching {
             if (pictures.isNotEmpty()) {
+                // First what kind of thing it is, its own title and what it's for; then names worded for that.
                 val marks = inside.any { it.kind == ItemKind.Draw }
-                val got = Helper.chat(context, pictures, listOf(HelperPrompts.namesLook(pictures.size - 1, holds, marks), HelperPrompts.namesAsk(words, holds, f.title, avoid, alone = false)))
+                val (labels, longs) = HelperPrompts.splitTexts(words)
+                val got = Helper.talk(context, pictures, listOf(
+                    { _ -> HelperPrompts.lookFirst("frame", pictures.size - 1, holds, marks) },
+                    { said -> HelperPrompts.namesFor("frame", said.first(), marks, labels, longs, avoid) },
+                ))
                 about = got.first()
+                if (marks) circled = HelperPrompts.circledOf(about)
                 got.last()
             } else Helper.ask(context, HelperPrompts.namesAsk(words, holds, f.title, avoid, alone = true))
         }.onFailure { if (it is CancellationException) throw it; problem = it }.getOrNull()
@@ -253,30 +260,36 @@ class BoardHelper(
                 else NameResult.Problem("No names came back this time. Tap refresh to try again.")
             }
         }
+        names = HelperPrompts.bestFirst(names.map(HelperPrompts::sentenceCase), listOfNotNull(circled.takeIf { it.isNotEmpty() }))
         offered.getValue(frameId).addAll(names)
         return NameResult.Ideas(names)
     }
+
+    /** Names of the other frames and photos on the board, so a new name doesn't repeat one. */
+    private fun usedNames(except: String): List<String> = editor.items
+        .filter { it.id != except && (it.kind == ItemKind.Frame || it.kind == ItemKind.Photo) && !it.hasStockName() && it.title.isNotBlank() }
+        .map { it.title }.distinctBy { it.lowercase() }.take(12)
 
     /** Name ideas for one photo, from a picture of it as it shows on the board. */
     private suspend fun photoNames(p: Item): NameResult {
         val pictures = framePictures(p)
         if (pictures.isEmpty()) return NameResult.Problem("This photo couldn't be read just now. Tap refresh to try again.")
-        val avoid = offered.getOrPut(p.id) { ArrayList() }.takeLast(9)
+        val avoid = (offered.getOrPut(p.id) { ArrayList() }.takeLast(9) + usedNames(p.id)).distinctBy { it.lowercase() }
+        // Marks drawn over the photo are what the owner cares about.
+        val marks = editor.items.any { it.kind == ItemKind.Draw && overlaps(it, p) }
         var about = ""
         var problem: Throwable? = null
-        // First what the picture shows; then names, with any words it read in the picture.
         val answer = runCatching {
             val got = Helper.talk(context, pictures.take(1), listOf(
-                { _ -> HelperPrompts.photoLook() },
-                { said -> HelperPrompts.namesAsk(HelperPrompts.quotedWords(said.first()), "", p.title, avoid, alone = false, thing = "picture") },
+                { _ -> HelperPrompts.lookFirst("picture", 0, "", marks) },
+                { said -> HelperPrompts.namesFor("picture", said.first(), marks, emptyList(), 0, avoid) },
             ))
             about = got.first()
             got.last()
         }.onFailure { if (it is CancellationException) throw it; problem = it }.getOrNull()
-        val read = HelperPrompts.quotedWords(about)
         var names = answer?.let { HelperPrompts.parseNames(it) }.orEmpty()
         if (names.size < 2) {
-            val again = runCatching { Helper.ask(context, HelperPrompts.namesRetry(about, read, avoid, thing = "picture")) }
+            val again = runCatching { Helper.ask(context, HelperPrompts.namesRetry(about, emptyList(), avoid, thing = "picture")) }
                 .onFailure { if (it is CancellationException) throw it; problem = problem ?: it }.getOrNull()
             names = (names + again?.let { HelperPrompts.parseNames(it) }.orEmpty()).distinctBy { it.lowercase() }.take(3)
             if (names.isEmpty()) {
@@ -285,9 +298,15 @@ class BoardHelper(
                 else NameResult.Problem("No names came back this time. Tap refresh to try again.")
             }
         }
-        names = HelperPrompts.bestFirst(names, read)
+        val circled = if (marks) HelperPrompts.circledOf(about) else ""
+        names = HelperPrompts.bestFirst(names.map(HelperPrompts::sentenceCase), listOfNotNull(circled.takeIf { it.isNotEmpty() }))
         offered.getValue(p.id).addAll(names)
         return NameResult.Ideas(names)
+    }
+
+    private fun overlaps(a: Item, b: Item): Boolean {
+        val x = a.bounds(); val y = b.bounds()
+        return x[0] < y[2] && x[2] > y[0] && x[1] < y[3] && x[3] > y[1]
     }
 
     /** Items the helper already tried to name on this board, so each gets one try. */

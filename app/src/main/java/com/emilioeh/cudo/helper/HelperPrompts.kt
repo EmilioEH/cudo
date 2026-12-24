@@ -146,6 +146,71 @@ ${numbered(texts)}
         return names.sortedByDescending { (stems(it) intersect key).size }
     }
 
+    /**
+     * The first turn when naming something the helper looks at: what kind of thing it is, its
+     * own title and what it's for, before any names. [thing] is "frame" or "picture"; [marks]
+     * adds a line on what hand-drawn circles point at. Tested on Gemma 4 E2B (probe rounds 6 and 7).
+     */
+    fun lookFirst(thing: String, closeUps: Int, holds: String, marks: Boolean): String {
+        val intro = if (thing == "frame") {
+            if (closeUps > 0) "These pictures come from one frame on a whiteboard app: first the whole frame, then each picture in it up close."
+            else "This is one frame from a whiteboard app."
+        } else "This is one picture on a whiteboard app."
+        val holding = if (holds.isNotBlank()) " The frame holds $holds." else ""
+        val marksLine = if (marks) "\nHand-drawn circles and arrows point at what the owner cares about." else ""
+        val circled = if (marks) "Circled: what exactly is inside the hand-drawn circles (a button, a word, an icon, a message; give a message word for word)\n" else ""
+        return "$intro$holding$marksLine\nIgnore the phone's status bar at the very top (time, battery, weather).\n" +
+            "Answer in ${if (marks) 5 else 4} short lines:\n" +
+            "Kind: what kind of thing it is (app screen, website, photo, drawing, diagram, document, notes, or something else)\n" +
+            "Title: the screen's own title or header, word for word, or none (the phone's status bar with the time, battery and weather is not a title)\n" +
+            "Purpose: what it is for in a few words; for an app screen, what you do on this screen\n" +
+            "Details: what sets it apart, in a few words\n" + circled +
+            "Don't copy long sentences or paragraphs from it; they are content, not what it is."
+    }
+
+    /** True when the [lookFirst] answer says it's an app screen, a website, a mockup or the like. */
+    fun isScreen(look: String): Boolean {
+        val k = (Regex("(?im)^\\W*kind\\W*:\\s*(.+)$").find(look)?.groupValues?.get(1) ?: look).lowercase()
+        return listOf("screen", "app", "website", "web page", "interface", "screenshot", "ui", "mockup", "wireframe").any { it in k }
+    }
+
+    /** What the [lookFirst] answer says is inside the hand-drawn circles, or "". */
+    fun circledOf(look: String): String = Regex("(?im)^\\W*circled\\W*:\\s*(.+)$").find(look)?.groupValues?.get(1)?.trim().orEmpty()
+
+    /**
+     * The second turn: names, worded for what the first turn found. Only short labels from the
+     * frame go in; longer text is counted, never quoted, so a transcript can't become the name.
+     * [used] are names already on the board.
+     */
+    fun namesFor(thing: String, look: String, marks: Boolean, labels: List<String>, longTexts: Int, used: List<String>): String {
+        val sb = StringBuilder()
+        if (labels.isNotEmpty()) sb.append("Short labels in the $thing:\n").append(numbered(labels)).append("\n")
+        if (longTexts > 0) sb.append("The $thing also has $longTexts longer passage${if (longTexts > 1) "s" else ""} of text; that is content, not what the $thing is.\n")
+        when {
+            marks -> sb.append("Write 3 different names for this $thing, each 2 to 4 words, in sentence case, the way someone would name a folder. ")
+                .append("Name it for what is circled and what that means (for example a problem it shows), not for the drawing or the screen around it. ")
+            isScreen(look) -> sb.append("Write 3 different names for this $thing, each 2 to 4 words, in sentence case, the way someone would name a folder. ")
+                .append("Say which screen it is, from its title and purpose. Never name it after the content of long text in it. ")
+            else -> sb.append("Write 3 different names for this $thing, each 2 to 4 words, in sentence case, saying what it shows, the way someone would name a folder. ")
+                .append("Don't put words like photo, picture, image or screen in the names. ")
+        }
+        sb.append("Never use vague words like collection, space, memories, visual, creative, ideas or board.\n")
+        if (used.isNotEmpty()) sb.append("Names already used on this board, don't repeat them: ").append(used.joinToString(", ")).append(".\n")
+        sb.append("Reply with exactly 3 lines, one name per line, and nothing else.")
+        return sb.toString()
+    }
+
+    /** Short labels (5 words or fewer) and how many longer texts there are. */
+    fun splitTexts(texts: List<String>): Pair<List<String>, Int> =
+        texts.filter { it.trim().split(Regex("\\s+")).size <= 5 } to texts.count { it.trim().split(Regex("\\s+")).size > 5 }
+
+    /** "Recording Playback Screen" becomes "Recording playback screen"; mixed case is left alone. */
+    fun sentenceCase(name: String): String {
+        val words = name.split(" ").filter { it.isNotEmpty() }
+        if (words.size < 2 || !words.all { it.first().isUpperCase() }) return name
+        return (listOf(words.first()) + words.drop(1).map { w -> if (w.length > 1 && w.drop(1).any { it.isUpperCase() }) w else w.lowercase() }).joinToString(" ")
+    }
+
     /** A last, plain try when the answer held no usable names. */
     fun namesRetry(about: String, texts: List<String>, avoid: List<String>, thing: String = "frame"): String {
         val sb = StringBuilder("Name a $thing on a whiteboard in 2 to 4 words.\n")
