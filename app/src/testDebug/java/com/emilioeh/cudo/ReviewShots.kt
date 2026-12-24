@@ -1997,6 +1997,8 @@ class ReviewShots {
             compose.onNodeWithContentDescription("Add items").performClick()
             compose.mainClock.advanceTimeBy(1500)
         }
+        // The test's taps count as touches, and the test clock doesn't run the phone's clock, so forget them.
+        com.emilioeh.cudo.ui.Idles.reset()
         for (name in com.emilioeh.cudo.ui.CornerIdle.pool(level)) idleFrames(com.emilioeh.cudo.ui.Idles.CORNER, name, com.emilioeh.cudo.ui.CornerIdle.DURS.getValue(name), box, screen)
         compose.mainClock.autoAdvance = true
     }

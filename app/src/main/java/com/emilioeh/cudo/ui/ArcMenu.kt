@@ -345,7 +345,7 @@ fun ArcMenu(
     // The corner's idle moves (from the motion lab): one now and then, on timers between, so the
     // screen isn't redrawn while it waits. A tap melts a move away into the main one.
     var cornerPose by remember { mutableStateOf(CornerPose.CALM) }
-    val idleMode = rememberUpdatedState(if (closedBack != null) -1 else mode)
+    val idleMode = rememberUpdatedState(if (!open && closedBack != null) -1 else mode)
     if (!reduce && Idles.allowed) {
         LaunchedEffect(Unit) {
             while (true) {
