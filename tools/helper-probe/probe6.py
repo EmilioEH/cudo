@@ -37,13 +37,14 @@ def new_look(thing, close_ups, holds, marks):
     else:
         intro = "This is one picture on a whiteboard app."
     holding = f" The frame holds {holds}." if holds else ""
-    marks_line = "\nHand-drawn circles and arrows point at what the owner cares about; say what is inside them in Details." if marks else ""
-    return (f"{intro}{holding}{marks_line}\n"
-            "Answer in 4 short lines:\n"
+    marks_line = "\nHand-drawn circles and arrows point at what the owner cares about." if marks else ""
+    circled = "Circled: what exactly is inside the hand-drawn circles (a button, a word, an icon, a message; give a message word for word)\n" if marks else ""
+    return (f"{intro}{holding}{marks_line}\nIgnore the phone's status bar at the very top (time, battery, weather).\n"
+            f"Answer in {5 if marks else 4} short lines:\n"
             "Kind: what kind of thing it is (app screen, website, photo, drawing, diagram, document, notes, or something else)\n"
             "Title: the screen's own title or header, word for word, or none (the phone's status bar with the time, battery and weather is not a title)\n"
             "Purpose: what it is for in a few words; for an app screen, what you do on this screen\n"
-            "Details: what sets it apart, in a few words\n"
+            "Details: what sets it apart, in a few words\n" + circled +
             "Don't copy long sentences or paragraphs from it; they are content, not what it is.")
 def kind_of(look):
     m = re.search(r"(?im)^\W*kind\W*:\s*(.+)$", look)
@@ -62,7 +63,7 @@ def new_ask(thing, labels, long_texts, board, avoid, look="", marks=False):
     if long_texts: s += f"The {thing} also has {long_texts} longer passage{'s' if long_texts > 1 else ''} of text; that is content, not what the {thing} is.\n"
     if marks:
         s += (f"Write 3 different names for this {thing}, each 2 to 4 words, in sentence case, the way someone would name a folder. "
-              f"Name it for what the hand-drawn marks point at and why it matters, not for the screen around it. ")
+              f"Name it for what is circled and what that means (for example a problem it shows), not for the drawing or the screen around it. ")
     elif kind_of(look) == "screen":
         s += (f"Write 3 different names for this {thing}, each 2 to 4 words, in sentence case, the way someone would name a folder. "
               f"Say which screen it is, from its title and purpose. Never name it after the content of long text in it. ")
@@ -105,6 +106,11 @@ def parse(answer):
         if c.lower() not in [o.lower() for o in out]: out.append(c)
     out.sort(key=lambda n: sum(w in VAGUE for w in n.lower().split()))
     return out[:3]
+PLAIN = {"the","and","for","into","this","that","with","your","you","app","can't","cant","from","are","was","not"}
+def stems(t): return {w.rstrip("s") for w in re.findall(r"[a-z']+", t.lower()) if len(w) >= 3 and w not in PLAIN}
+def best_first(names, words):
+    k = stems(" ".join(words))
+    return sorted(names, key=lambda n: -len(stems(n) & k)) if k else names
 def split_texts(texts):
     """The app's new rule: only short labels go in; longer text is counted, never quoted."""
     return [t for t in texts if len(t.split()) <= 5], sum(1 for t in texts if len(t.split()) > 5)
@@ -120,7 +126,7 @@ CASES = [
     ("Stickies (words only)", "frame", [], STICKIES, "", False, ""),
     ("Phone mockup (words)", "frame", [], ["Profile", "Name", "Place", "Bio goes here"], "2 shapes", False, ""),
     ("Collage photo", "picture", ["photos.jpg"], [], "", False, ""),
-    ("Screenshot photo (Frame 5 left)", "picture", ["f5_left.jpg"], [], "", False, ""),
+    ("Screenshot photo (Frame 5 left)", "picture", ["f5_left.jpg"], [], "", True, ""),
     ("Dog photo", "picture", ["dog.jpg"], [], "", False, ""),
     ("Valley photo", "picture", ["valley.jpg"], [], "", False, ""),
     ("Desk photo", "picture", ["desk.jpg"], [], "", False, ""),
@@ -152,7 +158,10 @@ with litert_lm.Engine(MODEL, backend=litert_lm.Backend.CPU(), vision_backend=lit
                         look = text_of(conv.send_message(litert_lm.Contents.of(*[litert_lm.Content.ImageFile(p) for p in paths], new_look(thing, len(pics) - 1, holds, marks))))
                         answer = text_of(conv.send_message(new_ask(thing, labels, longs, board, [], look, marks)))
             chips = parse(answer)
-            if version == "new": chips = [sentence_case(c, (board.split() if board else []) + re.findall(r"[A-Z][a-zA-Z]+", look)[:0]) for c in chips]
+            if version == "new":
+                chips = [sentence_case(c, board.split() if board else []) for c in chips]
+                m = re.search(r"(?im)^\W*circled\W*:\s*(.+)$", look)
+                if m: chips = best_first(chips, [m.group(1)])
             rec = {"model": LABEL, "case": case, "version": version, "seconds": round(time.time() - t, 1), "look": look, "answer": answer, "chips": chips}
             out.append(rec)
             print(f"=== {LABEL} | {case} | {version} | {rec['seconds']}s\nLOOK: {look}\nANSWER: {answer!r}\nCHIPS: {chips}\n", flush=True)
