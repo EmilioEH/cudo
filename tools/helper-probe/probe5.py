@@ -20,7 +20,6 @@ def names_ask(texts, holds, current, avoid, alone, thing="frame"):
     if alone and holds: s += f"The {thing} holds {holds}.\n"
     if current and not re.fullmatch(r"(Frame|Photo)( \d+)?", current): s += f'Its name now is "{current}".\n'
     s += f"Write 3 different names for this {thing}, each 2 to 4 words, in sentence case, saying what the {thing} {'is about' if thing == 'frame' else 'shows'}, the way someone would name a folder. "
-    if thing == "picture": s += "If the picture has words in it, say what those words are about. Don't name it by its colors or drawing style. "
     s += "Never use vague words like collection, space, memories, visual, creative, ideas or board.\n"
     if avoid: s += "Don't repeat these names: " + ", ".join(avoid) + ".\n"
     s += "Reply with exactly 3 lines, one name per line, and nothing else."
@@ -57,6 +56,9 @@ def parse(answer):
     out.sort(key=lambda n: sum(w in VAGUE for w in n.lower().split()))
     return out[:3]
 PICS = ["f5_left.jpg", "f5_right.jpg", "photos.jpg", "dog.jpg", "valley.jpg", "desk.jpg", "city.jpg", "textframe.jpg"]
+def quoted(about):
+    """Words the model read in the picture: quoted phrases of 4 words or more."""
+    return [q.strip().rstrip(".") for q in re.findall(r'["\u201c]([^"\u201d\n]{8,120})["\u201d]', about) if len(q.split()) >= 4][:3]
 def text_of(resp):
     return "".join(c.get("text", "") for c in resp.get("content", []) if isinstance(c, dict)) if isinstance(resp, dict) else str(resp)
 out = []
@@ -69,11 +71,12 @@ with litert_lm.Engine(MODEL, backend=litert_lm.Backend.CPU(), vision_backend=lit
             t = time.time(); avoid = offered[-9:]; retry = None
             with engine.create_conversation() as conv:
                 about = text_of(conv.send_message(litert_lm.Contents.of(litert_lm.Content.ImageFile(path), photo_look())))
-                answer = text_of(conv.send_message(names_ask([], "", "", avoid, False, thing="picture")))
+                words = quoted(about)
+                answer = text_of(conv.send_message(names_ask(words, "", "", avoid, False, thing="picture")))
             chips = parse(answer)
             if len(chips) < 2:
                 with engine.create_conversation() as conv:
-                    retry = text_of(conv.send_message(names_retry(about, [], avoid, thing="picture")))
+                    retry = text_of(conv.send_message(names_retry(about, quoted(about), avoid, thing="picture")))
                 chips = (chips + [c for c in parse(retry) if c.lower() not in [x.lower() for x in chips]])[:3]
             offered += chips
             rec = {"pic": pic, "tap": r, "seconds": round(time.time() - t, 1), "about": about, "answer": answer, "retry": retry, "chips": chips}
