@@ -155,6 +155,8 @@ fun ArcMenu(
     val scheme = MaterialTheme.colorScheme
     val reduce = rememberReduceMotion()
     val mo = remember { ArcMotion() }
+    // Squash and stretch from how fast each dot of the corner mark moves; frames run until it settles.
+    val mom = remember { CornerMomentum().also { m -> mo.keepAlive = { !m.settled } } }
     mo.instant = reduce
     val view = LocalView.current
     val d = LocalDensity.current
@@ -190,15 +192,13 @@ fun ArcMenu(
     val prev = remember { intArrayOf(if (open) 1 else 0, level) }
     val prevName = remember { arrayOf(name) }
     remember {
-        mo.set("tp", Rope.circle)
+        CornerMark.rest(mo, open, level >= 2)
         if (open) {
-            for (key in listOf("cd", "sp", "hol", "r1", "e1")) mo.set(key, 1f)
+            for (key in listOf("r1", "e1")) mo.set(key, 1f)
             for (k in 0 until 16) mo.set("a$k", 1f)
             if (level >= 2) {
-                for (key in listOf("band", "r2", "e2", "col", "bb")) mo.set(key, 1f)
+                for (key in listOf("band", "r2", "e2")) mo.set(key, 1f)
                 for (k in 0 until 16) mo.set("b$k", 1f)
-                mo.set("tp", Rope.end)
-                mo.set("tl", Rope.end - Rope.arrow)
             }
         }
         0
@@ -211,19 +211,9 @@ fun ArcMenu(
         prev[1] = level
         prevName[0] = name
         val n = items.size
-        fun cornerToArrow() {
-            mo.msp("col", 1f, 0f, 1.3f, 1.6f)
-            mo.mtw("pop", 1f, 260f, 150f, popCurve)
-            mo.msp("tp", Rope.end, 200f, 0.5f, 0.85f, 0.5f)
-            mo.msp("tl", Rope.end - Rope.arrow, 240f, 0.42f, 1.05f, 1f)
-            mo.mtw("bb", 1f, 220f, 720f, easeOut)
-        }
-        fun cornerToCircles() {
-            mo.mtw("bb", 0f, 140f, 0f, easeIn)
-            mo.msp("tl", 0f, 60f, 0.6f, 1f, 1f)
-            mo.msp("tp", Rope.circle, 110f, 0.75f, 1f, 1f)
-            mo.msp("col", 0f, 560f, 1f, 1.5f)
-        }
+        // The corner mark's moves are the motion lab's, from Emilio's videos (CornerMark).
+        fun cornerToArrow() = CornerMark.deeper(mo)
+        fun cornerToCircles() = CornerMark.back(mo)
         fun ringBIn(count: Int, lead: Float = 130f) {
             mo.set("r2", 0f)
             mo.set("e2", 0f)
@@ -241,18 +231,12 @@ fun ArcMenu(
             open && !wasOpen -> {
                 backing = false
                 fading = emptyList()
-                for (key in listOf("band", "r2", "e2", "col", "bb", "tl", "zf")) mo.set(key, 0f)
-                mo.set("tp", Rope.circle)
+                for (key in listOf("band", "r2", "e2", "zf", "col", "un", "bb")) mo.set(key, 0f)
                 for (k in 0 until 16) {
                     mo.set("a$k", 0f)
                     mo.set("b$k", 0f)
                 }
-                mo.tw("cd", 1f, 200f)
-                mo.msp("sp", 1f, 0f)
-                // The discs stay solid while they slide and turn hollow as the corner turns dark, so
-                // dark discs never sit unseen on the dark corner.
-                mo.set("hol", 0f)
-                mo.tw("hol", 1f, 100f, 100f)
+                CornerMark.open(mo)
                 mo.sp("r1", 1f, 50f, 0.9f)
                 mo.tw("e1", 1f, 300f, 90f)
                 for (k in 0 until n) mo.sp("a$k", 1f, 150f + k * 55f, 1.1f)
@@ -269,21 +253,13 @@ fun ArcMenu(
                 val deep = wasLevel >= 2
                 val a = if (deep) backItems.size else n
                 val extra = if (deep) 100f else 0f
-                if (deep) {
-                    ringBOut(n)
-                    // From a deep ring the arrow runs back into the circle and the discs spread out
-                    // before the corner turns purple again, so no white circle sits on the purple.
-                    mo.mtw("bb", 0f, 120f, 0f, easeIn)
-                    mo.msp("tl", 0f, 0f, 0.6f, 1f, 1f)
-                    mo.msp("tp", Rope.circle, 40f, 0.75f, 1f, 1f)
-                    mo.msp("col", 0f, 220f, 1f, 1.5f)
-                }
+                if (deep) ringBOut(n)
+                // From a deep ring the line runs back and the rings part before the corner turns
+                // purple again, so no white ring sits on the purple.
+                CornerMark.close(mo)
                 for (k in 0 until a) mo.tw("a$k", 0f, 150f, extra + (a - 1 - k) * 30f, easeIn)
                 mo.tw("e1", 0f, 220f, extra + 80f)
                 mo.tw("r1", 0f, 230f, extra + 130f, easeIn)
-                mo.msp("sp", 0f, if (deep) 420f else 170f)
-                mo.tw("hol", 0f, 100f, if (deep) 620f else 250f)
-                mo.tw("cd", 0f, 220f, if (deep) 560f else 200f)
                 launch {
                     delay(((if (deep) 700f else 320f) / ArcFeel.SPEED).toLong())
                     view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
@@ -346,6 +322,7 @@ fun ArcMenu(
                 val dt = if (last < 0L) 0f else (t - last) / 1e9f
                 last = t
                 mo.step((t - base) / 1e6f, dt)
+                mom.step(mo, min(0.05f, dt), if (left) -1f else 1f)
             }
         }
     }
@@ -599,7 +576,7 @@ fun ArcMenu(
             }
         }
 
-        Hub(open, name, canGoBack, closedBack, onHub, left, size, mo, mode, idleMs, Modifier.align(if (left) Alignment.BottomStart else Alignment.BottomEnd))
+        Hub(open, name, canGoBack, closedBack, onHub, left, size, mo, mom, mode, idleMs, Modifier.align(if (left) Alignment.BottomStart else Alignment.BottomEnd))
     }
 }
 
@@ -637,6 +614,7 @@ private fun Hub(
     left: Boolean,
     size: ArcSize,
     mo: ArcMotion,
+    mom: CornerMomentum,
     mode: Int,
     idleMs: androidx.compose.runtime.MutableFloatState,
     modifier: Modifier,
@@ -680,12 +658,9 @@ private fun Hub(
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val cx = if (left) 0f else this.size.width
-            val corner = Offset(cx, r)
-            val cd = cl(mo["cd"])
-            // The corner: purple, turning dark as the menu opens.
-            drawArc(androidx.compose.ui.graphics.lerp(ArcPurple, ArcDark, cd), if (left) 270f else 180f, 90f, true, Offset(cx - r, 0f), Size(2 * r, 2 * r))
-            if (closedArrow) return@Canvas
-            drawMark(mo, mode, idleMs.floatValue, cx, r, left, cd, Offset(bx, by), boxPx)
+            // The corner: purple, turning dark as the menu opens, with the mark from Emilio's videos.
+            // (Idle moves go here once Emilio picks them; for now the mark rests still.)
+            drawCorner(mo, mom, Offset(cx, r), r, r / CornerMark.HUB.dp.toPx(), if (left) -1f else 1f, markOn = !closedArrow)
         }
         if (closedArrow) {
             Icon(
@@ -698,140 +673,6 @@ private fun Hub(
                     .padding(box * 0.14f),
             )
         }
-    }
-}
-
-/** The motion lab's trail coordinates, mapped onto the back arrow icon's 24 grid. */
-internal fun labToIcon(x: Float, y: Float) = Offset(0.67426f * x + 0.19932f * y + 9.66002f, 0.02733f * x + 0.71754f * y + 11.97608f)
-
-/**
- * The corner mark: 0.1.60's discs and back arrow, moving as the motion lab moves them. The discs
- * slide between the stack and the cluster; a ring deeper they gather into one circle, which runs
- * out as one line into the arrow, and the arrow's lower stroke flicks in last.
- */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMark(
-    mo: ArcMotion, mode: Int, t: Float, cx: Float, r: Float, left: Boolean, cd: Float, at: Offset, box: Float,
-) {
-    fun pulse(per: Float, ph: Float = 0f): Float {
-        val q = ((t + ph) % per) / per
-        return if (q < 0.14f) sin(q / 0.14f * PI.toFloat()).let { it * it } else 0f
-    }
-    val u = r / 82f
-    var nudge = 0f
-    var rot = 0f
-    var peek = 0f
-    var bob = 0f
-    if (t > 0f) {
-        if (mode == 0) { peek = pulse(4200f) * 0.3f; bob = 1f }
-        if (mode == 1) rot = sin(t / 1100f) * 9f
-        if (mode == 2) nudge = pulse(3200f, 600f) * 3f * u
-    }
-    val sp = mo["sp"]
-    val col = mo["col"]
-    val hol = mo["hol"]
-    val pop = 1f + 0.12f * mo["pop"]
-    val spv = sp + peek
-    val open = cl(sp)
-    val vsp = mo.velocityOf("sp")
-    val vcol = mo.velocityOf("col")
-    val tl = mo["tl"]
-    val tp = mo["tp"]
-    val bb = cl(mo["bb"])
-    val ropeOn = col > 0.85f && (tl > 0.05f || tp > Rope.circle + 0.05f)
-    // The arrow icon's grid, as 0.1.60 places the back arrow in the corner.
-    val inset = box * 0.14f
-    val unit = box * 0.72f / 24f
-    fun icon(o: Offset) = Offset(at.x + inset + o.x * unit - nudge, at.y + inset + o.y * unit)
-    val gather = icon(labToIcon(0f, 0f))
-    val gatherR = 8.4f * 0.6743f * unit
-    val arrowW = 2f * unit
-    // 0.1.60's discs: stacked along the diagonal, fanned into a cluster around the quarter's middle.
-    val rad = 8.5.dp.toPx()
-    val gap = 1.8.dp.toPx()
-    val sign = if (left) 1f else -1f
-    val diag = (45f * PI / 180f).toFloat()
-    val mid = Offset(cx + sign * 0.44f * r * cos(diag), r - 0.44f * r * sin(diag))
-    val spread = 6.5.dp.toPx()
-    val fan = listOf(Offset(-sign * 0.87f, 0.5f), Offset(sign * 0.87f, 0.5f), Offset(0f, -1f))
-    val button = androidx.compose.ui.graphics.lerp(ArcPurple, ArcDark, cd)
-    withTransform({ rotate(rot * -sign, mid) }) {
-        for (k in 2 downTo 0) {
-            val front = k == 0
-            if (!front && col > 0.92f) continue
-            if (front && ropeOn) continue
-            val stackDist = 0.36f * r + k * 5.5.dp.toPx()
-            val stacked = Offset(cx + sign * stackDist * cos(diag), r - stackDist * sin(diag))
-            val fanned = mid + fan[k] * spread
-            var c = stacked + (fanned - stacked) * spv
-            c += Offset(0f, bob * sin(t / 650f + k * 0.9f) * 1.1f * u)
-            c += (gather - c) * col
-            // Squash and stretch along the way the disc is moving.
-            val mv = (fanned - stacked) * vsp + (gather - fanned) * vcol
-            val m = hypot(mv.x, mv.y) / u
-            val a = cl(1f + 0.02f * ArcFeel.SQUASH * m * 0.12f, 0.88f, 1.12f)
-            val ang = atan2(mv.y, mv.x) * 180f / PI.toFloat()
-            withTransform({
-                if (m > 0.01f) {
-                    rotate(ang, c)
-                    scale(a, 1f / a, c)
-                    rotate(-ang, c)
-                }
-                if (pop != 1f) scale(pop, pop, gather)
-            }) {
-                // Closed, solid discs with a ring of the button's color around each, so the one behind
-                // shows as a crescent; open, hollow rings. The two cross-fade quickly once the discs
-                // have slid into place, so they never go grey on the way.
-                val h = cl(hol)
-                val g = cl(col * 4f)
-                // Both looks stay strong through the short cross-fade, so the discs never look faint.
-                val solid = cl((1f - h) * 2.5f) * (1f - g)
-                val hollow = max(cl(h * 2.5f), g)
-                if (solid > 0f) {
-                    drawCircle(button.copy(alpha = solid), rad + gap, c)
-                    drawCircle(ArcDark.copy(alpha = solid), rad, c)
-                }
-                if (hollow > 0f) {
-                    var color = if (front) ArcPurple else Color.White
-                    if (col > 0f) color = androidx.compose.ui.graphics.lerp(color, Color.White, cl(col / 0.35f))
-                    val width0 = 2.2.dp.toPx()
-                    val ringR = lerpF(rad - width0 / 2f, gatherR, cl(col))
-                    val w = lerpF(width0, arrowW, cl(col))
-                    drawCircle(color.copy(alpha = hollow), ringR, c, style = Stroke(w))
-                }
-            }
-        }
-    }
-    val atRest = abs(tp - Rope.end) < 0.01f && abs(tl - (Rope.end - Rope.arrow)) < 0.01f && bb >= 0.999f && col >= 0.999f
-    if (atRest) {
-        // Settled, it's 0.1.60's back arrow exactly.
-        val path = Path().apply {
-            val a0 = icon(Offset(19f, 12f)); moveTo(a0.x, a0.y)
-            val a1 = icon(Offset(5f, 12f)); lineTo(a1.x, a1.y)
-            val a2 = icon(Offset(11f, 6f)); moveTo(a2.x, a2.y)
-            lineTo(a1.x, a1.y)
-            val a3 = icon(Offset(11f, 18f)); lineTo(a3.x, a3.y)
-        }
-        drawPath(path, Color.White, style = Stroke(arrowW, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-        return
-    }
-    if (ropeOn) {
-        val (a, b) = Rope.ends(tl, tp)
-        val n = Rope.POINTS
-        val pts = (0 until n).map { val q = Rope.at(lerpF(a, b, it / (n - 1f))); icon(labToIcon(q[0], q[1])) }
-        val path = Path()
-        path.moveTo(pts[0].x, pts[0].y)
-        for (i in 1 until n - 1) {
-            val m = (pts[i] + pts[i + 1]) / 2f
-            path.quadraticTo(pts[i].x, pts[i].y, m.x, m.y)
-        }
-        path.lineTo(pts[n - 1].x, pts[n - 1].y)
-        drawPath(path, Color.White, style = Stroke(arrowW, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-    }
-    if (bb >= 0.015f) {
-        // The arrow's lower stroke flicks in last.
-        val s0 = icon(Offset(5f, 12f))
-        val s1 = icon(Offset(11f, 18f))
-        drawLine(Color.White, s0, s0 + (s1 - s0) * bb, arrowW, cap = StrokeCap.Round)
     }
 }
 
