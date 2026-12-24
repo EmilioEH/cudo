@@ -1,6 +1,8 @@
 package com.emilioeh.cudo.ui
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -354,7 +356,7 @@ internal fun DrawScope.drawBrush(pts: List<Offset>, wd: FloatArray, scale: Float
 internal object PickLook {
     val MOCK = Color(0xFF504978)
     val BRIGHT = Color(0xFF7B6CE6)
-    var fill = BRIGHT
+    var fill by androidx.compose.runtime.mutableStateOf(BRIGHT)
     var size = 24.dp
 }
 
