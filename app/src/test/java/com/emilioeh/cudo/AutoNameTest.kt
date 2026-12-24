@@ -105,4 +105,19 @@ class AutoNameTest {
         val dog = listOf("Black puppy portrait", "Young dog resting on wood", "Cute black puppy photo")
         assertEquals(dog, HelperPrompts.bestFirst(dog, emptyList()))
     }
+
+    @Test fun aBlankNameHandsNamingBackToTheHelper() {
+        val e = editor(listOf(frame5, photo))
+        e.autoName("f", "Sunset recording session")
+        e.rename("f", "   ")
+        val f = e.items.first { it.id == "f" }
+        assertEquals("", f.title)
+        assertTrue(f.hasStockName())
+        assertTrue("f" in e.cleared)
+        assertTrue(e.autoName("f", "Recording playback screen"))
+        // Your own name too: clear it and the helper may name it.
+        e.rename("p", "Beach")
+        e.rename("p", "")
+        assertTrue(e.items.first { it.id == "p" }.hasStockName())
+    }
 }

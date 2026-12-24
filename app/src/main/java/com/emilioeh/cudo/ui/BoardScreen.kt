@@ -1282,7 +1282,7 @@ fun BoardScreen(
                 RenameDialog(frame.frameTitle(), title = "Name frame", onDismiss = { namingFrame = null }, onRename = {
                     namingFrame = null
                     editor.renameFrame(id, it)
-                }, ideas = { pick -> NameIdeas(id, pick) })
+                }, ideas = { pick -> NameIdeas(id, pick) }, blankHint = "Leave blank for a helper name")
             }
         }
     }

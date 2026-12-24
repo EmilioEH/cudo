@@ -56,10 +56,12 @@ fun RenameDialog(
     onRename: (String) -> Unit,
     title: String = "Rename board",
     ideas: (@Composable ((String) -> Unit) -> Unit)? = null,
+    /** Shown in an empty box; with it, saving a blank name is allowed and sends "". */
+    blankHint: String? = null,
 ) {
     var value by remember { mutableStateOf(TextFieldValue(current, TextRange(0, current.length))) }
     val focus = remember { FocusRequester() }
-    val clean = BoardStore.cleanName(value.text)
+    val clean = BoardStore.cleanName(value.text) ?: if (blankHint != null && value.text.isBlank()) "" else null
     val save = { if (clean != null) onRename(clean) }
     AlertDialog(
         modifier = Modifier.windowEnter(),
@@ -72,6 +74,7 @@ fun RenameDialog(
                 onValueChange = { if (it.text.length <= BoardStore.MAX_NAME) value = it },
                 singleLine = true,
                 label = { Text("Name") },
+                placeholder = blankHint?.let { { Text(it) } },
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.Sentences,
                     imeAction = ImeAction.Done,

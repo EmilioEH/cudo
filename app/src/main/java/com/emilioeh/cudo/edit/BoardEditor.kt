@@ -1931,7 +1931,14 @@ class BoardEditor(
     }
 
     /** Names the selected frame. */
-    fun setTitle(title: String) = restyle { if (it.kind == ItemKind.Frame) it.copy(title = title.trim(), nameBy = NameBy.YOU) else it }
+    fun setTitle(title: String) {
+        val name = title.trim()
+        restyle { if (it.kind == ItemKind.Frame) it.copy(title = name, nameBy = if (name.isEmpty()) NameBy.STOCK else NameBy.YOU) else it }
+        if (name.isEmpty()) selected?.takeIf { it.kind == ItemKind.Frame }?.let { cleared += it.id }
+    }
+
+    /** Frames and photos whose name was cleared since the helper last looked, so it may name them again. */
+    val cleared: MutableSet<String> = HashSet()
 
     /** Changes the selected item's look as one undo step. Text is measured again. */
     fun restyle(block: (Item) -> Item) {
@@ -2030,8 +2037,10 @@ class BoardEditor(
     /** Names a frame or photo as you typed or picked it; the helper's sparkle goes and it never renames it. */
     fun rename(id: String, title: String) {
         val name = title.trim()
-        // Leaving a name as it was keeps it as it was, helper's sparkle and all.
-        change { list -> list.map { if (it.id == id && (it.kind == ItemKind.Frame || it.kind == ItemKind.Photo) && name != it.title) it.copy(title = name, nameBy = NameBy.YOU) else it } }
+        // Leaving a name as it was keeps it as it was, helper's sparkle and all. A blank name
+        // puts it back to unnamed, so the helper names it again.
+        change { list -> list.map { if (it.id == id && (it.kind == ItemKind.Frame || it.kind == ItemKind.Photo) && (name != it.title || name.isEmpty())) it.copy(title = name, nameBy = if (name.isEmpty()) NameBy.STOCK else NameBy.YOU) else it } }
+        if (name.isEmpty()) cleared += id
     }
 
     /**

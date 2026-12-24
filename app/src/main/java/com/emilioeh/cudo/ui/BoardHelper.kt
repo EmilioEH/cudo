@@ -298,6 +298,11 @@ class BoardHelper(
 
     /** Frames and photos still called something like "Frame 5" or "Photo", in the order they were added. */
     fun autoNameNext(): Item? {
+        // A name you cleared asks for a fresh one, even if the helper tried this visit.
+        if (editor.cleared.isNotEmpty()) {
+            autoTried -= editor.cleared
+            editor.cleared.clear()
+        }
         val hid = com.emilioeh.cudo.model.hiddenIds(editor.items)
         return editor.items.firstOrNull { it.hasStockName() && it.id !in autoTried && it.id !in hid && it.id != renamingId && it.id != editor.editingId && nameable(it) }
     }

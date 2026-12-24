@@ -1032,7 +1032,8 @@ private fun NameInline(prop: DrillProp) {
     val focusManager = LocalFocusManager.current
     fun save() {
         val clean = value.text.trim().take(80)
-        if (clean.isNotEmpty() && clean != prop.text) rename(clean)
+        // A blank frame name hands naming back to the helper.
+        if ((clean.isNotEmpty() || prop.ideasFor != null) && clean != prop.text) rename(clean)
     }
     androidx.compose.foundation.layout.Column {
     Row(
