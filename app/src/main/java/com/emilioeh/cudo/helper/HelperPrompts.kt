@@ -126,6 +126,26 @@ ${numbered(texts)}
         return sb.toString()
     }
 
+    /** Words the model read in a picture: the phrases of 4 words or more it put in quotes. */
+    fun quotedWords(about: String): List<String> =
+        Regex("[\"\u201c]([^\"\u201d\n]{8,120})[\"\u201d]").findAll(about)
+            .map { it.groupValues[1].trim().trimEnd('.') }
+            .filter { it.split(Regex("\\s+")).size >= 4 }
+            .take(3).toList()
+
+    private val plainWords = setOf("the", "and", "for", "into", "this", "that", "with", "your", "you", "app", "can't", "cant", "from", "are", "was", "not")
+    private fun stems(t: String) = Regex("[a-z']+").findAll(t.lowercase()).map { it.value }.filter { it.length >= 3 && it !in plainWords }.map { it.trimEnd('s') }.toSet()
+
+    /**
+     * Puts first the name that shares the most words with what the picture says, so a screenshot
+     * of an error is named for the error rather than for the marks drawn on it. Ties keep their order.
+     */
+    fun bestFirst(names: List<String>, words: List<String>): List<String> {
+        val key = stems(words.joinToString(" "))
+        if (key.isEmpty()) return names
+        return names.sortedByDescending { (stems(it) intersect key).size }
+    }
+
     /** A last, plain try when the answer held no usable names. */
     fun namesRetry(about: String, texts: List<String>, avoid: List<String>, thing: String = "frame"): String {
         val sb = StringBuilder("Name a $thing on a whiteboard in 2 to 4 words.\n")

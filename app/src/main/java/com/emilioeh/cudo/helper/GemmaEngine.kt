@@ -24,13 +24,15 @@ class GemmaEngine private constructor(private val engine: Engine) : HelperEngine
         }
     }
 
-    override suspend fun chat(images: List<ByteArray>, turns: List<String>): List<String> = busy.withLock {
+    override suspend fun chat(images: List<ByteArray>, turns: List<(List<String>) -> String>): List<String> = busy.withLock {
         val config = ConversationConfig(samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = 0.7))
         engine.createConversation(config).use { conversation ->
-            turns.mapIndexed { k, turn ->
-                val parts = (if (k == 0) images.map { Content.ImageBytes(it) } else emptyList()) + Content.Text(turn)
-                conversation.sendMessage(Contents.of(parts)).toString()
+            val answers = ArrayList<String>()
+            turns.forEachIndexed { k, turn ->
+                val parts = (if (k == 0) images.map { Content.ImageBytes(it) } else emptyList()) + Content.Text(turn(answers))
+                answers += conversation.sendMessage(Contents.of(parts)).toString()
             }
+            answers
         }
     }
 

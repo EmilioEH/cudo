@@ -91,4 +91,18 @@ class AutoNameTest {
         assertFalse("frame" in ask)
         assertTrue(HelperPrompts.namesRetry("A beach", emptyList(), emptyList(), thing = "picture").startsWith("Name a picture"))
     }
+
+    /** Real Gemma 4 E2B answers for Frame 5's left screenshot (probe round 5c). */
+    @Test fun aScreenshotIsNamedForWhatItSaysNotItsMarks() {
+        val about = "The picture shows a drawing or a sketch done in a whiteboard app, with a message stating, \"Can't drop images into this app.\""
+        val read = HelperPrompts.quotedWords(about)
+        assertEquals(listOf("Can't drop images into this app"), read)
+        val chips = listOf("Stick figure drawing attempt", "Whiteboard drawing failed upload", "Image drop error screen")
+        assertEquals("Image drop error screen", HelperPrompts.bestFirst(chips, read).first())
+        // Short bits like a clock or a status line aren't words to name it by.
+        assertTrue(HelperPrompts.quotedWords("a status bar showing \"2:33\" and \"Heavy Rain for.\"").isEmpty())
+        // A photo with no words keeps the model's order.
+        val dog = listOf("Black puppy portrait", "Young dog resting on wood", "Cute black puppy photo")
+        assertEquals(dog, HelperPrompts.bestFirst(dog, emptyList()))
+    }
 }

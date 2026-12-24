@@ -264,14 +264,19 @@ class BoardHelper(
         val avoid = offered.getOrPut(p.id) { ArrayList() }.takeLast(9)
         var about = ""
         var problem: Throwable? = null
+        // First what the picture shows; then names, with any words it read in the picture.
         val answer = runCatching {
-            val got = Helper.chat(context, pictures.take(1), listOf(HelperPrompts.photoLook(), HelperPrompts.namesAsk(emptyList(), "", p.title, avoid, alone = false, thing = "picture")))
+            val got = Helper.talk(context, pictures.take(1), listOf(
+                { _ -> HelperPrompts.photoLook() },
+                { said -> HelperPrompts.namesAsk(HelperPrompts.quotedWords(said.first()), "", p.title, avoid, alone = false, thing = "picture") },
+            ))
             about = got.first()
             got.last()
         }.onFailure { if (it is CancellationException) throw it; problem = it }.getOrNull()
+        val read = HelperPrompts.quotedWords(about)
         var names = answer?.let { HelperPrompts.parseNames(it) }.orEmpty()
         if (names.size < 2) {
-            val again = runCatching { Helper.ask(context, HelperPrompts.namesRetry(about, emptyList(), avoid, thing = "picture")) }
+            val again = runCatching { Helper.ask(context, HelperPrompts.namesRetry(about, read, avoid, thing = "picture")) }
                 .onFailure { if (it is CancellationException) throw it; problem = problem ?: it }.getOrNull()
             names = (names + again?.let { HelperPrompts.parseNames(it) }.orEmpty()).distinctBy { it.lowercase() }.take(3)
             if (names.isEmpty()) {
@@ -280,6 +285,7 @@ class BoardHelper(
                 else NameResult.Problem("No names came back this time. Tap refresh to try again.")
             }
         }
+        names = HelperPrompts.bestFirst(names, read)
         offered.getValue(p.id).addAll(names)
         return NameResult.Ideas(names)
     }

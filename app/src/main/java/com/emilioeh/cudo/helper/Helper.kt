@@ -20,9 +20,15 @@ interface HelperEngine {
     /** The model's whole answer to [prompt], looking at [images] (JPEG bytes) when there are any. */
     suspend fun ask(prompt: String, images: List<ByteArray> = emptyList()): String
 
-    /** One conversation of several turns; the images go with the first. Returns each answer. */
-    suspend fun chat(images: List<ByteArray>, turns: List<String>): List<String> =
-        turns.mapIndexed { k, t -> ask(t, if (k == 0) images else emptyList()) }
+    /**
+     * One conversation of several turns; the images go with the first. Each turn is written from
+     * the answers so far, so a later question can use what the model said. Returns each answer.
+     */
+    suspend fun chat(images: List<ByteArray>, turns: List<(List<String>) -> String>): List<String> {
+        val answers = ArrayList<String>()
+        turns.forEachIndexed { k, t -> answers += ask(t(answers), if (k == 0) images else emptyList()) }
+        return answers
+    }
 
     fun close() {}
 }
@@ -203,7 +209,10 @@ object Helper {
         if (lastProblem == null) lastProblem = prefs(context).getString("last_problem", null)
     }
 
-    suspend fun chat(context: Context, images: List<ByteArray>, turns: List<String>): List<String> {
+    suspend fun chat(context: Context, images: List<ByteArray>, turns: List<String>): List<String> = talk(context, images, turns.map { t -> { _: List<String> -> t } })
+
+    /** A conversation whose later questions are written from the earlier answers. */
+    suspend fun talk(context: Context, images: List<ByteArray>, turns: List<(List<String>) -> String>): List<String> {
         engineOverride?.let { return it.chat(images, turns) }
         val e = lock.withLock {
             engine ?: withContext(Dispatchers.IO) { GemmaEngine.open(context.applicationContext, HelperModel.file(context)) }.also { engine = it }
