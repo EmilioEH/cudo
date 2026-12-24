@@ -20,6 +20,7 @@ def names_ask(texts, holds, current, avoid, alone, thing="frame"):
     if alone and holds: s += f"The {thing} holds {holds}.\n"
     if current and not re.fullmatch(r"(Frame|Photo)( \d+)?", current): s += f'Its name now is "{current}".\n'
     s += f"Write 3 different names for this {thing}, each 2 to 4 words, in sentence case, saying what the {thing} {'is about' if thing == 'frame' else 'shows'}, the way someone would name a folder. "
+    if thing == "picture": s += "If the picture has words in it, say what those words are about. Don't name it by its colors or drawing style. "
     s += "Never use vague words like collection, space, memories, visual, creative, ideas or board.\n"
     if avoid: s += "Don't repeat these names: " + ", ".join(avoid) + ".\n"
     s += "Reply with exactly 3 lines, one name per line, and nothing else."
@@ -55,7 +56,7 @@ def parse(answer):
         if c.lower() not in [o.lower() for o in out]: out.append(c)
     out.sort(key=lambda n: sum(w in VAGUE for w in n.lower().split()))
     return out[:3]
-PICS = ["f5_left.jpg", "f5_right.jpg", "photos.jpg", "dog.jpg", "valley.jpg", "desk.jpg", "city.jpg"]
+PICS = ["f5_left.jpg", "f5_right.jpg", "photos.jpg", "dog.jpg", "valley.jpg", "desk.jpg", "city.jpg", "textframe.jpg"]
 def text_of(resp):
     return "".join(c.get("text", "") for c in resp.get("content", []) if isinstance(c, dict)) if isinstance(resp, dict) else str(resp)
 out = []
