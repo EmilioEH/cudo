@@ -1,20 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The same shapes in one color, for themed icons that match the wallpaper -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:pathData="M36,32h36a6,6 0,0 1,6 6v32a6,6 0,0 1,-6 6h-36a6,6 0,0 1,-6 -6v-32a6,6 0,0 1,6 -6z"
-        android:strokeWidth="3"
-        android:strokeColor="#000000" />
-    <path
-        android:fillColor="#000000"
-        android:pathData="M36,38h19v13l-6,6h-13z" />
-    <path
-        android:pathData="M58,70L71,50M63,49.5L71,50L70.5,58"
-        android:strokeWidth="4"
-        android:strokeColor="#000000"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+    <group android:scaleX="0.04494" android:scaleY="0.04494" android:translateX="4.7592" android:translateY="9.6442">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M511.2 942.9C488.9 696.9 661.1 474.6 904.9 414.3A118 118 0 1 1 932.6 646.9C763.3 646 620.4 736.1 586.5 945.6A38 38 0 0 1 511.2 942.9Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M511 1107.6C503.4 1418.9 784.5 1656.1 1107.6 1636A118 118 0 1 0 1069.7 1404.3C768.1 1485.2 607.1 1293.3 586.8 1104.4A38 38 0 0 0 511 1107.6Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M1317.3 1459.4C1444.4 1422.9 1580.4 1311.2 1633 1142.5A118 118 0 1 0 1403 1119.7C1416.4 1247.7 1393.6 1311.4 1284.2 1392.3A38 38 0 0 0 1317.3 1459.4Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M1148 414.6L1115.3 593.6A56.7 56.7 0 0 0 1221.5 629.9L1305.4 468.4A84.1 84.1 0 1 0 1148 414.6Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M1401.2 526.4L1292.6 672.5A57.7 57.7 0 0 0 1373.6 752.9L1519 643.4A83.9 83.9 0 1 0 1401.2 526.4Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M1584.6 740.9L1419.6 823.8A58.4 58.4 0 0 0 1456.4 933.3L1638 899.5A84.5 84.5 0 1 0 1584.6 740.9Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M782.3 1023.9C782.3 867.5 902.8 747.2 1062.1 747.2C1125.8 747.2 1168 768.4 1205.9 792.1C1227.4 805.5 1243.2 818.3 1242.4 841.6C1241.8 857.3 1228.1 878.9 1217.3 892.5C1204.8 908.3 1193 919.8 1174.7 919.8C1154.6 919.8 1121.3 875.1 1059.2 875.1C974.2 875.1 912.4 942 912.4 1023.9C912.4 1105.9 974.2 1172.8 1059.2 1172.8C1121.3 1172.8 1154.6 1128.1 1174.7 1128.1C1193 1128.1 1204.8 1139.6 1217.3 1155.4C1228.1 1169 1241.8 1190.6 1242.4 1206.2C1243.2 1229.6 1227.4 1242.4 1205.9 1255.8C1168 1279.4 1125.8 1300.7 1062.1 1300.7C902.8 1300.7 782.3 1180.3 782.3 1023.9Z" />
+    </group>
 </vector>
