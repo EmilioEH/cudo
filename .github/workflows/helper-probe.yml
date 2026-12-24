@@ -10,13 +10,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: [E2B, E4B]
+        model: [E2B]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -q litert-lm-api huggingface_hub
+      - run: pip install -q litert-lm-api huggingface_hub pillow
       - name: Download Gemma 4 ${{ matrix.model }}
         run: |
           python - <<'PY'
@@ -31,4 +31,4 @@ jobs:
           curl -sL -o valley.jpg https://picsum.photos/id/1018/1024/768
           curl -sL -o desk.jpg https://picsum.photos/id/0/1024/768
       - name: Run prompts
-        run: python tools/helper-probe/probe6.py model/gemma-4-${{ matrix.model }}-it.litertlm ${{ matrix.model }}
+        run: python tools/helper-probe/probe7.py model/gemma-4-${{ matrix.model }}-it.litertlm ${{ matrix.model }}
