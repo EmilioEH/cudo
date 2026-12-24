@@ -1,0 +1,149 @@
+[
+ {
+  "case": "Vox frame",
+  "thing": "frame",
+  "closeUps": 0,
+  "holds": "a picture",
+  "marks": false,
+  "used": [],
+  "look": "Kind: App screen\nTitle: Recording\nPurpose: To record and play back audio\nDetails: Displays an audio waveform and playback controls",
+  "first": "This is one frame from a whiteboard app. The frame holds a picture.\nIgnore the phone's status bar at the very top (time, battery, weather).\nAnswer in 4 short lines:\nKind: what kind of thing it is (app screen, website, photo, drawing, diagram, document, notes, or something else)\nTitle: the screen's own title or header, word for word, or none (the phone's status bar with the time, battery and weather is not a title)\nPurpose: what it is for in a few words; for an app screen, what you do on this screen\nDetails: what sets it apart, in a few words\nDon't copy long sentences or paragraphs from it; they are content, not what it is.",
+  "second": "Write 3 different names for this frame, each 2 to 4 words, in sentence case, the way someone would name a folder. Say which screen it is, from its title and purpose. Never name it after the content of long text in it. Never use vague words like collection, space, memories, visual, creative, ideas or board.\nReply with exactly 3 lines, one name per line, and nothing else.",
+  "chips": [
+   "Recording playback screen",
+   "Audio capture interface",
+   "Sound recording view"
+  ]
+ },
+ {
+  "case": "Vox frame, names already on the board",
+  "thing": "frame",
+  "closeUps": 0,
+  "holds": "a picture",
+  "marks": false,
+  "used": [
+   "Recording playback screen",
+   "Image drop failure error"
+  ],
+  "look": "Kind: App screen\nTitle: Recording\nPurpose: To record and play back audio\nDetails: Displays an audio waveform and playback controls",
+  "first": "This is one frame from a whiteboard app. The frame holds a picture.\nIgnore the phone's status bar at the very top (time, battery, weather).\nAnswer in 4 short lines:\nKind: what kind of thing it is (app screen, website, photo, drawing, diagram, document, notes, or something else)\nTitle: the screen's own title or header, word for word, or none (the phone's status bar with the time, battery and weather is not a title)\nPurpose: what it is for in a few words; for an app screen, what you do on this screen\nDetails: what sets it apart, in a few words\nDon't copy long sentences or paragraphs from it; they are content, not what it is.",
+  "second": "Write 3 different names for this frame, each 2 to 4 words, in sentence case, the way someone would name a folder. Say which screen it is, from its title and purpose. Never name it after the content of long text in it. Never use vague words like collection, space, memories, visual, creative, ideas or board.\nNames already used on this board, don't repeat them: Recording playback screen, Image drop failure error.\nReply with exactly 3 lines, one name per line, and nothing else.",
+  "chips": [
+   "Recording player view",
+   "Audio capture interface",
+   "Playback control screen"
+  ]
+ },
+ {
+  "case": "Vox screenshot as a photo",
+  "thing": "picture",
+  "closeUps": 0,
+  "holds": "",
+  "marks": false,
+  "used": [],
+  "look": "Kind: App screen\nTitle: Recording\nPurpose: Play, pause, and stop an audio recording\nDetails: Displays an audio waveform and playback controls",
+  "first": "This is one picture on a whiteboard app.\nIgnore the phone's status bar at the very top (time, battery, weather).\nAnswer in 4 short lines:\nKind: what kind of thing it is (app screen, website, photo, drawing, diagram, document, notes, or something else)\nTitle: the screen's own title or header, word for word, or none (the phone's status bar with the time, battery and weather is not a title)\nPurpose: what it is for in a few words; for an app screen, what you do on this screen\nDetails: what sets it apart, in a few words\nDon't copy long sentences or paragraphs from it; they are content, not what it is.",
+  "second": "Write 3 different names for this picture, each 2 to 4 words, in sentence case, the way someone would name a folder. Say which screen it is, from its title and purpose. Never name it after the content of long text in it. Never use vague words like collection, space, memories, visual, creative, ideas or board.\nReply with exactly 3 lines, one name per line, and nothing else.",
+  "chips": [
+   "Recording playback screen",
+   "Audio recording controls",
+   "Sound player interface"
+  ]
+ },
+ {
+  "case": "Frame 5 (status bar hidden)",
+  "thing": "frame",
+  "closeUps": 2,
+  "holds": "2 pictures and 2 hand-drawn marks",
+  "marks": true,
+  "used": [],
+  "look": "Kind: App screen\nTitle: None\nPurpose: Drawing and editing a line art\nDetails: Features drawing tools and preview modes\nCircled: \"Can't drop images into this app.\"",
+  "first": "These pictures come from one frame on a whiteboard app: first the whole frame, then each picture in it up close. The frame holds 2 pictures and 2 hand-drawn marks.\nHand-drawn circles and arrows point at what the owner cares about.\nIgnore the phone's status bar at the very top (time, battery, weather).\nAnswer in 5 short lines:\nKind: what kind of thing it is (app screen, website, photo, drawing, diagram, document, notes, or something else)\nTitle: the screen's own title or header, word for word, or none (the phone's status bar with the time, battery and weather is not a title)\nPurpose: what it is for in a few words; for an app screen, what you do on this screen\nDetails: what sets it apart, in a few words\nCircled: what exactly is inside the hand-drawn circles (a button, a word, an icon, a message; give a message word for word)\nDon't copy long sentences or paragraphs from it; they are content, not what it is.",
+  "second": "Write 3 different names for this frame, each 2 to 4 words, in sentence case, the way someone would name a folder. Name it for what is circled and what that means (for example a problem it shows), not for the drawing or the screen around it. Never use vague words like collection, space, memories, visual, creative, ideas or board.\nReply with exactly 3 lines, one name per line, and nothing else.",
+  "chips": [
+   "App drop image restriction",
+   "Image import error fix",
+   "Input file constraint issue"
+  ]
+ },
+ {
+  "case": "Frame 5 left screenshot with marks (status bar hidden)",
+  "thing": "picture",
+  "closeUps": 0,
+  "holds": "",
+  "marks": true,
+  "used": [],
+  "look": "Kind: Drawing\nTitle: (None visible)\nPurpose: Creating or editing a hand-drawn design\nDetails: Features a sketch with annotations and a drop-zone error\nCircled: Can't drop images into this app.",
+  "first": "This is one picture on a whiteboard app.\nHand-drawn circles and arrows point at what the owner cares about.\nIgnore the phone's status bar at the very top (time, battery, weather).\nAnswer in 5 short lines:\nKind: what kind of thing it is (app screen, website, photo, drawing, diagram, document, notes, or something else)\nTitle: the screen's own title or header, word for word, or none (the phone's status bar with the time, battery and weather is not a title)\nPurpose: what it is for in a few words; for an app screen, what you do on this screen\nDetails: what sets it apart, in a few words\nCircled: what exactly is inside the hand-drawn circles (a button, a word, an icon, a message; give a message word for word)\nDon't copy long sentences or paragraphs from it; they are content, not what it is.",
+  "second": "Write 3 different names for this picture, each 2 to 4 words, in sentence case, the way someone would name a folder. Name it for what is circled and what that means (for example a problem it shows), not for the drawing or the screen around it. Never use vague words like collection, space, memories, visual, creative, ideas or board.\nReply with exactly 3 lines, one name per line, and nothing else.",
+  "chips": [
+   "Image drop failure error",
+   "App limitation message",
+   "Drawing input restriction"
+  ]
+ },
+ {
+  "case": "Collage photo",
+  "thing": "picture",
+  "closeUps": 0,
+  "holds": "",
+  "marks": false,
+  "used": [],
+  "look": "Kind: Whiteboard App Screen\nTitle: (None visible)\nPurpose: Collaborative drawing or note-taking\nDetails: Contains simple geometric shapes and a bar chart",
+  "first": "This is one picture on a whiteboard app.\nIgnore the phone's status bar at the very top (time, battery, weather).\nAnswer in 4 short lines:\nKind: what kind of thing it is (app screen, website, photo, drawing, diagram, document, notes, or something else)\nTitle: the screen's own title or header, word for word, or none (the phone's status bar with the time, battery and weather is not a title)\nPurpose: what it is for in a few words; for an app screen, what you do on this screen\nDetails: what sets it apart, in a few words\nDon't copy long sentences or paragraphs from it; they are content, not what it is.",
+  "second": "Write 3 different names for this picture, each 2 to 4 words, in sentence case, the way someone would name a folder. Say which screen it is, from its title and purpose. Never name it after the content of long text in it. Never use vague words like collection, space, memories, visual, creative, ideas or board.\nReply with exactly 3 lines, one name per line, and nothing else.",
+  "chips": [
+   "Drawing layout example",
+   "Simple shape guide",
+   "Graph design template"
+  ]
+ },
+ {
+  "case": "Dog photo",
+  "thing": "picture",
+  "closeUps": 0,
+  "holds": "",
+  "marks": false,
+  "used": [],
+  "look": "Kind: Photo\nTitle: None\nPurpose: Displaying an image\nDetails: Portrait of a black puppy",
+  "first": "This is one picture on a whiteboard app.\nIgnore the phone's status bar at the very top (time, battery, weather).\nAnswer in 4 short lines:\nKind: what kind of thing it is (app screen, website, photo, drawing, diagram, document, notes, or something else)\nTitle: the screen's own title or header, word for word, or none (the phone's status bar with the time, battery and weather is not a title)\nPurpose: what it is for in a few words; for an app screen, what you do on this screen\nDetails: what sets it apart, in a few words\nDon't copy long sentences or paragraphs from it; they are content, not what it is.",
+  "second": "Write 3 different names for this picture, each 2 to 4 words, in sentence case, saying what it shows, the way someone would name a folder. Don't put words like photo, picture, image or screen in the names. Never use vague words like collection, space, memories, visual, creative, ideas or board.\nReply with exactly 3 lines, one name per line, and nothing else.",
+  "chips": [
+   "Black puppy looking up",
+   "Young puppy portrait",
+   "Dark dog in focus"
+  ]
+ },
+ {
+  "case": "Valley photo",
+  "thing": "picture",
+  "closeUps": 0,
+  "holds": "",
+  "marks": false,
+  "used": [],
+  "look": "Kind: Photo\nTitle: None\nPurpose: Displaying a landscape image\nDetails: Dramatic green hills and rocky cliffs",
+  "first": "This is one picture on a whiteboard app.\nIgnore the phone's status bar at the very top (time, battery, weather).\nAnswer in 4 short lines:\nKind: what kind of thing it is (app screen, website, photo, drawing, diagram, document, notes, or something else)\nTitle: the screen's own title or header, word for word, or none (the phone's status bar with the time, battery and weather is not a title)\nPurpose: what it is for in a few words; for an app screen, what you do on this screen\nDetails: what sets it apart, in a few words\nDon't copy long sentences or paragraphs from it; they are content, not what it is.",
+  "second": "Write 3 different names for this picture, each 2 to 4 words, in sentence case, saying what it shows, the way someone would name a folder. Don't put words like photo, picture, image or screen in the names. Never use vague words like collection, space, memories, visual, creative, ideas or board.\nReply with exactly 3 lines, one name per line, and nothing else.",
+  "chips": [
+   "Green mountain road view",
+   "Dramatic cliffside landscape",
+   "Moody Scottish highlands scenery"
+  ]
+ },
+ {
+  "case": "Desk photo",
+  "thing": "picture",
+  "closeUps": 0,
+  "holds": "",
+  "marks": false,
+  "used": [],
+  "look": "Kind: Photo\nTitle: None\nPurpose: Displaying a laptop\nDetails: A laptop on a wooden surface",
+  "first": "This is one picture on a whiteboard app.\nIgnore the phone's status bar at the very top (time, battery, weather).\nAnswer in 4 short lines:\nKind: what kind of thing it is (app screen, website, photo, drawing, diagram, document, notes, or something else)\nTitle: the screen's own title or header, word for word, or none (the phone's status bar with the time, battery and weather is not a title)\nPurpose: what it is for in a few words; for an app screen, what you do on this screen\nDetails: what sets it apart, in a few words\nDon't copy long sentences or paragraphs from it; they are content, not what it is.",
+  "second": "Write 3 different names for this picture, each 2 to 4 words, in sentence case, saying what it shows, the way someone would name a folder. Don't put words like photo, picture, image or screen in the names. Never use vague words like collection, space, memories, visual, creative, ideas or board.\nReply with exactly 3 lines, one name per line, and nothing else.",
+  "chips": [
+   "Laptop on wooden desk",
+   "Office setup with device",
+   "Workstation with notebook"
+  ]
+ }
+]
