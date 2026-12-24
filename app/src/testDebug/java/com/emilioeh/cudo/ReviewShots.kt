@@ -1734,7 +1734,6 @@ class ReviewShots {
     private fun hautoSettings(screen: String, ready: Boolean) {
         com.emilioeh.cudo.helper.Helper.engineOverride = if (ready) FakeEngine else null
         com.emilioeh.cudo.helper.Helper.refresh(androidx.test.core.app.ApplicationProvider.getApplicationContext())
-        com.emilioeh.cudo.helper.Helper.lastProblem = null
         autoNames(true)
         compose.activity.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
         compose.setContent {
