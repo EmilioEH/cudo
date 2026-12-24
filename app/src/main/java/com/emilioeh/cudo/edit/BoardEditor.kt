@@ -17,6 +17,7 @@ import com.emilioeh.cudo.model.Device
 import com.emilioeh.cudo.model.History
 import com.emilioeh.cudo.model.Item
 import com.emilioeh.cudo.model.ItemKind
+import com.emilioeh.cudo.model.NameBy
 import com.emilioeh.cudo.model.Look
 import com.emilioeh.cudo.model.Palette
 import com.emilioeh.cudo.model.Route
@@ -510,6 +511,17 @@ class BoardEditor(
         change { list -> list.map { if (it.id in ids) it.copy(group = g) else it } }
         setPicked(ids)
     }
+
+    /** Puts in the helper's result as one step that undo takes back, and picks [pick]. */
+    fun applyHelper(after: List<Item>, pick: Set<String>) {
+        if (editingId != null) finishEditing()
+        if (liveBefore != null) return
+        commit(items, after)
+        setPicked(pick.filterTo(LinkedHashSet()) { id -> items.any { it.id == id } }, whole = false)
+    }
+
+    /** A new id for an item the helper adds. */
+    fun helperId(): String = newId()
 
     /** Lets the picked items go back to being picked one by one. They stay picked for now. */
     fun ungroup() {
@@ -1919,7 +1931,14 @@ class BoardEditor(
     }
 
     /** Names the selected frame. */
-    fun setTitle(title: String) = restyle { if (it.kind == ItemKind.Frame) it.copy(title = title.trim()) else it }
+    fun setTitle(title: String) {
+        val name = title.trim()
+        restyle { if (it.kind == ItemKind.Frame) it.copy(title = name, nameBy = if (name.isEmpty()) NameBy.STOCK else NameBy.YOU) else it }
+        if (name.isEmpty()) selected?.takeIf { it.kind == ItemKind.Frame }?.let { cleared += it.id }
+    }
+
+    /** Frames and photos whose name was cleared since the helper last looked, so it may name them again. */
+    val cleared: MutableSet<String> = HashSet()
 
     /** Changes the selected item's look as one undo step. Text is measured again. */
     fun restyle(block: (Item) -> Item) {
@@ -2013,8 +2032,30 @@ class BoardEditor(
     }
 
     /** Names a frame by its id, from the layers list. */
-    fun renameFrame(id: String, title: String) {
-        change { list -> list.map { if (it.id == id && it.kind == ItemKind.Frame) it.copy(title = title.trim()) else it } }
+    fun renameFrame(id: String, title: String) = rename(id, title)
+
+    /** Names a frame or photo as you typed or picked it; the helper's sparkle goes and it never renames it. */
+    fun rename(id: String, title: String) {
+        val name = title.trim()
+        // Leaving a name as it was keeps it as it was, helper's sparkle and all. A blank name
+        // puts it back to unnamed, so the helper names it again.
+        change { list -> list.map { if (it.id == id && (it.kind == ItemKind.Frame || it.kind == ItemKind.Photo) && (name != it.title || name.isEmpty())) it.copy(title = name, nameBy = if (name.isEmpty()) NameBy.STOCK else NameBy.YOU) else it } }
+        if (name.isEmpty()) cleared += id
+    }
+
+    /**
+     * The helper's name for a frame or photo that still has a stock name. It isn't an undo step,
+     * and undo and redo keep it. False when the item is gone, renamed meanwhile, or being dragged.
+     */
+    fun autoName(id: String, title: String): Boolean {
+        val name = title.trim()
+        if (liveBefore != null || name.isEmpty()) return false
+        val now = items.firstOrNull { it.id == id } ?: return false
+        if (!now.hasStockName()) return false
+        fun named(list: List<Item>) = list.map { if (it.id == id && it.hasStockName()) it.copy(title = name, nameBy = NameBy.HELPER) else it }
+        items = named(items)
+        history.patch(::named)
+        return true
     }
 
     /** Turns clipping on or off for the picked frames. */
@@ -2347,6 +2388,15 @@ class BoardEditor(
         val target = showTarget(id, inset = true) ?: return
         if (pickIt) pick(id)
         glide = target
+    }
+
+    /** Glides the view to show the board area [b] (left, top, right, bottom), zooming out if needed but never in. */
+    fun glideToShow(b: FloatArray) {
+        val room = (width - insetLeft - insetRight).coerceAtLeast(width * 0.3f)
+        val fit = cam.fitting(b, room, height * 0.8f, density, margin = FIT_MARGIN)
+        val z = minOf(cam.zoom, fit.zoom)
+        val shift = (insetLeft - insetRight) / 2f / (z * density)
+        glide = Camera((b[0] + b[2]) / 2f - shift, (b[1] + b[3]) / 2f, cam.zoom).withZoom(z)
     }
 
     /** Sets the view during a glide, keeping what's picked. */

@@ -1,5 +1,7 @@
 package com.emilioeh.cudo.ui
 
+import kotlinx.coroutines.launch
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -88,6 +90,9 @@ private val BACKGROUNDS = listOf(
     0xFFD7E7F7 to "Light blue",
 )
 
+/** The background colors a collage can take, for the helper to choose from. */
+internal val collageBackgrounds: List<Long> get() = BACKGROUNDS.map { it.first }
+
 /**
  * Making or changing a collage: pick a layout and a shape, set the space between the photos, how
  * round their corners are and the color behind them. Dragging a photo moves it in its cell and
@@ -107,6 +112,8 @@ fun CollageScreen(
     adding: Int = 0,
     snackbar: SnackbarHostState? = null,
     editing: Boolean = false,
+    /** The helper's pick for these photos, and what it says it did; true asks for a different pick. */
+    suggest: (suspend (Collage, Boolean) -> Pair<Collage, String>?)? = null,
 ) {
     var picked by remember { mutableStateOf<Int?>(null) }
     val pick = picked?.takeIf { it < collage.shown.size }
@@ -155,6 +162,8 @@ fun CollageScreen(
                             working = working,
                             adding = adding,
                             modifier = modifier,
+                            suggest = suggest,
+                            snackbar = snackbar,
                         )
                     }
                     if (wide) {
@@ -315,6 +324,8 @@ private fun CollageControls(
     working: Boolean,
     adding: Int,
     modifier: Modifier,
+    suggest: (suspend (Collage, Boolean) -> Pair<Collage, String>?)? = null,
+    snackbar: SnackbarHostState? = null,
 ) {
     val count = collage.cells.size
     val left = count - collage.layoutKind.count
@@ -360,7 +371,40 @@ private fun CollageControls(
                 ) { Text("Remove") }
             }
         }
-        Section("Layout")
+        if (suggest != null) {
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            var thinking by remember { mutableStateOf(false) }
+            fun run(another: Boolean) {
+                if (thinking) return
+                thinking = true
+                scope.launch {
+                    val got = runCatching { suggest(collage, another) }.getOrNull()
+                    thinking = false
+                    if (got == null) {
+                        snackbar?.showSnackbar("Couldn't suggest a layout just now")
+                        return@launch
+                    }
+                    onChange(got.first)
+                    if (snackbar != null) {
+                        snackbar.currentSnackbarData?.dismiss()
+                        val r = snackbar.showSnackbar(got.second, actionLabel = "Try another", duration = androidx.compose.material3.SnackbarDuration.Long)
+                        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) run(true)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { Section("Layout") }
+                OutlinedButton(
+                    onClick = { run(false) },
+                    enabled = !working && !thinking && collage.cells.size >= 2,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 16.dp),
+                    modifier = Modifier.height(36.dp).semantics { contentDescription = "Suggest a layout" },
+                ) {
+                    Glyph(HelperGlyphs.SPARKLE, 18.dp, MaterialTheme.colorScheme.primary)
+                    Text(if (thinking) "Thinking…" else "Suggest", modifier = Modifier.padding(start = 6.dp))
+                }
+            }
+        } else Section("Layout")
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // Layouts for this many photos first, then the rest by size.
             val fits = CollageLayout.entries.sortedBy { if (it.count == count) 0 else 1 }

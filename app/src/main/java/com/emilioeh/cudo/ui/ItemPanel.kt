@@ -166,6 +166,8 @@ class DrillProp(
     val fonts: Boolean = false,
     /** In a small panel from the rail: the name is typed right in the panel. */
     val rename: ((String) -> Unit)? = null,
+    /** A frame's id, to offer name ideas while its name is typed. */
+    val ideasFor: String? = null,
     val onClick: () -> Unit,
 )
 
@@ -1030,8 +1032,10 @@ private fun NameInline(prop: DrillProp) {
     val focusManager = LocalFocusManager.current
     fun save() {
         val clean = value.text.trim().take(80)
-        if (clean.isNotEmpty() && clean != prop.text) rename(clean)
+        // A blank frame name hands naming back to the helper.
+        if ((clean.isNotEmpty() || prop.ideasFor != null) && clean != prop.text) rename(clean)
     }
+    androidx.compose.foundation.layout.Column {
     Row(
         Modifier
             .fillMaxWidth()
@@ -1062,6 +1066,14 @@ private fun NameInline(prop: DrillProp) {
                 }
                 .semantics { contentDescription = prop.name },
         )
+    }
+    val frame = prop.ideasFor
+    if (focused && frame != null) {
+        NameIdeas(frame, onPick = { idea ->
+            value = TextFieldValue(idea, androidx.compose.ui.text.TextRange(idea.length))
+            rename(idea)
+        }, modifier = Modifier.padding(top = 6.dp))
+    }
     }
 }
 
@@ -1585,7 +1597,7 @@ private fun buildSections(editor: BoardEditor, hooks: PanelHooks): List<PropSect
             ItemKind.Frame -> sections += PropSection(
                 "Frame",
                 listOf(
-                    DrillRow(DrillProp("Name frame", item.frameTitle(), null, ToolIcons.Pencil, rename = { editor.setTitle(it) }) { hooks.nameFrame() }),
+                    DrillRow(DrillProp("Name frame", item.frameTitle(), null, ToolIcons.Pencil, rename = { editor.setTitle(it) }, ideasFor = item.id) { hooks.nameFrame() }),
                     // Size: drawn freely, or a screen's size, which also turns Clip on.
                     StripRow(
                         listOf(

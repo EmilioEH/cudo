@@ -188,6 +188,8 @@ data class Item(
     val vertices: List<Float> = emptyList(),
     /** Shapes: each corner's own roundness, in the order of [polygon]; below 0 follows [corner]. */
     val vertexRound: List<Float> = emptyList(),
+    /** Frames and photos: who chose [title]: [NameBy.STOCK], [NameBy.HELPER] or [NameBy.YOU]. */
+    val nameBy: Int = NameBy.STOCK,
 ) {
     val isLine get() = kind == ItemKind.Line
     val isDraw get() = kind == ItemKind.Draw
@@ -356,6 +358,16 @@ data class Item(
     fun titleSpace(): Float = titleSize + 11f
 
     fun frameTitle() = title.ifBlank { "Frame" }
+
+    /** True for a frame or photo still called what Cudo first called it, like "Frame 5" or "Photo". */
+    fun hasStockName(): Boolean = nameBy == NameBy.STOCK && when (kind) {
+        ItemKind.Frame -> title.isBlank() || STOCK_FRAME.matches(title.trim())
+        ItemKind.Photo -> title.isBlank()
+        else -> false
+    }
+
+    /** True while the helper's name is still on it. */
+    val helperNamed get() = nameBy == NameBy.HELPER && title.isNotBlank()
 
     /** True when the whole rectangle of the item, inside included, covers the board point. */
     fun covers(px: Float, py: Float, slop: Float = 0f): Boolean {
@@ -975,3 +987,16 @@ fun hiddenIds(list: List<Item>): Set<String> {
     }
     return out
 }
+
+
+/** Who named a frame or photo. */
+object NameBy {
+    /** Cudo's own name, like "Frame 5". */
+    const val STOCK = 0
+    /** The helper chose it; a sparkle shows beside it until you rename it. */
+    const val HELPER = 1
+    /** You typed or picked it; the helper never changes it. */
+    const val YOU = 2
+}
+
+private val STOCK_FRAME = Regex("Frame( \\d+)?")

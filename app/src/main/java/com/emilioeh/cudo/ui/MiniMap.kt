@@ -269,7 +269,7 @@ private fun FramesButton(open: Boolean, onClick: () -> Unit, modifier: Modifier)
  * items, and empty board moves the board; Pan only moves the board.
  */
 @Composable
-fun ToolDock(editor: BoardEditor, modifier: Modifier = Modifier) {
+fun ToolDock(editor: BoardEditor, modifier: Modifier = Modifier, helperOpen: Boolean = false, helperState: com.emilioeh.cudo.helper.HelperState? = null, onHelper: (() -> Unit)? = null) {
     val colors = LocalCanvasColors.current
     val scheme = MaterialTheme.colorScheme
     Chrome(modifier, shape = RoundedCornerShape(24.dp)) {
@@ -293,7 +293,6 @@ fun ToolDock(editor: BoardEditor, modifier: Modifier = Modifier) {
             }
             ModeButton(editor)
             Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(22.dp).background(colors.chromeBorder))
-            Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(22.dp).background(colors.chromeBorder))
             @Composable
             fun Step(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, enabled: Boolean, onClick: () -> Unit) {
                 Box(
@@ -309,6 +308,11 @@ fun ToolDock(editor: BoardEditor, modifier: Modifier = Modifier) {
             }
             Step(ToolIcons.Undo, "Undo", editor.canUndo) { editor.undo() }
             Step(ToolIcons.Redo, "Redo", editor.canRedo) { editor.redo() }
+            // The helper's sparkle stays in the bar, picked or not.
+            if (onHelper != null && helperState != null) {
+                Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(22.dp).background(colors.chromeBorder))
+                HelperSparkle(helperState, helperOpen, onHelper)
+            }
         }
     }
 }

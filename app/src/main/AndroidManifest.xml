@@ -25,10 +25,14 @@
             </intent-filter>
         </activity>
 
+        <!-- The helper runs Gemma on the phone's GPU when these libraries are there. -->
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+
         <!-- The subject finder for removing backgrounds comes with the app where the store allows. -->
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
-            android:value="subject_segment" />
+            android:value="subject_segment,face" />
 
         <!-- Hands exported files to other apps through the share sheet. -->
         <provider

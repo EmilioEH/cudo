@@ -57,7 +57,7 @@ android {
                 it.systemProperty("roborazzi.test.record", "true")
                 it.maxHeapSize = "3g"
                 it.testLogging {
-                    events("failed")
+                    events("started", "failed")
                     exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
                     showStandardStreams = false
                 }
@@ -90,6 +90,9 @@ dependencies {
     // Remove background: Google's on-device subject finder, through Play services.
     implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
     implementation("com.google.android.gms:play-services-base:18.5.0")
+    // The on-device helper: Gemma through LiteRT-LM, and ML Kit's small face finder for collages.
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.1")
+    implementation("com.google.android.gms:play-services-mlkit-face-detection:17.1.0")
 
     testImplementation("junit:junit:4.13.2")
 

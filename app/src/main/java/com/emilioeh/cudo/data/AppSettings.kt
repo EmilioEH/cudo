@@ -58,6 +58,33 @@ class AppSettings(private val prefs: SharedPreferences) {
     private var gridState by mutableIntStateOf(prefs.getInt(K_GRID, GridSpacing.Standard.ordinal))
     private var arcLeftState by mutableStateOf(prefs.getBoolean(K_ARC_LEFT, false))
     private var snapState by mutableStateOf(prefs.getBoolean(K_SNAP, true))
+    private var wifiOnlyState by mutableStateOf(prefs.getBoolean(K_HELPER_WIFI, true))
+    private var sparkleState by mutableStateOf(prefs.getBoolean(K_HELPER_SPARKLE, true))
+    private var autoNameState by mutableStateOf(prefs.getBoolean(K_HELPER_AUTONAME, true))
+
+    /** The helper names frames and photos that still have a stock name. */
+    var helperAutoName: Boolean
+        get() = autoNameState
+        set(v) {
+            autoNameState = v
+            prefs.edit().putBoolean(K_HELPER_AUTONAME, v).apply()
+        }
+
+    /** The helper downloads only over Wi-Fi. */
+    var helperWifiOnly: Boolean
+        get() = wifiOnlyState
+        set(v) {
+            wifiOnlyState = v
+            prefs.edit().putBoolean(K_HELPER_WIFI, v).apply()
+        }
+
+    /** The sparkle shows in the bottom bar while something is picked. */
+    var helperSparkle: Boolean
+        get() = sparkleState
+        set(v) {
+            sparkleState = v
+            prefs.edit().putBoolean(K_HELPER_SPARKLE, v).apply()
+        }
 
     /** How far apart the dots on every board are. */
     var gridSpacing: GridSpacing
@@ -122,5 +149,8 @@ class AppSettings(private val prefs: SharedPreferences) {
         private const val K_GRID = "grid_spacing"
         private const val K_SNAP = "snapping"
         private const val K_ARC_LEFT = "arc_left"
+        private const val K_HELPER_WIFI = "helper_wifi_only"
+        private const val K_HELPER_SPARKLE = "helper_sparkle"
+        private const val K_HELPER_AUTONAME = "helper_auto_name"
     }
 }

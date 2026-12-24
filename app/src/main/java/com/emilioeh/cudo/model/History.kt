@@ -15,6 +15,12 @@ class History(private val limit: Int = 200) {
         redo.clear()
     }
 
+    /** Changes every kept step the same way, so a quiet change like a helper's name survives undo and redo. */
+    fun patch(block: (List<Item>) -> List<Item>) {
+        for (i in undo.indices) undo[i] = block(undo[i])
+        for (i in redo.indices) redo[i] = block(redo[i])
+    }
+
     fun undo(current: List<Item>): List<Item>? {
         val prev = undo.removeLastOrNull() ?: return null
         redo.addLast(current)

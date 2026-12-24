@@ -150,6 +150,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.graphics.asAndroidBitmap
 import com.emilioeh.cudo.model.Item
 import com.emilioeh.cudo.model.ItemKind
 import com.emilioeh.cudo.model.Palette
@@ -293,6 +294,120 @@ fun BoardScreen(
         editor.pointsOn = railFocus == "Points"
         importer.maxEdge = settings.photoSharpness.edge
         Exporter.jpgQuality = settings.jpgQuality.value
+    }
+    fun tellAction(message: String, action: String?, onAction: (() -> Unit)?) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val r = snackbar.showSnackbar(
+                message,
+                actionLabel = action,
+                duration = if (action != null) androidx.compose.material3.SnackbarDuration.Long else androidx.compose.material3.SnackbarDuration.Short,
+            )
+            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) onAction?.invoke()
+        }
+    }
+    // A picture of a whole frame, drawn like an export, so the helper sees notes, photos and marks together.
+    val helperMeasurer = rememberTextMeasurer(cacheSize = 8)
+    val helperPainter = remember(helperMeasurer) { ItemPainter(helperMeasurer) }
+    val helperPhotos = androidx.compose.runtime.rememberUpdatedState(photoSource ?: library)
+    val framePictures: suspend (com.emilioeh.cudo.model.Item) -> List<ByteArray> = { frame ->
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val job = Exporter.frameJob(editor.items, frame)
+                val longest = maxOf(job.area.width, job.area.height).coerceAtLeast(1f)
+                val scale = (if (frame.kind == com.emilioeh.cudo.model.ItemKind.Photo) 1024f else 2048f) / longest
+                val source = ExportPhotos(photosDir, helperPhotos.value)
+                source.load(job, scale)
+                helperPainter.photos = source
+                val full = Exporter.render(helperPainter, job, scale).asAndroidBitmap().copy(android.graphics.Bitmap.Config.ARGB_8888, true)
+                // Screenshots taken on this phone get their status bar painted over: the time and
+                // the weather there would otherwise end up in the name.
+                val screens = com.emilioeh.cudo.helper.PhoneScreens.known(context)
+                val dir = photosDir
+                if (screens.isNotEmpty() && dir != null) {
+                    val canvas = android.graphics.Canvas(full)
+                    val paint = android.graphics.Paint().apply { color = 0xFF1B1B1F.toInt() }
+                    val shots = if (frame.kind == com.emilioeh.cudo.model.ItemKind.Photo) listOf(frame)
+                        else com.emilioeh.cudo.model.insideFrame(frame, editor.items).filter { it.kind == com.emilioeh.cudo.model.ItemKind.Photo }
+                    for (p in shots) {
+                        if (p.isStitch || p.isCollage || p.rotation != 0f || p.src.isEmpty()) continue
+                        val file = com.emilioeh.cudo.data.Stitcher.sourceFile(dir, p.src)
+                        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        android.graphics.BitmapFactory.decodeFile(file.path, o)
+                        val share = com.emilioeh.cudo.helper.PhoneScreens.barShare(o.outWidth, o.outHeight, screens) ?: continue
+                        val hidden = statusBarStrip(share, p.crop.t, p.crop.height) ?: continue
+                        val b = p.bounds()
+                        val l = (b[0] - job.area.left) * scale
+                        val t = (b[1] - job.area.top) * scale
+                        val r = (b[2] - job.area.left) * scale
+                        canvas.drawRect(l, t, r, t + (b[3] - b[1]) * scale * hidden, paint)
+                    }
+                }
+                fun jpeg(b: android.graphics.Bitmap, edge: Int): ByteArray {
+                    val s = edge / maxOf(b.width, b.height).toFloat()
+                    val small = if (s < 1f) android.graphics.Bitmap.createScaledBitmap(b, (b.width * s).toInt().coerceAtLeast(1), (b.height * s).toInt().coerceAtLeast(1), true) else b
+                    return java.io.ByteArrayOutputStream().use { out -> small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out); out.toByteArray() }
+                }
+                val out = mutableListOf(jpeg(full, 1024))
+                // A photo is one picture: itself, with any marks drawn over it.
+                if (frame.kind != com.emilioeh.cudo.model.ItemKind.Frame) return@runCatching out.toList()
+                // Each photo up close, with any marks drawn over it, the biggest first.
+                val photos = com.emilioeh.cudo.model.insideFrame(frame, editor.items).filter { it.kind == com.emilioeh.cudo.model.ItemKind.Photo }
+                    .sortedByDescending { it.w * it.h }.take(3)
+                if (photos.size >= 1 && !(photos.size == 1 && photos[0].w * photos[0].h > job.area.width * job.area.height * 0.6f)) for (p in photos) {
+                    val b = p.bounds()
+                    val l = ((b[0] - job.area.left) * scale).toInt().coerceIn(0, full.width - 1)
+                    val t = ((b[1] - job.area.top) * scale).toInt().coerceIn(0, full.height - 1)
+                    val r = ((b[2] - job.area.left) * scale).toInt().coerceIn(l + 1, full.width)
+                    val bt = ((b[3] - job.area.top) * scale).toInt().coerceIn(t + 1, full.height)
+                    out += jpeg(android.graphics.Bitmap.createBitmap(full, l, t, r - l, bt - t), 1024)
+                }
+                out.toList()
+            }.getOrDefault(emptyList())
+        }
+    }
+    val helper = remember(editor) { BoardHelper(context, editor, scope, { photosDir }, ::tellAction, framePictures) }
+    // Remembers this screen's size and status bar, so screenshots from it can be told apart.
+    val rootView = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(rootView) {
+        val bar = androidx.core.view.ViewCompat.getRootWindowInsets(rootView)
+            ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars())?.top ?: 0
+        val dm = context.resources.displayMetrics
+        val (w, h) = if (android.os.Build.VERSION.SDK_INT >= 30) {
+            (context as? android.app.Activity)?.windowManager?.maximumWindowMetrics?.bounds?.let { it.width() to it.height() } ?: (dm.widthPixels to dm.heightPixels)
+        } else dm.widthPixels to dm.heightPixels
+        com.emilioeh.cudo.helper.PhoneScreens.record(context, w, h, bar)
+    }
+    var helperOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(editor.selectedIds) { helperOpen = false }
+    // Keeps up with the helper's download, and carries on with what was asked once it lands.
+    LaunchedEffect(com.emilioeh.cudo.helper.Helper.state is com.emilioeh.cudo.helper.HelperState.Downloading) {
+        com.emilioeh.cudo.helper.Helper.refresh(context)
+        // Only a download under way needs watching.
+        while (com.emilioeh.cudo.helper.Helper.state is com.emilioeh.cudo.helper.HelperState.Downloading) {
+            kotlinx.coroutines.delay(700L)
+            com.emilioeh.cudo.helper.Helper.refresh(context)
+        }
+    }
+    LaunchedEffect(com.emilioeh.cudo.helper.Helper.state) {
+        if (com.emilioeh.cudo.helper.Helper.state == com.emilioeh.cudo.helper.HelperState.Ready) helper.onReady()
+    }
+    val nameIdeas = NameIdeasSource(helper.ready, helper::nameIdeas) { helper.whenReady { } }
+    // Frames and photos still called something like "Frame 5" or "Photo" get the helper's name,
+    // one at a time, once the board has been still for a few seconds. Names you typed stay.
+    var autoNaming by remember { mutableStateOf(false) }
+    LaunchedEffect(editor.items, settings.helperAutoName, helper.ready, autoNaming, helper.busy) {
+        if (autoNaming || !settings.helperAutoName || !helper.ready || helper.busy != null) return@LaunchedEffect
+        if (helper.autoNameNext() == null) return@LaunchedEffect
+        kotlinx.coroutines.delay(AUTO_NAME_WAIT_MS)
+        autoNaming = true
+        scope.launch {
+            try {
+                helper.autoName()
+            } finally {
+                autoNaming = false
+            }
+        }
     }
     var importing by remember { mutableStateOf(0) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS)) { uris ->
@@ -650,6 +765,7 @@ fun BoardScreen(
     }
 
     TypingRoom(editor)
+    androidx.compose.runtime.CompositionLocalProvider(LocalNameIdeas provides nameIdeas) {
     BoxWithConstraints(Modifier.fillMaxSize().background(LocalCanvasColors.current.background)) {
         val openScreen = maxWidth >= WIDE_LAYOUT
         val showHint = editor.items.isEmpty() && editor.editingId == null && editor.placing == null && importing == 0
@@ -877,6 +993,10 @@ fun BoardScreen(
                         }
                     }
                     TopNotes(editor, importing, cuttingOut)
+                    (com.emilioeh.cudo.helper.Helper.state as? com.emilioeh.cudo.helper.HelperState.Downloading)?.let {
+                        HelperProgress(it, onStop = { com.emilioeh.cudo.helper.Helper.stop(context) })
+                    }
+                    helper.busy?.let { HelperBusy(it, onStop = helper::stop) }
                     CudoMessageHost(snackbar, Modifier.padding(horizontal = 16.dp))
                 }
                 if (chromeShown && !keyboardUp) {
@@ -911,10 +1031,53 @@ fun BoardScreen(
                             prefs.edit().putBoolean(PREF_MAP_FOLDED, it).apply()
                         },
                     )
-                    ToolDock(editor)
+                    val helperState = com.emilioeh.cudo.helper.Helper.state
+                    ToolDock(
+                        editor,
+                        helperOpen = helperOpen,
+                        helperState = helperState,
+                        onHelper = if (settings.helperSparkle) ({
+                            when (helperState) {
+                                com.emilioeh.cudo.helper.HelperState.Ready -> helperOpen = !helperOpen
+                                is com.emilioeh.cudo.helper.HelperState.Downloading -> tellAction("The helper is still downloading", "Stop") { com.emilioeh.cudo.helper.Helper.stop(context) }
+                                else -> helper.whenReady { helperOpen = true }
+                            }
+                        }) else null,
+                    )
                     }
                 }
                 if (cropping) CropBar(editor, Modifier.align(Alignment.BottomCenter).padding(12.dp))
+                if (helperOpen && chromeShown) {
+                    val actions = helper.actions()
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null,
+                            ) { helperOpen = false },
+                    )
+                    if (actions.isEmpty()) HelperPickCard(
+                        Modifier
+                            .align(if (arcLeft) Alignment.BottomEnd else Alignment.BottomStart)
+                            .padding(start = 12.dp, end = 12.dp, bottom = 12.dp + 48.dp + 10.dp),
+                    ) else HelperCard(
+                        actions,
+                        textCount = helper.fillCount(),
+                        onAction = { id ->
+                            helperOpen = false
+                            helper.run(id) { frameId -> namingFrame = frameId }
+                        },
+                        onFill = { kind, words ->
+                            helperOpen = false
+                            helper.fill(kind, words)
+                        },
+                        modifier = Modifier
+                            .align(if (arcLeft) Alignment.BottomEnd else Alignment.BottomStart)
+                            .imePadding()
+                            .padding(start = 12.dp, end = 12.dp, bottom = 12.dp + 48.dp + 10.dp),
+                    )
+                }
             }
             editor.quickAdd?.let { spot ->
                 if (quickArc.open) {
@@ -1114,6 +1277,7 @@ fun BoardScreen(
                 adding = collageAdding,
                 snackbar = snackbar,
                 editing = collageAsk.editing != null,
+                suggest = if (settings.helperSparkle) helper::suggestCollage else null,
             )
         }
         val slideIn = with(androidx.compose.ui.platform.LocalDensity.current) { 30.dp.roundToPx() }
@@ -1124,6 +1288,7 @@ fun BoardScreen(
         ) { SettingsScreen(settings, onClose = { settingsOpen = false }) }
     }
 
+    }
     ExportRunner(editor, board.name, photosDir, photoSource ?: library, exportRequest, ::tell) { exportRequest = null }
     exportAsk?.let { target ->
         ExportDialog(
@@ -1147,11 +1312,16 @@ fun BoardScreen(
         if (frame == null) {
             namingFrame = null
         } else {
-            RenameDialog(frame.frameTitle(), title = "Name frame", onDismiss = { namingFrame = null }, onRename = {
-                namingFrame = null
-                editor.setTitle(it)
-            })
+            androidx.compose.runtime.CompositionLocalProvider(LocalNameIdeas provides nameIdeas) {
+                RenameDialog(frame.frameTitle(), title = "Name frame", onDismiss = { namingFrame = null }, onRename = {
+                    namingFrame = null
+                    editor.renameFrame(id, it)
+                }, ideas = { pick -> NameIdeas(id, pick) }, blankHint = "Leave blank for a helper name")
+            }
         }
+    }
+    if (helper.asking) {
+        HelperDownloadDialog(settings.helperWifiOnly, onDownload = { helper.download(settings.helperWifiOnly) }, onDismiss = helper::dismissAsk)
     }
 }
 
@@ -1685,3 +1855,16 @@ private fun ZoomReadout(editor: BoardEditor, modifier: Modifier = Modifier) {
 
 /** The rail's first icon while the pencil is out: it puts the pencil away. */
 internal const val STOP_DRAWING = "Stop drawing"
+
+/** How long the board stays still before the helper names a frame or photo. */
+const val AUTO_NAME_WAIT_MS = 5_000L
+
+/**
+ * How much of a photo's shown height, from its top, is the status bar of a screenshot: [share]
+ * of the whole picture is the bar, and the crop shows from [cropTop] for [cropHeight] of it.
+ * Null when the crop already hides the bar.
+ */
+internal fun statusBarStrip(share: Float, cropTop: Float, cropHeight: Float): Float? {
+    if (cropHeight <= 0f || share <= cropTop) return null
+    return ((share - cropTop) / cropHeight).coerceAtMost(1f)
+}

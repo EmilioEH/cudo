@@ -55,21 +55,26 @@ fun RenameDialog(
     onDismiss: () -> Unit,
     onRename: (String) -> Unit,
     title: String = "Rename board",
+    ideas: (@Composable ((String) -> Unit) -> Unit)? = null,
+    /** Shown in an empty box; with it, saving a blank name is allowed and sends "". */
+    blankHint: String? = null,
 ) {
     var value by remember { mutableStateOf(TextFieldValue(current, TextRange(0, current.length))) }
     val focus = remember { FocusRequester() }
-    val clean = BoardStore.cleanName(value.text)
+    val clean = BoardStore.cleanName(value.text) ?: if (blankHint != null && value.text.isBlank()) "" else null
     val save = { if (clean != null) onRename(clean) }
     AlertDialog(
         modifier = Modifier.windowEnter(),
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
+          androidx.compose.foundation.layout.Column {
             OutlinedTextField(
                 value = value,
                 onValueChange = { if (it.text.length <= BoardStore.MAX_NAME) value = it },
                 singleLine = true,
                 label = { Text("Name") },
+                placeholder = blankHint?.let { { Text(it) } },
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.Sentences,
                     imeAction = ImeAction.Done,
@@ -77,6 +82,11 @@ fun RenameDialog(
                 keyboardActions = KeyboardActions(onDone = { save() }),
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
+            if (ideas != null) {
+                androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 8.dp))
+                ideas { picked -> value = TextFieldValue(picked, TextRange(picked.length)) }
+            }
+          }
         },
         confirmButton = { TextButton(onClick = save, enabled = clean != null) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
