@@ -2045,4 +2045,70 @@ class ReviewShots {
     @Config(qualifiers = REAL_INNER) @Test fun idArrowInner() = cornerIdles("inner", 2)
     @Config(qualifiers = REAL_COVER) @Test fun idSparkleCover() = sparkleIdles("cover")
     @Config(qualifiers = REAL_INNER) @Test fun idSparkleInner() = sparkleIdles("inner")
+
+    // ---- the picked L1 choice marked on the band while L2 (or L3) is open
+
+    @org.junit.After fun pickLook() { com.emilioeh.cudo.ui.PickLook.fill = com.emilioeh.cudo.ui.PickLook.BRIGHT }
+
+    private fun arcBox() = boxOf("Open menu", 236f, 236f, 0f, 0f)
+
+    private fun pickStill(screen: String) {
+        board()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(600)
+        val box = arcBox()
+        tap("Open menu")
+        tap("Add items")
+        for ((look, tag) in listOf(com.emilioeh.cudo.ui.PickLook.MOCK to "mock", com.emilioeh.cudo.ui.PickLook.BRIGHT to "bright")) {
+            com.emilioeh.cudo.ui.PickLook.fill = look
+            compose.mainClock.advanceTimeBy(1200)
+            compose.waitForIdle()
+            cropAt("l1-1-add-$tag-$screen", box)
+        }
+        tap("Pictures")
+        compose.mainClock.advanceTimeBy(1500)
+        cropAt("l1-2-pictures-$screen", box)
+        tap("Back")
+        tap("Shapes")
+        compose.mainClock.advanceTimeBy(1500)
+        cropAt("l1-3-shapes-$screen", box)
+    }
+
+    private fun pickMotion(screen: String) {
+        board()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(600)
+        val box = arcBox()
+        tap("Open menu")
+        compose.mainClock.advanceTimeBy(1500)
+        compose.mainClock.autoAdvance = false
+        fun frames(tag: String, steps: List<Long>) {
+            compose.mainClock.advanceTimeBy(16)
+            val start = compose.mainClock.currentTime
+            for (ms in steps) {
+                val wait = start + ms - compose.mainClock.currentTime
+                if (wait > 0) compose.mainClock.advanceTimeBy(wait)
+                cropAt("l1m-$tag-${ms.toString().padStart(4, '0')}-$screen", box)
+            }
+            compose.mainClock.advanceTimeBy(1500)
+        }
+        val steps = listOf(0L, 60L, 120L, 180L, 240L, 300L, 380L, 460L, 560L, 700L)
+        compose.onNodeWithContentDescription("Add items").performClick()
+        frames("1appear", steps)
+        compose.onNodeWithContentDescription("Pictures").performClick()
+        frames("2deeper", steps)
+        // On the band, from Pictures to Shapes: the circle glides.
+        compose.onNodeWithContentDescription("Shapes").performClick()
+        frames("3glide", listOf(0L, 30L, 60L, 90L, 120L, 150L, 180L, 220L, 270L, 330L, 420L, 560L))
+        compose.onNodeWithContentDescription("Back").performClick()
+        frames("4back-to-l2", steps)
+        compose.onNodeWithContentDescription("Back").performClick()
+        frames("5leave", steps)
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Config(qualifiers = REAL_COVER) @Test fun l1PickCover() = pickStill("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun l1PickInner() = pickStill("inner")
+    @Config(qualifiers = REAL_COVER) @Test fun l1MotionCover() = pickMotion("cover")
+    @Config(qualifiers = REAL_INNER) @Test fun l1MotionInner() = pickMotion("inner")
 }

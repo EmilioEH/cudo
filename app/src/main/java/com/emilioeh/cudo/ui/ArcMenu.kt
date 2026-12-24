@@ -150,13 +150,18 @@ fun ArcMenu(
     backItems: List<ArcItem> = emptyList(),
     /** How many rings deep the menu is. */
     level: Int = 1,
+    /** Which of [backItems] opened this ring, marked on the band with a circle; -1 for none. */
+    backPicked: Int = -1,
 ) {
     val colors = LocalCanvasColors.current
     val scheme = MaterialTheme.colorScheme
     val reduce = rememberReduceMotion()
     val mo = remember { ArcMotion() }
     // Squash and stretch from how fast each dot of the corner mark moves; frames run until it settles.
-    val mom = remember { CornerMomentum().also { m -> mo.keepAlive = { !m.settled } } }
+    val mom = remember { CornerMomentum() }
+    // The picked choice's circle on the band stretches as it glides, as the corner's dots do.
+    val pickMom = remember { PickMomentum() }
+    remember { mo.keepAlive = { !mom.settled || !pickMom.settled }; 0 }
     mo.instant = reduce
     val view = LocalView.current
     val d = LocalDensity.current
@@ -173,9 +178,11 @@ fun ArcMenu(
     // What each level showed while open, so a ring that's left can fold away, and the last open
     // state, so the menu can fold away after it closes. Neither takes taps then.
     val ringAt = remember { HashMap<Int, List<ArcItem>>() }
+    val pickAt = remember { HashMap<Int, Int>() }
     val keep = remember { arrayOf<Any>(items, backItems, level) }
     if (open && items.isNotEmpty()) {
         ringAt[level] = items
+        pickAt[level] = backPicked
         keep[0] = items
         keep[1] = backItems
         keep[2] = level
@@ -187,6 +194,9 @@ fun ArcMenu(
     var backing by remember { mutableStateOf(false) }
     // The band of the ring two back, fading out going deeper than ring 2 and in coming back.
     var fading by remember { mutableStateOf<List<ArcItem>>(emptyList()) }
+    // The picked choice on the fading band, and on the band while a ring folds away going back.
+    var fadingPick by remember { mutableIntStateOf(-1) }
+    var backingPick by remember { mutableIntStateOf(-1) }
 
     // The motion, as in the motion lab: open, close, a ring deeper, and back.
     val prev = remember { intArrayOf(if (open) 1 else 0, level) }
@@ -227,6 +237,8 @@ fun ArcMenu(
             mo.tw("e2", 0f, 200f, 50f)
             mo.tw("r2", 0f, 220f, 100f, easeIn)
         }
+        // Where the picked choice's circle sits on the band; it glides only within the same band.
+        if (!(open && wasOpen && level == wasLevel && name != wasName)) mo.set("pick", backPicked.toFloat())
         when {
             open && !wasOpen -> {
                 backing = false
@@ -272,6 +284,7 @@ fun ArcMenu(
                     // Deeper than ring 2: the band before fades away while ring 2 squeezes into its
                     // place and the new ring grows out at the same time, in one step.
                     fading = ringAt[wasLevel - 1] ?: emptyList()
+                    fadingPick = pickAt[wasLevel] ?: -1
                     mo.set("zf", 1f)
                     mo.tw("zf", 0f, 220f)
                     mo.set("band", 0f)
@@ -289,6 +302,7 @@ fun ArcMenu(
             open && level < wasLevel -> {
                 // The ring that's left folds away while the one it came from grows out of the band.
                 leaving = ringAt[wasLevel] ?: emptyList()
+                backingPick = pickAt[wasLevel] ?: -1
                 backing = true
                 ringBOut(leaving.size)
                 if (level >= 2) {
@@ -296,6 +310,7 @@ fun ArcMenu(
                     // band before fading in once the ring has grown out of its place.
                     mo.sp("band", 0f, 0f, 0.9f)
                     fading = ringAt[level - 1] ?: emptyList()
+                    fadingPick = backPicked
                     mo.set("zf", 0f)
                     mo.tw("zf", 1f, 240f, 180f)
                 } else {
@@ -308,6 +323,8 @@ fun ArcMenu(
                 val front = if (level >= 2) "b" else "a"
                 for (k in 0 until 16) mo.set("$front$k", 0f)
                 for (k in 0 until n) mo.sp("$front$k", 1f, k * 55f, 1.1f)
+                // The circle glides along the band to the newly picked choice.
+                if (backPicked >= 0) mo.sp("pick", backPicked.toFloat(), 0f, 1.25f, 1.25f)
             }
         }
     }
@@ -323,6 +340,7 @@ fun ArcMenu(
                 last = t
                 mo.step((t - base) / 1e6f, dt)
                 mom.step(mo, min(0.05f, dt), if (left) -1f else 1f)
+                pickMom.step(mo["pick"], min(0.05f, dt), latestBack.size, bandMid / d.density)
             }
         }
     }
@@ -504,6 +522,25 @@ fun ArcMenu(
                     edgeOn(outA, e1, fadeA)
                     body(inB, outB, cl(r2 * 3f), ring, startsB, onB, slotB, e2, 1f)
                     edgeOn(outB, e2, 1f)
+                    // The choice that opened this ring: a circle behind its icon on the band.
+                    fun pickCircle(n: Int, pos: Float, r: Float, grow: Float, stretch: Float) {
+                        if (n <= 0 || pos < -0.5f || grow <= 0.001f) return
+                        val deg = screenAngle((pos + 0.5f) * 90f / n)
+                        val a = deg * (PI / 180f).toFloat()
+                        val c = Offset(cx + r * cos(a), cy + r * sin(a))
+                        val rad = min(bandOut - bandIn - 1.dp.toPx(), PickLook.size.toPx()) / 2f * grow
+                        val e = kotlin.math.exp(stretch)
+                        withTransform({
+                            rotate(deg + 90f, c)
+                            scale(e, 1f / e, c)
+                        }) { drawCircle(PickLook.fill, rad, c) }
+                    }
+                    if (slotA.isNotEmpty() && band > 0.001f) {
+                        val pos = if (backing) backingPick.toFloat() else mo["pick"]
+                        pickCircle(slotA.size, pos, lerpF(fullMid, bandMid, cl(band)), smooth((band - 0.35f) / 0.65f), if (backing) 0f else pickMom.k)
+                    }
+                    val zp = cl(mo["zf"])
+                    if (zp > 0f && fading.isNotEmpty()) pickCircle(fading.size, fadingPick.toFloat(), bandMid, zp, 0f)
                 }
                 val zfade = cl(mo["zf"])
                 if (zfade > 0f) {
@@ -516,7 +553,7 @@ fun ArcMenu(
                         Icon(
                             glyph,
                             contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.45f * zfade),
+                            tint = Color.White.copy(alpha = (if (k == fadingPick) 1f else 0.45f) * zfade),
                             modifier = Modifier.offset { IntOffset(x.roundToInt(), y.roundToInt()) }.size(20.dp).clearAndSetSemantics { },
                         )
                     }
@@ -525,6 +562,10 @@ fun ArcMenu(
                 // band, its icons shrinking and fading to the band's faint white.
                 val thick = outerPx - innerPx
                 val hPx = thick - with(d) { 6.dp.toPx() }
+                // The picked choice's icon stays bright white on its circle.
+                val pickPos = if (backing) backingPick.toFloat() else mo["pick"]
+                val pickGrow = smooth((band - 0.35f) / 0.65f)
+                fun pickedNear(k: Int) = if (pickPos < -0.5f) 0f else cl(1f - abs(k - pickPos)) * pickGrow
                 for (slot in 0..1) {
                     val list = if (slot == 0) slotA else slotB
                     val starts = if (slot == 0) startsA else startsB
@@ -557,7 +598,7 @@ fun ArcMenu(
                                         Icon(
                                             glyph,
                                             contentDescription = null,
-                                            tint = Color.White.copy(alpha = 1f - 0.55f * squeezed),
+                                            tint = Color.White.copy(alpha = 1f - 0.55f * squeezed * (1f - pickedNear(k))),
                                             modifier = Modifier
                                                 .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
                                                 .then(float)

@@ -1120,6 +1120,7 @@ fun BoardScreen(
                             }
                         }
                     } ?: emptyList(),
+                    backPicked = if (arc.open) pickedInParent(arc.ring) else -1,
                     modifier = Modifier.align(if (arcLeft) Alignment.BottomStart else Alignment.BottomEnd),
                 )
             }

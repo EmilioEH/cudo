@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -347,4 +348,37 @@ internal fun DrawScope.drawCorner(mo: ArcMotion, mom: CornerMomentum, corner: Of
 internal fun DrawScope.drawBrush(pts: List<Offset>, wd: FloatArray, scale: Float, origin: Offset, paint: Brush) {
     drawPath(CornerMark.brush(pts, wd, scale, origin), paint)
     for (i in intArrayOf(0, pts.size - 1)) drawCircle(paint, max(0.05f, wd[i]) / 2f * scale, origin + pts[i] * scale)
+}
+
+/** The band circle's look: Emilio's mock has #504978; the brighter one reads at a glance (white on it 4.1:1, it on the band 3:1). */
+internal object PickLook {
+    val MOCK = Color(0xFF504978)
+    val BRIGHT = Color(0xFF7B6CE6)
+    var fill = BRIGHT
+    var size = 24.dp
+}
+
+/** Stretch of the band circle from how fast it glides along the band, with a spring so it squashes on landing. */
+internal class PickMomentum {
+    var k = 0f
+        private set
+    private var v = 0f
+    private var last = Float.NaN
+    val settled get() = abs(k) < 0.002f && abs(v) < 0.02f
+
+    /** [pos] in choices along a band of [n] choices at [radiusDp]. */
+    fun step(pos: Float, dt: Float, n: Int, radiusDp: Float) {
+        if (dt <= 0f || n <= 0) return
+        // A jump (the circle placed, not gliding) adds no stretch.
+        val sp = if (last.isNaN() || abs(pos - last) > 0.5f) 0f else abs(pos - last) / dt * (90f / n) * PI.toFloat() / 180f * radiusDp
+        last = pos
+        val goal = min(0.3f, 0.0042f * sp) * ArcFeel.SQUASH / 1.4f
+        val w = 2f * PI.toFloat() / 0.17f
+        val h = dt / 6f
+        repeat(6) {
+            v += (w * w * (goal - k) - 2f * 0.38f * w * v) * h
+            k += v * h
+        }
+        k = cl(k, -0.25f, 0.32f)
+    }
 }
