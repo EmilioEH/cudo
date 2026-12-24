@@ -75,6 +75,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -693,8 +694,7 @@ private fun LayerRowView(
         }
         if (renaming) {
             // Name ideas under the name being changed, wrapped to the panel's width.
-            val th = if (frame) 40.dp else 26.dp
-            NameIdeas(item.id, onPick = { onRename(it) }, compact = true, modifier = Modifier.padding(start = 2.dp + 16.dp * depth + 28.dp + thumbWidth(item, th) + 10.dp, end = 4.dp, bottom = 4.dp))
+            NameIdeas(item.id, onPick = { onRename(it) }, compact = true, modifier = Modifier.padding(start = 2.dp + 16.dp * depth + 28.dp, end = 4.dp, bottom = 4.dp))
         }
     }
 }
@@ -723,7 +723,8 @@ private fun SwapButton(on: Boolean, onIcon: ImageVector, offIcon: ImageVector, d
 @Composable
 private fun RenameField(start: String, label: String, frame: Boolean, onDone: (String?) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    var text by remember { mutableStateOf(start) }
+    // The whole name starts picked, so typing replaces it.
+    var text by remember { mutableStateOf(TextFieldValue(start, androidx.compose.ui.text.TextRange(0, start.length))) }
     val focus = remember { FocusRequester() }
     var had by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -734,12 +735,12 @@ private fun RenameField(start: String, label: String, frame: Boolean, onDone: (S
         textStyle = (if (frame) MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.bodyMedium).copy(color = scheme.onSurface),
         cursorBrush = SolidColor(scheme.primary),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { onDone(text.takeIf { it != start }) }),
+        keyboardActions = KeyboardActions(onDone = { onDone(text.text.takeIf { it != start }) }),
         modifier = Modifier
             .fillMaxWidth()
             .focusRequester(focus)
             .onFocusChanged {
-                if (it.isFocused) had = true else if (had) onDone(text.takeIf { t -> t != start })
+                if (it.isFocused) had = true else if (had) onDone(text.text.takeIf { t -> t != start })
             }
             .semantics { contentDescription = label },
     )
