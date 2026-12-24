@@ -41,18 +41,34 @@ def new_look(thing, close_ups, holds, marks):
     return (f"{intro}{holding}{marks_line}\n"
             "Answer in 4 short lines:\n"
             "Kind: what kind of thing it is (app screen, website, photo, drawing, diagram, document, notes, or something else)\n"
-            "Title: the title or header at the top, word for word, or none\n"
+            "Title: the screen's own title or header, word for word, or none (the phone's status bar with the time, battery and weather is not a title)\n"
             "Purpose: what it is for in a few words; for an app screen, what you do on this screen\n"
             "Details: what sets it apart, in a few words\n"
             "Don't copy long sentences or paragraphs from it; they are content, not what it is.")
-def new_ask(thing, labels, long_texts, board, avoid):
+def kind_of(look):
+    m = re.search(r"(?im)^\W*kind\W*:\s*(.+)$", look)
+    k = (m.group(1) if m else look).lower()
+    return "screen" if any(w in k for w in ("screen", "app", "website", "web page", "interface", "screenshot", "ui", "mockup", "wireframe")) else "other"
+def sentence_case(name, keep):
+    words = name.split()
+    if len(words) > 1 and all(w[:1].isupper() for w in words):
+        keep_l = {k.lower() for k in keep}
+        words = [words[0]] + [w if w.lower() in keep_l else w.lower() for w in words[1:]]
+    return " ".join(words)
+def new_ask(thing, labels, long_texts, board, avoid, look="", marks=False):
     s = ""
     if board: s += f'The board is called "{board}".\n'
     if labels: s += f"Short labels in the {thing}:\n" + numbered(labels) + "\n"
     if long_texts: s += f"The {thing} also has {long_texts} longer passage{'s' if long_texts > 1 else ''} of text; that is content, not what the {thing} is.\n"
-    s += (f"Write 3 different names for this {thing}, each 2 to 4 words, in sentence case, the way someone would name a folder. "
-          f"Name it for its kind, title and purpose from your answer. If it is an app screen, say which screen it is. "
-          f"Never name it after the content of long text in it. ")
+    if marks:
+        s += (f"Write 3 different names for this {thing}, each 2 to 4 words, in sentence case, the way someone would name a folder. "
+              f"Name it for what the hand-drawn marks point at and why it matters, not for the screen around it. ")
+    elif kind_of(look) == "screen":
+        s += (f"Write 3 different names for this {thing}, each 2 to 4 words, in sentence case, the way someone would name a folder. "
+              f"Say which screen it is, from its title and purpose. Never name it after the content of long text in it. ")
+    else:
+        s += (f"Write 3 different names for this {thing}, each 2 to 4 words, in sentence case, saying what it shows, the way someone would name a folder. "
+              f"Don't put words like photo, picture, image or screen in the names. ")
     s += VAGUE_RULE
     if avoid: s += "Don't repeat these names: " + ", ".join(avoid) + ".\n"
     s += "Reply with exactly 3 lines, one name per line, and nothing else."
@@ -134,8 +150,9 @@ with litert_lm.Engine(MODEL, backend=litert_lm.Backend.CPU(), vision_backend=lit
                         answer = text_of(conv.send_message(new_ask_alone(labels, longs, holds, board, [])))
                     else:
                         look = text_of(conv.send_message(litert_lm.Contents.of(*[litert_lm.Content.ImageFile(p) for p in paths], new_look(thing, len(pics) - 1, holds, marks))))
-                        answer = text_of(conv.send_message(new_ask(thing, labels, longs, board, [])))
+                        answer = text_of(conv.send_message(new_ask(thing, labels, longs, board, [], look, marks)))
             chips = parse(answer)
+            if version == "new": chips = [sentence_case(c, (board.split() if board else []) + re.findall(r"[A-Z][a-zA-Z]+", look)[:0]) for c in chips]
             rec = {"model": LABEL, "case": case, "version": version, "seconds": round(time.time() - t, 1), "look": look, "answer": answer, "chips": chips}
             out.append(rec)
             print(f"=== {LABEL} | {case} | {version} | {rec['seconds']}s\nLOOK: {look}\nANSWER: {answer!r}\nCHIPS: {chips}\n", flush=True)
