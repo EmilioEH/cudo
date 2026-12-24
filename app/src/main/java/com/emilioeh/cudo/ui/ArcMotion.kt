@@ -55,10 +55,10 @@ internal class ArcMotion {
     private val anims = ArrayList<Anim>()
     /** True while anything moves; the menu runs frames only then. */
     var running by mutableStateOf(false)
+        private set
 
     /** True while any move is still under way (not counting what [keepAlive] keeps going). */
     val moving get() = anims.isNotEmpty()
-        private set
     /** When set, every move jumps straight to its end (the phone's "Remove animations"). */
     var instant = false
 
