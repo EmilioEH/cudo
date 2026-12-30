@@ -353,14 +353,14 @@ class ArrangeTest {
     @Test
     fun theViewBringsTheResultClearOfTheControls() {
         // The Fold's cover screen with the panel open, then its inner screen.
-        for ((w, h) in listOf(475f to 751f, 933f to 704f)) {
+        for ((w, h) in listOf(475f to 751f, 933f to 704f)) for (how in listOf(Tidy.Row, Tidy.Column, Tidy.Grid)) {
             val e = editor((0 until 12).map { note("n$it", 90f * (it % 4), 70f * (it / 4)) }, w * 2, h * 2)
             e.insetRight = (if (w < 600) 216f else 392f) * 2
             e.pickAll(e.items.map { it.id })
-            e.arrange(Tidy.Column)
-            e.moveView(e.glide!!)
+            e.arrange(how)
+            e.glide?.let(e::moveView)
             val b = e.extent()!!
-            assertTrue(e.screenX(b[0]) >= 40f * 2 && e.screenX(b[2]) <= w * 2 - e.insetRight)
+            assertTrue(e.screenX(b[0]) >= 40f * 2 && e.screenX(b[2]) <= w * 2 - e.insetRight - 10f * 2)
             assertTrue(e.screenY(b[1]) >= 100f * 2 && e.screenY(b[3]) <= (h - 80f) * 2)
             // Nothing under the map in the bottom corner.
             assertTrue(e.screenX(b[0]) >= 180f * 2 || e.screenY(b[3]) <= (h - (if (w < 600) 208f else 236f)) * 2)
@@ -406,6 +406,19 @@ class ArrangeTest {
         assertEquals(3, e.pickKinds.size)
         e.tapKind(PickKind.Photo)
         assertEquals(6, e.selectedIds.size)
+    }
+
+    @Test
+    fun narrowingBringsOutWhatWasHidden() {
+        val e = editor(listOf(note("a", 0f, 0f), item("p", ItemKind.Photo, 3000f, 0f)), 950f, 1502f)
+        e.pickAll(listOf("a", "p"))
+        e.tapKind(PickKind.Sticky)
+        assertNull(e.glide)
+        e.tapKind(PickKind.Photo)
+        e.tapKind(PickKind.Photo)
+        assertEquals(setOf("p"), e.selectedIds)
+        e.moveView(e.glide!!)
+        assertTrue(e.screenX(3000f) in 0f..950f)
     }
 
     @Test

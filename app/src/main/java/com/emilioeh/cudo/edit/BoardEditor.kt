@@ -2342,19 +2342,25 @@ class BoardEditor(
         com.emilioeh.cudo.model.itemsBounds(items.filter { it.id in laidLeads })?.let(::glideClear)
     }
 
+    /** The clear parts of the screen, in pixels: above the map, and between it and the menu, each with room for an outline. */
+    private fun clearRooms(): List<FloatArray> {
+        val d = density
+        val left = max(insetLeft + CLEAR_PAD_DP * d, CLEAR_SIDE_DP * d)
+        val right = width - max(insetRight + CLEAR_PAD_DP * d, CLEAR_SIDE_DP * d)
+        val top = CLEAR_TOP_DP * d
+        val map = if (height > width) CLEAR_MAP_DP else CLEAR_BIG_MAP_DP
+        val above = floatArrayOf(left, top, right, height - map * d)
+        val beside = floatArrayOf(max(left, CLEAR_CORNER_DP * d), top, min(right, width - CLEAR_CORNER_DP * d), height - CLEAR_BOTTOM_DP * d)
+        return listOf(above, beside).filter { it[2] - it[0] > 80f * d && it[3] - it[1] > 80f * d }
+    }
+
     /**
      * Glides the view so the board area [b] shows clear of the bars, the map, the menu and an open
      * panel: above the map, or beside it when that shows more. Stays put when it's clear already.
      */
     private fun glideClear(b: FloatArray) {
         val d = density
-        val left = max(insetLeft, CLEAR_SIDE_DP * d)
-        val right = width - max(insetRight, CLEAR_SIDE_DP * d)
-        val top = CLEAR_TOP_DP * d
-        val map = if (height > width) CLEAR_MAP_DP else CLEAR_BIG_MAP_DP
-        val above = floatArrayOf(left, top, right, height - map * d)
-        val beside = floatArrayOf(max(left, CLEAR_CORNER_DP * d), top, min(right, width - CLEAR_CORNER_DP * d), height - CLEAR_BOTTOM_DP * d)
-        val rooms = listOf(above, beside).filter { it[2] - it[0] > 80f * d && it[3] - it[1] > 80f * d }
+        val rooms = clearRooms()
         if (rooms.isEmpty()) return
         val l = screenX(b[0])
         val t = screenY(b[1])
@@ -2411,6 +2417,11 @@ class BoardEditor(
         setPicked(next)
         kindPool = pool
         kindPick = selectedIds
+        // What's left picked may be off screen or under the map: bring it out.
+        val b = com.emilioeh.cudo.model.itemsBounds(picked) ?: return
+        val x = screenX((b[0] + b[2]) / 2f)
+        val y = screenY((b[1] + b[3]) / 2f)
+        if (clearRooms().none { x >= it[0] && y >= it[1] && x <= it[2] && y <= it[3] }) glideClear(b)
     }
 
     fun undo() {
@@ -2639,7 +2650,8 @@ class BoardEditor(
         /** The most space arranging puts between things. */
         const val MAX_ARRANGE_GAP = 96f
         /** What the board's own controls cover, in dp from each edge, with room for the outline round a pick. */
-        const val CLEAR_SIDE_DP = 42f
+        const val CLEAR_PAD_DP = 14f
+        const val CLEAR_SIDE_DP = 46f
         const val CLEAR_TOP_DP = 114f
         const val CLEAR_BOTTOM_DP = 90f
         const val CLEAR_MAP_DP = 218f
