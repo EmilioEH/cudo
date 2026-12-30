@@ -182,7 +182,7 @@ class FlyStage {
             p.vs += (1366f * (pull - p.stretch) - 2f * 0.34f * 37f * p.vs) * s
             p.stretch += p.vs * s
         }
-        p.lift = sin(PI.toFloat() * cl(t / (GLIDE_MS + 60f)))
+        p.lift = cl(sin(PI.toFloat() * cl(t / (GLIDE_MS + 60f))))
         return false
     }
 
