@@ -189,6 +189,7 @@ internal fun RailIcon(s: PropSection, tint: Color) {
     val swatch = s.swatch
     when (s.title) {
         "Position" -> Text("XY", color = tint, fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
+        ARRANGE -> Icon(ToolIcons.Tidy, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
         // A size mark, not a dashed box: the dashed box is the Select mode's icon.
         "Layout" -> Text("W×H", color = tint, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
         "Appearance" -> RailGlyph(ToolIcons.Corners, tint)

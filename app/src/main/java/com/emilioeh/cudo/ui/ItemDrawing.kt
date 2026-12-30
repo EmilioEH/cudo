@@ -525,6 +525,31 @@ class ItemPainter(private var measurer: TextMeasurer) : TextHeight {
         if (c == null) drawItem(item, showText) else if (c[2] > c[0] && c[3] > c[1]) clipRect(c[0], c[1], c[2], c[3]) { drawItem(item, showText) }
     }
 
+    /** Draws [item] in the air: a little bigger over a longer shadow, and stretched the way it's going. */
+    private fun DrawScope.drawLifted(item: Item, fly: FlyPose) {
+        val pivot = Offset(fly.pivotX, fly.pivotY)
+        val deg = Math.toDegrees(fly.along.toDouble()).toFloat()
+        val grow = 1f + fly.lift * 0.05f
+        withTransform({
+            scale(grow, grow, pivot)
+            rotate(deg, pivot)
+            scale(kotlin.math.exp(fly.stretch), kotlin.math.exp(-fly.stretch), pivot)
+            rotate(-deg, pivot)
+        }) {
+            if (item.kind == ItemKind.Sticky || item.kind == ItemKind.Photo) {
+                rotate(item.rotation, pivot = Offset(item.x, item.y)) {
+                    drawRoundRect(
+                        Color.Black.copy(alpha = 0.12f * fly.lift),
+                        topLeft = Offset(item.x - item.w / 2 + fly.lift * 3f, item.y - item.h / 2 + 4f + fly.lift * 9f),
+                        size = Size(item.w, item.h),
+                        cornerRadius = CornerRadius(item.cornerRadius()),
+                    )
+                }
+            }
+            drawItem(item)
+        }
+    }
+
     /** An icon fills the smaller side of its box, in the middle. */
     private fun DrawScope.drawIcon(item: Item, left: Float, top: Float) {
         if (item.text.isEmpty()) return
@@ -567,6 +592,8 @@ class ItemPainter(private var measurer: TextMeasurer) : TextHeight {
         hideTextOf: String? = null,
         crop: Pair<Item, Item>? = null,
         croppingId: String? = null,
+        /** Items on their way somewhere, stretched and lifted as they go. */
+        flying: Map<String, FlyPose> = emptyMap(),
     ) {
         val s = camera.zoom * density
         viewScale = s
@@ -586,7 +613,12 @@ class ItemPainter(private var measurer: TextMeasurer) : TextHeight {
             val clips = clipAreas(items)
             for (item in items) {
                 if (item.id == croppingId || item.id in hid || !onScreen(item, viewL, viewT, viewR, viewB)) continue
-                drawClipped(item, clips, showText = item.id != hideTextOf)
+                val fly = flying[item.id]
+                if (fly == null || (fly.lift < 0.001f && kotlin.math.abs(fly.stretch) < 0.0005f)) {
+                    drawClipped(item, clips, showText = item.id != hideTextOf)
+                } else {
+                    drawLifted(item, fly)
+                }
             }
             // While cropping, the whole picture shows faintly in front of everything, the kept part clearly.
             if (crop != null) {

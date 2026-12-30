@@ -980,7 +980,10 @@ fun BoardScreen(
                     onSettings = { settingsOpen = true },
                     modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
                 )
-                ZoomReadout(editor, Modifier.align(Alignment.TopCenter).padding(top = 16.dp))
+                // Beside it, how many of each kind are picked, to keep only some of them.
+                val kinds = if (chromeShown && !editor.drawing) editor.pickKinds else emptyList()
+                TypeBar(kinds, editor::tapKind, Modifier.align(Alignment.TopStart).padding(start = 116.dp, top = 12.dp, end = 12.dp))
+                ZoomReadout(editor, Modifier.align(Alignment.TopCenter).padding(top = if (kinds.isEmpty()) 16.dp else topRoom))
                 // Hints, progress and messages stack under the top bar, clear of the menu, the map and the panels.
                 Column(
                     Modifier.align(Alignment.TopCenter).padding(top = topRoom, end = rightWidth, start = leftWidth),
@@ -1165,7 +1168,9 @@ fun BoardScreen(
                 if (railShown) {
                     val sections = (if (editor.drawing) listOf(PropSection(STOP_DRAWING, emptyList())) else emptyList()) +
                         propSections(editor, panelHooks, compact = !openScreen)
+                    // Arrange stands in for Position while several things are picked, so an open panel goes from one to the other.
                     val focused = sections.firstOrNull { it.title == railFocus }
+                        ?: sections.firstOrNull { (it.title == ARRANGE && railFocus == "Position") || (it.title == "Position" && railFocus == ARRANGE) }
                     // On the open screen the rail stays beside the small panel. On the cover screen the small
                     // panel slides out from the edge over the rail, and its back arrow slides it away again.
                     val place = Modifier
