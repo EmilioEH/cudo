@@ -72,6 +72,24 @@ fun BoardCanvas(
 ) {
     val colors = LocalCanvasColors.current
     val density = LocalDensity.current.density
+    // Arranged items glide to their new places; the board already has them there.
+    val stage = remember(editor) { FlyStage() }
+    val calm = rememberReduceMotion()
+    val flight = editor.flight
+    // Sent off before this frame draws, so nothing shows at its new place first.
+    if (flight != null && !calm && stage.sent !== flight) stage.send(flight, flight.from, editor.items, flight.leads)
+    androidx.compose.runtime.LaunchedEffect(flight) {
+        if (flight == null) return@LaunchedEffect
+        var last = -1L
+        while (!calm && stage.busy) {
+            androidx.compose.runtime.withFrameNanos { t ->
+                val ms = if (last < 0L) 0f else ((t - last) / 1e6f).coerceIn(0f, 34f)
+                last = t
+                stage.step(ms, editor.camera.value.zoom)
+            }
+        }
+        if (editor.flight === flight) editor.flight = null
+    }
     val labels = rememberTextMeasurer(cacheSize = 16)
     // Read out to screen readers (and tests): changes only when the whole percent does.
     val zoomPct by remember(editor) { derivedStateOf { kotlin.math.round(editor.camera.value.zoom * 100f).toInt() } }
@@ -106,7 +124,7 @@ fun BoardCanvas(
                         val h = size.height.coerceAtLeast(1)
                         val still = ImageBitmap(w, h)
                         CanvasDrawScope().draw(Density(density), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(still), Size(w.toFloat(), h.toFloat())) {
-                            drawScene(editor, painter, colors.background, colors.dot, picks = false)
+                            drawScene(editor, painter, colors.background, colors.dot, stage, picks = false)
                         }
                         val pixels = still.asAndroidBitmap()
                         fun at(p: Offset): Long {
@@ -225,13 +243,13 @@ fun BoardCanvas(
                 stateDescription = "Zoom ${zoomPct}%"
             },
     ) {
-        drawScene(editor, painter, colors.background, colors.dot)
+        drawScene(editor, painter, colors.background, colors.dot, stage)
         editor.snapView?.let { drawSnap(editor, it, labels) }
         val top = Loupe.TOP_ROOM_DP * density
         editor.loupe?.let { (fx, fy) ->
             val target = editor.loupeTarget?.let { (tx, ty) -> Offset(tx, ty) } ?: Offset(fx, fy)
             val center = Loupe.place(fx, fy, size.width, size.height, density, top = top)
-            drawLoupe(target, center, colors.background) { drawScene(editor, painter, colors.background, colors.dot, picks = editor.colorPick == null) }
+            drawLoupe(target, center, colors.background) { drawScene(editor, painter, colors.background, colors.dot, stage, picks = editor.colorPick == null) }
             editor.pickedColor?.let { c ->
                 // The eyedropper's color, as a ring around the magnifier.
                 val r = Loupe.RADIUS_DP * density
@@ -247,7 +265,7 @@ fun BoardCanvas(
 }
 
 /** Everything on the board: dot paper, items, and what shows which items are picked. */
-private fun DrawScope.drawScene(editor: BoardEditor, painter: ItemPainter, background: Color, dot: Color, picks: Boolean = true) {
+private fun DrawScope.drawScene(editor: BoardEditor, painter: ItemPainter, background: Color, dot: Color, stage: FlyStage, picks: Boolean = true) {
     val cam = editor.camera.value
     drawRect(background)
     drawDots(cam, dot, density, editor.gridStep)
@@ -255,39 +273,20 @@ private fun DrawScope.drawScene(editor: BoardEditor, painter: ItemPainter, backg
     Fonts.generation // draws again when a downloaded font arrives
     val crop = editor.cropView()
     with(painter) {
-        drawBoard(editor.items, cam, density, hideTextOf = editor.editingId, crop = crop, croppingId = editor.croppingId)
+        stage.frame // draws again while things are in flight
+        drawBoard(stage.shown(editor.items), cam, density, hideTextOf = editor.editingId, crop = crop, croppingId = editor.croppingId, flying = stage.flying)
     }
     if (crop != null) {
         val corners = crop.second.corners().map { (x, y) -> editor.screenX(x) to editor.screenY(y) }
         drawCropFrame(corners, editor.cropHandles().map { it.first })
-    } else if (picks) {
-        val picked = editor.picked
-        val handles = editor.handles()
-        val vertexDots = editor.vertexDots()
-        // A group shows one box around it, not an outline per item.
-        val grouped = editor.pickedGroup != null
-        for (item in picked) {
-            if (grouped || vertexDots.isNotEmpty()) break
-            val shape = if (item.isLine) item.lineSamples() else item.corners()
-            val corners = shape.map { (x, y) -> editor.screenX(x) to editor.screenY(y) }
-            drawSelection(
-                item,
-                corners,
-                if (picked.size == 1) handles else null,
-                fitCorner = picked.size == 1 && item.kind == com.emilioeh.cudo.model.ItemKind.Frame,
-            )
+    } else if (picks && stage.outlines > 0.01f) {
+        // The outlines fade out while arranged things move, and back in as they land.
+        val fading = stage.outlines < 0.99f
+        if (fading) {
+            drawContext.canvas.saveLayer(androidx.compose.ui.geometry.Rect(Offset.Zero, size), androidx.compose.ui.graphics.Paint().apply { alpha = stage.outlines })
         }
-        if (vertexDots.isNotEmpty()) drawVertexDots(vertexDots, editor.pickedVertex)
-        drawConnectDots(editor.connectDots())
-        if (picked.size > 1) {
-            com.emilioeh.cudo.model.itemsBounds(picked)?.let { b ->
-                drawGroupBox(
-                    editor.screenX(b[0]), editor.screenY(b[1]), editor.screenX(b[2]), editor.screenY(b[3]),
-                    grouped = editor.pickedGroup != null,
-                    corners = handles?.corners,
-                )
-            }
-        }
+        drawPicks(editor, stage)
+        if (fading) drawContext.canvas.restore()
     }
     editor.attachHover?.let { id ->
         editor.items.firstOrNull { it.id == id }?.let { t ->
@@ -296,6 +295,37 @@ private fun DrawScope.drawScene(editor: BoardEditor, painter: ItemPainter, backg
     }
     editor.selectBox?.let { b ->
         drawSelectBox(editor.screenX(b[0]), editor.screenY(b[1]), editor.screenX(b[2]), editor.screenY(b[3]))
+    }
+}
+
+/** The outlines, handles and dots of what's picked. */
+private fun DrawScope.drawPicks(editor: BoardEditor, stage: FlyStage) {
+    val picked = if (stage.flying.isEmpty()) editor.picked else stage.shown(editor.items).filter { it.id in editor.selectedIds }
+    val handles = editor.handles()
+    val vertexDots = editor.vertexDots()
+    // A group shows one box around it, not an outline per item.
+    val grouped = editor.pickedGroup != null
+    for (item in picked) {
+        if (grouped || vertexDots.isNotEmpty()) break
+        val shape = if (item.isLine) item.lineSamples() else item.corners()
+        val corners = shape.map { (x, y) -> editor.screenX(x) to editor.screenY(y) }
+        drawSelection(
+            item,
+            corners,
+            if (picked.size == 1) handles else null,
+            fitCorner = picked.size == 1 && item.kind == com.emilioeh.cudo.model.ItemKind.Frame,
+        )
+    }
+    if (vertexDots.isNotEmpty()) drawVertexDots(vertexDots, editor.pickedVertex)
+    drawConnectDots(editor.connectDots())
+    if (picked.size > 1) {
+        com.emilioeh.cudo.model.itemsBounds(picked)?.let { b ->
+            drawGroupBox(
+                editor.screenX(b[0]), editor.screenY(b[1]), editor.screenX(b[2]), editor.screenY(b[3]),
+                grouped = editor.pickedGroup != null,
+                corners = handles?.corners,
+            )
+        }
     }
 }
 

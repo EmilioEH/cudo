@@ -15,6 +15,11 @@ class History(private val limit: Int = 200) {
         redo.clear()
     }
 
+    /** Drops the newest step, for a change that is about to be replaced by another take on it. */
+    fun forget() {
+        undo.removeLastOrNull()
+    }
+
     /** Changes every kept step the same way, so a quiet change like a helper's name survives undo and redo. */
     fun patch(block: (List<Item>) -> List<Item>) {
         for (i in undo.indices) undo[i] = block(undo[i])

@@ -6,6 +6,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.emilioeh.cudo.model.Arrange
+import com.emilioeh.cudo.model.PickKind
+import com.emilioeh.cudo.model.Tidy
 import com.emilioeh.cudo.model.Angles
 import com.emilioeh.cudo.model.hiddenIds
 import com.emilioeh.cudo.model.insideFrame
@@ -2238,20 +2241,173 @@ class BoardEditor(
         moveAll(moves)
     }
 
+    // ---- arranging
+
+    /** Items on their way to new places after an arrange, or back again. [leads] says which item each one moves with. */
+    class Flight(val from: List<Item>, val leads: Map<String, String>)
+
+    /** The newest move for the board to play out; the items themselves are already where they end up. */
+    var flight by mutableStateOf<Flight?>(null)
+
+    /** The board as it was before the arranging began, so another layout starts from there and not from the last one. */
+    private var layFrom: List<Item> = emptyList()
+    private var laid by mutableStateOf<List<Item>?>(null)
+    private var laidHow by mutableStateOf<Tidy?>(null)
+    private var laidPick: Set<String> = emptySet()
+    private var laidLeads: Map<String, String> = emptyMap()
+    private var laidStep = false
+    private var askedAcross = 0
+    private var ownGap by mutableStateOf<Float?>(null)
+
+    /** The layout the picked items are in now, or null once the pick or the board has changed since. */
+    val arranged: Tidy? get() = if (laid != null && items === laid && selectedIds == laidPick) laidHow else null
+
+    /** How far apart arranging puts things: the dot spacing until it's changed. */
+    val arrangeGap: Float get() = ownGap ?: gridStep
+
+    /** How many go side by side in the grid that shows. */
+    var arrangeAcross by mutableStateOf(0)
+        private set
+
+    private class Ways(val items: List<Item>, val picked: Set<String>, val pieces: Int, val ways: Set<Tidy>)
+
+    private var ways: Ways? = null
+
+    /** What arranging would work with. Worked out once for each pick, and not again while a finger drags. */
+    private fun ways(): Ways {
+        val list = items
+        val ids = selectedIds
+        ways?.let { if (it.picked == ids && (it.items === list || liveBefore != null)) return it }
+        val n = if (ids.size < 2) 0 else Arrange.pieces(list, ids).size
+        return Ways(list, ids, n, if (n < 2) emptySet() else Arrange.ways(list, ids)).also { ways = it }
+    }
+
+    /** How many things the picked items make to arrange: a group, a frame, or an item with what's on it each count once. */
+    fun arrangePieces(): Int = ways().pieces
+
+    /** The layouts that make sense for what's picked; empty when there aren't two things to arrange. */
+    val arrangeWays: Set<Tidy> get() = ways().ways
+
+    /**
+     * Lays out the picked items [how]. Trying one layout after another always starts from where
+     * things were, and stays one step for undo.
+     */
+    fun arrange(how: Tidy) {
+        if (editingId != null) finishEditing()
+        if (liveBefore != null) return
+        val again = arranged != null
+        askedAcross = 0
+        lay(if (again) layFrom else items, how, again)
+    }
+
+    /** Changes the space between arranged things, and lays them out again when a layout is on. */
+    fun arrangeSpace(gap: Float) {
+        ownGap = gap.coerceIn(0f, MAX_ARRANGE_GAP)
+        arranged?.let { lay(layFrom, it, again = true) }
+    }
+
+    /** Changes how many go side by side in the grid. */
+    fun arrangeColumns(n: Int) {
+        val how = arranged ?: return
+        askedAcross = n.coerceIn(1, max(1, arrangePieces()))
+        lay(layFrom, how, again = true)
+    }
+
+    private fun lay(from: List<Item>, how: Tidy, again: Boolean) {
+        val r = Arrange.lay(from, selectedIds, how, arrangeGap, askedAcross, tall = height > width)
+        if (r == null) {
+            note = "These are each on a different frame, so there's nothing to arrange."
+            return
+        }
+        val shown = items
+        if (again && laidStep) history.forget()
+        val next = routeLines(r.items)
+        laidStep = next != from
+        if (laidStep) history.record(from)
+        items = next
+        flags()
+        layFrom = from
+        laid = items
+        laidHow = r.how
+        laidPick = selectedIds
+        laidLeads = r.leads
+        arrangeAcross = r.across
+        fly(shown)
+    }
+
+    /** Plays the move from [from] to where things are now, and brings them into the clear part of the screen. */
+    private fun fly(from: List<Item>) {
+        if (from === items) return
+        flight = Flight(from, laidLeads)
+        val b = com.emilioeh.cudo.model.itemsBounds(items.filter { it.id in laidLeads }) ?: return
+        val edge = 8f * density
+        val clear = screenX(b[0]) >= insetLeft + edge && screenX(b[2]) <= width - insetRight - edge &&
+            screenY(b[1]) >= ARRANGE_TOP_DP * density && screenY(b[3]) <= height - ARRANGE_BOTTOM_DP * density
+        if (!clear) glideToShow(b)
+    }
+
+    // ---- picking by kind
+
+    /** What was picked before the type bar narrowed it, and the pick the bar made from it. */
+    private var kindPool by mutableStateOf<Set<String>>(emptySet())
+    private var kindPick by mutableStateOf<Set<String>>(emptySet())
+
+    /** One part of the type bar: a kind, how many of it there are, and whether they're picked now. */
+    data class KindCount(val kind: PickKind, val count: Int, val on: Boolean)
+
+    private fun pool(): Set<String> = if (kindPool.isNotEmpty() && selectedIds == kindPick) kindPool else selectedIds
+
+    /** The kinds in the pick, or in what was picked before the type bar narrowed it. Empty unless there are two or more. */
+    val pickKinds: List<KindCount>
+        get() {
+            if (selectedIds.isEmpty()) return emptyList()
+            val pool = pool()
+            if (pool.size < 2) return emptyList()
+            val list = items.filter { it.id in pool }
+            val counts = PickKind.count(list)
+            if (counts.size < 2) return emptyList()
+            val on = list.filter { it.id in selectedIds }.mapTo(HashSet()) { PickKind.of(it) }
+            return counts.map { (k, n) -> KindCount(k, n, k in on) }
+        }
+
+    /**
+     * A tap on a kind in the type bar. With everything picked it keeps only that kind; after that
+     * it adds the kind or takes it away. With none left, everything is picked again.
+     */
+    fun tapKind(kind: PickKind) {
+        val present = items.mapTo(HashSet()) { it.id }
+        val pool = pool().filterTo(LinkedHashSet()) { it in present }
+        val these = items.filter { it.id in pool && PickKind.of(it) == kind }.map { it.id }.toSet()
+        if (these.isEmpty()) return
+        if (editingId != null) finishEditing()
+        val next = when {
+            selectedIds.containsAll(pool) -> these
+            selectedIds.any { it in these } -> selectedIds - these
+            else -> selectedIds + these
+        }.ifEmpty { pool }
+        setPicked(next)
+        kindPool = pool
+        kindPick = selectedIds
+    }
+
     fun undo() {
         if (editingId != null) finishEditing()
         if (croppingId != null) cancelCrop()
         if (liveBefore != null) return
+        val was = items
         items = history.undo(items) ?: return
         flags()
+        if (was === laid) fly(was)
     }
 
     fun redo() {
         if (editingId != null) finishEditing()
         if (croppingId != null) cancelCrop()
         if (liveBefore != null) return
+        val was = items
         items = history.redo(items) ?: return
         flags()
+        if (items === laid) fly(was)
     }
 
     /** Items that others line up with: everything but lines, pencil strokes and frames. */
@@ -2457,6 +2613,11 @@ class BoardEditor(
         /** A wide note is this many times wider than tall, squared: 2 to 1. */
         const val WIDE_NOTE = 1.4142135f
         const val HANDLE_TOUCH_DP = 24f
+        /** The most space arranging puts between things. */
+        const val MAX_ARRANGE_GAP = 96f
+        /** Arranged things show below the bars at the top and above the ones at the bottom, in dp. */
+        const val ARRANGE_TOP_DP = 104f
+        const val ARRANGE_BOTTOM_DP = 80f
         /** Items moved by a finger get the magnifier when they're smaller than this on screen. */
         const val LOUPE_SMALL_DP = 96f
         const val ROTATE_REACH_DP = 30f

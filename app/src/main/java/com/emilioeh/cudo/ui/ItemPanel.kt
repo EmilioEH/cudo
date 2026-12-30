@@ -106,6 +106,7 @@ import com.emilioeh.cudo.model.Look
 import com.emilioeh.cudo.model.Palette
 import com.emilioeh.cudo.model.Route
 import com.emilioeh.cudo.model.Shape
+import com.emilioeh.cudo.model.Tidy
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -144,7 +145,11 @@ class NumberProp(
     val high: Float = 10_000f,
     /** How far one tap of − or + moves it. */
     val step: Float = 1f,
-    val apply: (Item, Float) -> Item,
+    /** Dimmed and out of reach until it has something to change. */
+    val enabled: Boolean = true,
+    /** For a number that isn't kept on the items, like the space arranging leaves: where a new value goes. */
+    val set: ((Float) -> Unit)? = null,
+    val apply: (Item, Float) -> Item = { it, _ -> it },
 )
 
 /** A color, shown as its swatch; a tap brings a small pop-up of colors by the row. */
@@ -182,6 +187,12 @@ class StripRow(val strips: List<List<ArcItem>>) : PanelRow
 
 /** One-tap values for the number above, like S M L XL. */
 class PresetRow(val presets: List<ArcItem>) : PanelRow
+
+/** Square buttons with a picture over a word, three to a line. [lead] marks a first one that acts rather than stays lit. */
+class TileRow(val tiles: List<ArcItem>, val lead: Boolean = false) : PanelRow
+
+/** A thin line between two parts of one section. */
+data object LineRow : PanelRow
 
 class ColorRow(val color: ColorProp) : PanelRow
 class DrillRow(val drill: DrillProp) : PanelRow
@@ -363,6 +374,8 @@ private fun SectionRow(
                 if (!openScreen && row.side != null) ButtonRowView(row.side)
             }
             is StripRow -> StripRowView(row, if (openScreen) 304.dp else 200.dp)
+            is TileRow -> TileRowView(row)
+            is LineRow -> HorizontalDivider(Modifier.padding(horizontal = 4.dp, vertical = 2.dp), color = MaterialTheme.colorScheme.outlineVariant)
             is PresetRow -> StripRowView(StripRow(listOf(row.presets)), if (openScreen) 304.dp else 200.dp, quiet = true)
             is ColorRow -> if (inline) {
                 ColorInline(editor, row.color, openScreen, label = if (section.rows.size > 1) row.color.name else null)
@@ -535,9 +548,9 @@ private fun NumberRowView(
         val start = prop.value ?: return
         // Exactly one step from the whole number shown, so 340 goes to 341.
         val v = (start.roundToInt() + by).coerceIn(prop.low, prop.high)
-        editor.restyle { prop.apply(it, v) }
+        if (prop.set != null) prop.set.invoke(v) else editor.restyle { prop.apply(it, v) }
     }
-    Row(Modifier.fillMaxWidth().height(PANEL_TAP).bringIntoViewRequester(seen), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(PANEL_TAP).bringIntoViewRequester(seen).alpha(if (prop.enabled) 1f else 0.35f), verticalAlignment = Alignment.CenterVertically) {
         if (labeled) {
             Row(Modifier.weight(1f).padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(prop.name, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -551,12 +564,12 @@ private fun NumberRowView(
                 .background(if (editing) scheme.secondaryContainer else scheme.surfaceContainerHigh),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            StepTap(ToolIcons.Minus, "Less ${prop.name.lowercase()}", enabled = prop.value != null && prop.value > prop.low) { nudge(-prop.step) }
+            StepTap(ToolIcons.Minus, "Less ${prop.name.lowercase()}", enabled = prop.enabled && prop.value != null && prop.value > prop.low, dim = prop.enabled) { nudge(-prop.step) }
             Box(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clickable(role = Role.Button, onClick = onEdit)
+                    .clickable(enabled = prop.enabled, role = Role.Button, onClick = onEdit)
                     .semantics(mergeDescendants = !editing) { contentDescription = "${prop.name} $shown" },
                 contentAlignment = Alignment.Center,
             ) {
@@ -573,7 +586,7 @@ private fun NumberRowView(
                         fun finish(next: Boolean) {
                             text.text.trim().toFloatOrNull()?.let { v ->
                                 val clamped = v.coerceIn(prop.low, prop.high)
-                                editor.restyle { prop.apply(it, clamped) }
+                                if (prop.set != null) prop.set.invoke(clamped) else editor.restyle { prop.apply(it, clamped) }
                             }
                             onDone(next)
                         }
@@ -607,7 +620,7 @@ private fun NumberRowView(
                     }
                 }
             }
-            StepTap(ToolIcons.Plus, "More ${prop.name.lowercase()}", enabled = prop.value != null && prop.value < prop.high) { nudge(prop.step) }
+            StepTap(ToolIcons.Plus, "More ${prop.name.lowercase()}", enabled = prop.enabled && prop.value != null && prop.value < prop.high, dim = prop.enabled) { nudge(prop.step) }
         }
         if (labeled) {
             if (row.side != null) {
@@ -620,13 +633,13 @@ private fun NumberRowView(
 }
 
 @Composable
-private fun StepTap(icon: ImageVector, description: String, enabled: Boolean, onClick: () -> Unit) {
+private fun StepTap(icon: ImageVector, description: String, enabled: Boolean, dim: Boolean = true, onClick: () -> Unit) {
     Box(
         Modifier
             .size(PANEL_TAP)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description }
-            .alpha(if (enabled) 1f else 0.35f),
+            .alpha(if (enabled || !dim) 1f else 0.35f),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -653,6 +666,46 @@ private fun StripRowView(row: StripRow, width: Dp, quiet: Boolean = false) {
         for (l in lines) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 for (strip in l) Strip(strip, Modifier.weight(strip.size.toFloat()), quiet)
+            }
+        }
+    }
+}
+
+/** Three tiles across, each a picture over a word; the one in use is lit. */
+@Composable
+private fun TileRowView(row: TileRow) {
+    val scheme = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        row.tiles.forEachIndexed { i, t ->
+            val tint = when {
+                t.on -> scheme.onSecondaryContainer
+                row.lead && i == 0 -> scheme.primary
+                else -> scheme.onSurface
+            }
+            Column(
+                Modifier
+                    .weight(1f)
+                    .height(62.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .alpha(if (t.enabled) 1f else 0.35f)
+                    .background(if (t.on) scheme.secondaryContainer else scheme.surfaceContainerHigh)
+                    .clickable(enabled = t.enabled, role = Role.Button, onClick = t.onClick)
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = t.description
+                        selected = t.on
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                if (t.icon != null) Icon(t.icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+                BasicText(
+                    t.label,
+                    style = MaterialTheme.typography.labelMedium.copy(color = tint, textAlign = TextAlign.Center),
+                    maxLines = 1,
+                    softWrap = false,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 12.5.sp, stepSize = 0.5.sp),
+                    modifier = Modifier.padding(start = 2.dp, end = 2.dp, top = 3.dp),
+                )
             }
         }
     }
@@ -1257,6 +1310,7 @@ fun propSections(editor: BoardEditor, hooks: PanelHooks, compact: Boolean = fals
                 picked.size > 1 -> "${picked.size} items"
                 else -> null
             }
+            ARRANGE -> "${picked.size} items"
             "Layout" -> item?.let { if (it.kind == ItemKind.Text) "W ${n(it.w)}" else "${n(it.w)} × ${n(it.h)}" }
             "Appearance" -> number?.let { "Corners ${n(it)}" } ?: "Mixed"
             "Fill", "Color" -> colorName(color) ?: "None"
@@ -1280,6 +1334,32 @@ fun propSections(editor: BoardEditor, hooks: PanelHooks, compact: Boolean = fals
     }
 }
 
+/** The title of the section that arranges several picked things. */
+internal const val ARRANGE = "Arrange"
+
+private fun tidyIcon(how: Tidy): ImageVector = when (how) {
+    Tidy.Best -> ToolIcons.Tidy
+    Tidy.Grid -> ToolIcons.LayGrid
+    Tidy.Type -> ToolIcons.LayType
+    Tidy.Row -> ToolIcons.LayRow
+    Tidy.Column -> ToolIcons.LayColumn
+    Tidy.Flow -> ToolIcons.LayFlow
+}
+
+/** The six ways to arrange, then the space between things and how many go across, once there's a layout to change. */
+private fun arrangeRows(editor: BoardEditor, ways: Set<Tidy>): List<PanelRow> = buildList {
+    val now = editor.arranged
+    fun tile(how: Tidy, says: String) =
+        ArcItem(how.label, tidyIcon(how), says, enabled = how in ways, on = how == now) { editor.arrange(how) }
+    add(TileRow(listOf(tile(Tidy.Best, "Arrange, best fit"), tile(Tidy.Grid, "Arrange in a grid"), tile(Tidy.Type, "Arrange by type")), lead = true))
+    add(TileRow(listOf(tile(Tidy.Row, "Arrange in a row"), tile(Tidy.Column, "Arrange in a column"), tile(Tidy.Flow, "Arrange along the arrows"))))
+    add(NumberRow(NumberProp("Space", null, "Space", editor.arrangeGap, high = BoardEditor.MAX_ARRANGE_GAP, step = 8f, enabled = now != null, set = editor::arrangeSpace)))
+    if (now == Tidy.Grid) {
+        add(NumberRow(NumberProp("Across", null, "Across", editor.arrangeAcross.toFloat(), low = 1f, high = editor.arrangePieces().toFloat(), set = { editor.arrangeColumns(it.roundToInt()) })))
+    }
+    add(LineRow)
+}
+
 private fun buildSections(editor: BoardEditor, hooks: PanelHooks): List<PropSection> {
     val item = editor.selected
     val picked = editor.picked
@@ -1298,9 +1378,12 @@ private fun buildSections(editor: BoardEditor, hooks: PanelHooks): List<PropSect
     // Position: align (for more than one thing), where it is, its angle, and its layer order.
     val forward = editor.canBringForward
     val backward = editor.canSendBackward
+    val ways = editor.arrangeWays
     sections += PropSection(
-        "Position",
+        // With several things picked, arranging them comes first and takes the numbers' place.
+        if (ways.isEmpty()) "Position" else ARRANGE,
         buildList {
+            if (ways.isNotEmpty()) addAll(arrangeRows(editor, ways))
             if (picked.size > 1) {
                 add(
                     StripRow(

@@ -367,6 +367,43 @@ object ToolIcons {
         line { moveTo(3.5f, 12.5f); lineTo(12f, 17f); lineTo(20.5f, 12.5f); moveTo(3.5f, 16.5f); lineTo(12f, 21f); lineTo(20.5f, 16.5f) }
     }
 
+    // ---- arranging: three straight tiles with one still tilted, then a small picture of each layout
+
+    private fun PathBuilder.tile(x: Float, y: Float, w: Float, h: Float, r: Float = 1.4f) {
+        moveTo(x + r, y); lineTo(x + w - r, y); quadTo(x + w, y, x + w, y + r)
+        lineTo(x + w, y + h - r); quadTo(x + w, y + h, x + w - r, y + h)
+        lineTo(x + r, y + h); quadTo(x, y + h, x, y + h - r)
+        lineTo(x, y + r); quadTo(x, y, x + r, y); close()
+    }
+
+    val Tidy = icon("Tidy") {
+        line(1.9f) {
+            tile(3.5f, 3.5f, 7.3f, 7.3f); tile(3.5f, 13.2f, 7.3f, 7.3f); tile(13.2f, 13.2f, 7.3f, 7.3f)
+            moveTo(17.3f, 1.6f); lineTo(22.4f, 6.7f); lineTo(17.3f, 11.8f); lineTo(12.2f, 6.7f); close()
+        }
+    }
+    val LayGrid = icon("LayGrid") {
+        line(1.8f) { for (x in listOf(3f, 9.7f, 16.4f)) for (y in listOf(6.2f, 13.2f)) tile(x, y, 4.6f, 4.6f, 1f) }
+    }
+    val LayRow = icon("LayRow") { line(1.8f) { for (x in listOf(2.5f, 9.5f, 16.5f)) tile(x, 8.5f, 5f, 7f, 1f) } }
+    val LayColumn = icon("LayColumn") { line(1.8f) { for (y in listOf(2.5f, 9.5f, 16.5f)) tile(7.5f, y, 9f, 5f, 1f) } }
+    val LayType = icon("LayType") {
+        line(1.8f) {
+            for (y in listOf(4f, 10f, 16f)) {
+                tile(2.8f, y, 4.2f, 4.2f, 1f)
+                dot(16f, y + 2.1f, 2.4f)
+            }
+        }
+    }
+    val LayFlow = icon("LayFlow") {
+        line(1.8f) {
+            tile(2.5f, 9.2f, 5.6f, 5.6f, 1f); tile(16f, 3f, 5.5f, 5.5f, 1f); tile(16f, 15.5f, 5.5f, 5.5f, 1f)
+            moveTo(8.5f, 12f); lineTo(11.5f, 12f)
+            curveTo(13f, 12f, 12.2f, 5.8f, 14f, 5.8f)
+            moveTo(11.5f, 12f); curveTo(13f, 12f, 12.2f, 18.2f, 14f, 18.2f)
+        }
+    }
+
     val Forward = icon("Forward") { line { moveTo(12f, 20f); lineTo(12f, 7f); moveTo(6.5f, 12.5f); lineTo(12f, 7f); lineTo(17.5f, 12.5f) } }
     val ToFront = icon("ToFront") { line { moveTo(12f, 21f); lineTo(12f, 9f); moveTo(6.5f, 14.5f); lineTo(12f, 9f); lineTo(17.5f, 14.5f); moveTo(5f, 4f); lineTo(19f, 4f) } }
     val Backward = icon("Backward") { line { moveTo(12f, 4f); lineTo(12f, 17f); moveTo(6.5f, 11.5f); lineTo(12f, 17f); lineTo(17.5f, 11.5f) } }
