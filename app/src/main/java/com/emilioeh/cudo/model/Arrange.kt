@@ -1,7 +1,10 @@
 package com.emilioeh.cudo.model
 
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
@@ -64,6 +67,9 @@ object Arrange {
     /** Room kept inside a frame's edge. */
     const val FRAME_ROOM = 20f
     private const val SNAP = 8f
+
+    /** How many of the things around a block are weighed when it looks for a clear place. */
+    private const val MOST_OTHERS = 60
 
     /** Pencil strokes this close together are one drawing, like the letters of a word. */
     private const val INK_GAP = 16f
@@ -410,11 +416,35 @@ object Arrange {
 
     // ---- putting it on the board
 
-    /** The frame a piece sits on, when that frame isn't moving itself. */
-    private fun home(p: Piece, list: List<Item>, moving: Set<String>): Item? {
-        val at = list.indexOfFirst { it.id == p.lead.id }
-        return list.filterIndexed { i, f -> i < at && f.kind == ItemKind.Frame && f.id !in moving && f.covers(p.lead.x, p.lead.y) }.lastOrNull()
+    /** The frame [on] sits on, when that frame isn't moving itself. */
+    private fun home(on: Item, list: List<Item>, moving: Set<String>): Item? {
+        var found: Item? = null
+        for (f in list) {
+            if (f.id == on.id) break
+            if (f.kind == ItemKind.Frame && f.id !in moving && f.covers(on.x, on.y)) found = f
+        }
+        return found
     }
+
+    /**
+     * The nearest place to ([x], [y]) where a [w] by [h] block stays [gap] clear of [others], and
+     * within [inside] when given. Null when it's clear already or there's no such place.
+     */
+    private fun clearSpot(x: Float, y: Float, w: Float, h: Float, others: List<FloatArray>, gap: Float, inside: FloatArray?): Pair<Float, Float>? {
+        fun hits(a: Float, b: Float, o: FloatArray) = a < o[2] + gap - 0.5f && a + w > o[0] - gap + 0.5f && b < o[3] + gap - 0.5f && b + h > o[1] - gap + 0.5f
+        if (others.none { hits(x, y, it) }) return null
+        val cx = x + w / 2
+        val cy = y + h / 2
+        val near = others.sortedBy { hypot((it[0] + it[2]) / 2 - cx, (it[1] + it[3]) / 2 - cy) }.take(MOST_OTHERS)
+        val xs = near.flatMap { listOf(up(it[2] + gap), down(it[0] - gap - w)) } + x
+        val ys = near.flatMap { listOf(up(it[3] + gap), down(it[1] - gap - h)) } + y
+        fun fits(a: Float, b: Float) = inside == null || (a >= inside[0] - 0.5f && b >= inside[1] - 0.5f && a + w <= inside[2] + 0.5f && b + h <= inside[3] + 0.5f)
+        val spots = xs.distinct().flatMap { a -> ys.distinct().map { b -> a to b } }.sortedBy { (a, b) -> hypot(a - x, b - y) }
+        return spots.firstOrNull { (a, b) -> fits(a, b) && others.none { hits(a, b, it) } }
+    }
+
+    private fun up(v: Float) = ceil(v / SNAP) * SNAP
+    private fun down(v: Float) = floor(v / SNAP) * SNAP
 
     private fun snap(v: Float) = (v / SNAP).roundToInt() * SNAP
 
@@ -429,11 +459,12 @@ object Arrange {
         val to = if (how == Tidy.Best) best(list, picked) else how
         val moving = all.flatMapTo(HashSet()) { p -> p.items.map { it.id } }
         val joined = joins(list, all)
+        val hid = hiddenIds(list)
         val put = HashMap<String, Item>()
         val leads = HashMap<String, String>()
         var shown = 0
         var most = 1
-        for ((frame, ps) in all.groupBy { home(it, list, moving) }) {
+        for ((frame, ps) in all.groupBy { home(it.lead, list, moving) }) {
             if (ps.size < 2) continue
             val pile = box(ps)
             val w = pile[2] - pile[0]
@@ -451,6 +482,18 @@ object Arrange {
             }
             var x0 = snap((pile[0] + pile[2]) / 2 - laid.w / 2)
             var y0 = snap((pile[1] + pile[3]) / 2 - laid.h / 2)
+            // Set down beside what isn't being arranged, not on top of it.
+            val others = list.filter { it.id !in moving && !it.isLine && it.id !in hid && it.id != frame?.id && home(it, list, moving)?.id == frame?.id }.map { it.bounds() }
+                .filter { o -> !(o[0] <= pile[0] && o[1] <= pile[1] && o[2] >= pile[2] && o[3] >= pile[3]) }
+            val inside = frame?.let { floatArrayOf(it.x - it.w / 2 + FRAME_ROOM, it.y - it.h / 2 + FRAME_ROOM, it.x + it.w / 2 - FRAME_ROOM, it.y + it.h / 2 - FRAME_ROOM) }
+            if (inside != null) {
+                x0 = max(inside[0], min(x0, inside[2] - laid.w))
+                y0 = max(inside[1], min(y0, inside[3] - laid.h))
+            }
+            clearSpot(x0, y0, laid.w, laid.h, others, max(gap, 8f), inside)?.let { (x, y) ->
+                x0 = x
+                y0 = y
+            }
             if (frame != null) {
                 val l = frame.x - frame.w / 2
                 val t = frame.y - frame.h / 2

@@ -167,6 +167,24 @@ class ArrangeTest {
     }
 
     @Test
+    fun itSetsThingsDownBesideWhatIsntPicked() {
+        val list = listOf(
+            item("p1", ItemKind.Photo, 0f, 0f), note("a", 120f, 0f), item("p2", ItemKind.Photo, 240f, 0f),
+            note("b", 0f, 120f), item("p3", ItemKind.Photo, 120f, 120f), note("c", 240f, 120f),
+        )
+        val r = Arrange.lay(list, setOf("p1", "p2", "p3"), Tidy.Row)!!.items
+        for (p in listOf("p1", "p2", "p3")) for (n in listOf("a", "b", "c")) {
+            val a = at(r, p).bounds()
+            val b = at(r, n).bounds()
+            assertFalse("$p on $n", a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3])
+        }
+        // A backdrop behind the lot isn't in the way.
+        val back = listOf(item("back", ItemKind.Box, 120f, 60f, 900f, 900f)) + list.filter { it.kind == ItemKind.Photo }
+        val s = Arrange.lay(back, setOf("p1", "p2", "p3"), Tidy.Row)!!.items
+        assertEquals(60f, at(s, "p1").y, 8f)
+    }
+
+    @Test
     fun arrowsSetTheOrder() {
         val list = listOf(note("c", 0f, 0f), note("a", 300f, 40f), note("b", 150f, 90f), note("d", 140f, 300f), arrow("1", "a", "b"), arrow("2", "b", "c"), arrow("3", "a", "d"))
         val r = Arrange.lay(list, ids(list), Tidy.Flow)!!.items
@@ -330,6 +348,23 @@ class ArrangeTest {
         e.undo()
         assertFalse(e.canUndo)
         assertEquals(32f, e.arrangeGap, 0f)
+    }
+
+    @Test
+    fun theViewBringsTheResultClearOfTheControls() {
+        // The Fold's cover screen with the panel open, then its inner screen.
+        for ((w, h) in listOf(475f to 751f, 933f to 704f)) {
+            val e = editor((0 until 12).map { note("n$it", 90f * (it % 4), 70f * (it / 4)) }, w * 2, h * 2)
+            e.insetRight = (if (w < 600) 216f else 392f) * 2
+            e.pickAll(e.items.map { it.id })
+            e.arrange(Tidy.Column)
+            e.moveView(e.glide!!)
+            val b = e.extent()!!
+            assertTrue(e.screenX(b[0]) >= 40f * 2 && e.screenX(b[2]) <= w * 2 - e.insetRight)
+            assertTrue(e.screenY(b[1]) >= 100f * 2 && e.screenY(b[3]) <= (h - 80f) * 2)
+            // Nothing under the map in the bottom corner.
+            assertTrue(e.screenX(b[0]) >= 180f * 2 || e.screenY(b[3]) <= (h - (if (w < 600) 208f else 236f)) * 2)
+        }
     }
 
     @Test

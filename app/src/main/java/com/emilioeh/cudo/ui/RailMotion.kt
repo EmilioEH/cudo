@@ -91,11 +91,15 @@ fun RailStage(
     }
     fun fadeOutRows(dur: Float) { for (k in 0 until 16) mo.tw("rw$k", 0f, dur, ease = easeIn) }
 
+    // The icons that have come in; one that joins while the rail is already on comes in by itself.
+    val entered = remember { HashSet<String>() }
+
     // When the rail comes on (an item picked), its icons come in one after another, like the ring's.
     LaunchedEffect(Unit) {
         for (k in 0 until 16) mo.set("rw$k", 1f)
         mo.set("hd", 1f)
         mo.set("ba", 1f)
+        entered += titles
         if (android.os.Build.FINGERPRINT == "robolectric" && !RailTesting.enter) {
             // Tests that aren't about this start with the rail already in.
             mo.set("re", 1f)
@@ -108,6 +112,17 @@ fun RailStage(
             mo.sp("en:$t", 1f, delay = 40f + k * 55f, stiff = 1.1f)
         }
         mo.tw("re", 1f, 220f)
+    }
+
+    LaunchedEffect(titles) {
+        titles.filter(entered::add).forEachIndexed { k, t ->
+            if (android.os.Build.FINGERPRINT == "robolectric" && !RailTesting.enter) {
+                mo.set("en:$t", 1f)
+            } else {
+                mo.set("en:$t", 0f)
+                mo.sp("en:$t", 1f, delay = k * 40f, stiff = 1.1f)
+            }
+        }
     }
 
     LaunchedEffect(focusedTitle) {

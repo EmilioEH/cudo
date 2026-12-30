@@ -2339,11 +2339,34 @@ class BoardEditor(
     private fun fly(from: List<Item>) {
         if (from === items) return
         flight = Flight(from, laidLeads)
-        val b = com.emilioeh.cudo.model.itemsBounds(items.filter { it.id in laidLeads }) ?: return
-        val edge = 8f * density
-        val clear = screenX(b[0]) >= insetLeft + edge && screenX(b[2]) <= width - insetRight - edge &&
-            screenY(b[1]) >= ARRANGE_TOP_DP * density && screenY(b[3]) <= height - ARRANGE_BOTTOM_DP * density
-        if (!clear) glideToShow(b)
+        com.emilioeh.cudo.model.itemsBounds(items.filter { it.id in laidLeads })?.let(::glideClear)
+    }
+
+    /**
+     * Glides the view so the board area [b] shows clear of the bars, the map, the menu and an open
+     * panel: above the map, or beside it when that shows more. Stays put when it's clear already.
+     */
+    private fun glideClear(b: FloatArray) {
+        val d = density
+        val left = max(insetLeft, CLEAR_SIDE_DP * d)
+        val right = width - max(insetRight, CLEAR_SIDE_DP * d)
+        val top = CLEAR_TOP_DP * d
+        val map = if (height > width) CLEAR_MAP_DP else CLEAR_BIG_MAP_DP
+        val above = floatArrayOf(left, top, right, height - map * d)
+        val beside = floatArrayOf(max(left, CLEAR_CORNER_DP * d), top, min(right, width - CLEAR_CORNER_DP * d), height - CLEAR_BOTTOM_DP * d)
+        val rooms = listOf(above, beside).filter { it[2] - it[0] > 80f * d && it[3] - it[1] > 80f * d }
+        if (rooms.isEmpty()) return
+        val l = screenX(b[0])
+        val t = screenY(b[1])
+        val r = screenX(b[2])
+        val e = screenY(b[3])
+        if (rooms.any { l >= it[0] && t >= it[1] && r <= it[2] && e <= it[3] }) return
+        fun zoom(q: FloatArray) = min(cam.zoom, cam.fitting(b, q[2] - q[0], q[3] - q[1], d, margin = 0f).zoom)
+        val q = rooms.maxBy(::zoom)
+        val z = Camera.clampZoom(zoom(q))
+        val dx = ((q[0] + q[2]) / 2f - width / 2f) / (z * d)
+        val dy = ((q[1] + q[3]) / 2f - height / 2f) / (z * d)
+        glide = Camera((b[0] + b[2]) / 2f - dx, (b[1] + b[3]) / 2f - dy, z)
     }
 
     // ---- picking by kind
@@ -2615,9 +2638,13 @@ class BoardEditor(
         const val HANDLE_TOUCH_DP = 24f
         /** The most space arranging puts between things. */
         const val MAX_ARRANGE_GAP = 96f
-        /** Arranged things show below the bars at the top and above the ones at the bottom, in dp. */
-        const val ARRANGE_TOP_DP = 104f
-        const val ARRANGE_BOTTOM_DP = 80f
+        /** What the board's own controls cover, in dp from each edge, with room for the outline round a pick. */
+        const val CLEAR_SIDE_DP = 42f
+        const val CLEAR_TOP_DP = 114f
+        const val CLEAR_BOTTOM_DP = 90f
+        const val CLEAR_MAP_DP = 218f
+        const val CLEAR_BIG_MAP_DP = 246f
+        const val CLEAR_CORNER_DP = 206f
         /** Items moved by a finger get the magnifier when they're smaller than this on screen. */
         const val LOUPE_SMALL_DP = 96f
         const val ROTATE_REACH_DP = 30f

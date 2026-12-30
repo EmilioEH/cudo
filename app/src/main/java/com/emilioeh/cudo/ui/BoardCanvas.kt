@@ -76,10 +76,10 @@ fun BoardCanvas(
     val stage = remember(editor) { FlyStage() }
     val calm = rememberReduceMotion()
     val flight = editor.flight
-    // Sent off before this frame draws, so nothing shows at its new place first.
-    if (flight != null && !calm && stage.sent !== flight) stage.send(flight, flight.from, editor.items, flight.leads)
+    stage.calm = calm
     androidx.compose.runtime.LaunchedEffect(flight) {
         if (flight == null) return@LaunchedEffect
+        stage.follow(editor.flight, editor.items)
         var last = -1L
         while (!calm && stage.busy) {
             androidx.compose.runtime.withFrameNanos { t ->
@@ -267,6 +267,8 @@ fun BoardCanvas(
 /** Everything on the board: dot paper, items, and what shows which items are picked. */
 private fun DrawScope.drawScene(editor: BoardEditor, painter: ItemPainter, background: Color, dot: Color, stage: FlyStage, picks: Boolean = true) {
     val cam = editor.camera.value
+    // Sent off before anything draws, so nothing shows at its new place first.
+    stage.follow(editor.flight, editor.items)
     drawRect(background)
     drawDots(cam, dot, density, editor.gridStep)
     painter.photos?.version // draws again when a picture finishes loading

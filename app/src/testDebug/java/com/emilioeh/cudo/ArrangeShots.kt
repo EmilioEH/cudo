@@ -227,7 +227,7 @@ class ArrangeShots {
         compose.mainClock.autoAdvance = false
         compose.onNodeWithContentDescription("Arrange in a grid").performClick()
         var at = 0L
-        for (ms in listOf(48L, 112L, 176L, 240L, 320L, 432L, 640L, 1200L)) {
+        for (ms in listOf(16L, 48L, 112L, 176L, 240L, 320L, 432L, 640L, 1200L)) {
             compose.mainClock.advanceTimeBy(ms - at)
             at = ms
             captureScreenRoboImage("$OUT/x50-move-${ms.toString().padStart(4, '0')}-cover.png")

@@ -3,6 +3,7 @@ package com.emilioeh.cudo.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import com.emilioeh.cudo.edit.BoardEditor
 import com.emilioeh.cudo.model.Item
 import com.emilioeh.cudo.model.ItemKind
 import com.emilioeh.cudo.model.routeLines
@@ -91,6 +92,15 @@ class FlyStage {
         private set
 
     val busy: Boolean get() = poses.isNotEmpty() || outlines < 1f
+
+    /** With the phone's animations off, things are simply there. */
+    var calm = false
+
+    /** Sends off a [flight] it hasn't seen yet to where [items] are. */
+    fun follow(flight: BoardEditor.Flight?, items: List<Item>) {
+        if (flight == null || calm || sent === flight) return
+        send(flight, flight.from, items, flight.leads)
+    }
 
     /** Starts the items that differ between [from] and [to] on their way. [leads] says what each one moves with. */
     fun send(key: Any, from: List<Item>, to: List<Item>, leads: Map<String, String>) {
